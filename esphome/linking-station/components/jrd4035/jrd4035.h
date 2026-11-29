@@ -45,6 +45,10 @@ class JRD4035Component : public Component, public uart::UARTDevice {
   // Stop scanning (no callback) and put the module to sleep.
   void stop_scan();
   bool is_scanning() const { return this->scanning_; }
+  // Whether the module has ever answered (any valid frame). probe() wakes it
+  // with one poll (it answers "no tag" or a tag) and puts it back to sleep.
+  bool detected() const { return this->detected_; }
+  void probe();
   // Change TX power at runtime (applied at the next scan).
   void set_tx_power_runtime(float dbm) { this->tx_power_ = dbm; }
 
@@ -63,6 +67,7 @@ class JRD4035Component : public Component, public uart::UARTDevice {
   ::jrd4035_proto::Decoder decoder_;
   ::jrd4035_proto::StrongestTag strongest_;
   bool scanning_{false};
+  bool detected_{false};
   uint32_t scan_started_{0};
   uint32_t scan_timeout_{0};
   uint32_t first_tag_at_{0};

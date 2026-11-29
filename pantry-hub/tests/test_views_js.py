@@ -163,3 +163,55 @@ def render_ui(
         timeout=30,
     )
     return out.stdout
+
+
+def buttons_state(**settings_over: object) -> dict[str, object]:
+    from pantry_hub import buttons
+
+    st: dict[str, object] = {
+        **buttons.DEFAULTS,
+        "short_hold_s": 2.0,
+        "long_hold_s": 5.0,
+        "rfid": False,
+        "version": "0.5.0",
+    }
+    st.update(settings_over)
+    return {
+        "buttons": {
+            "station": "kroger_scanner",
+            "settings": st,
+            "print_action": "tiny_press.print_text",
+            **buttons.catalogue(),
+        }
+    }
+
+
+def test_scanner_buttons_rows() -> None:
+    html = render("scannerButtons", buttons_state())
+    assert html.count('data-change="button-set"') == 6
+    assert "Double press" in html and "press twice quickly" in html
+    assert "hold 2.0 s, until the light turns white" in html or "hold 2 s" in html
+    # The selected action's description and notes.
+    assert 'value="unload" selected' in html
+    assert "Never touches the Kroger cart." in html
+    assert "Needs the RFID reader — not detected" in html
+    assert html.count("Prints on the receipt printer every time") == 2
+    assert html.count(">Try it</button>") == 6
+    assert "Reset to defaults" in html and "data-confirm=" in html
+    assert "a single press inside Unload, Link tags or Stock-take leaves it" in html
+
+
+def test_scanner_buttons_changes_and_waiting() -> None:
+    html = render(
+        "scannerButtons", buttons_state(triple="nothing", rfid=True, long_hold="link")
+    )
+    assert 'value="nothing" selected' in html
+    assert "Needs the RFID reader — detected" in html
+    assert "The button does nothing." in html
+    # "Nothing" can't be tried.
+    assert 'data-gesture="triple" disabled' in html
+    waiting = buttons_state()
+    waiting["buttons"]["settings"] = None  # type: ignore[index]
+    html = render("scannerButtons", waiting)
+    assert "Waiting for the kroger_scanner scanner" in html
+    assert 'data-change="button-set"' not in html

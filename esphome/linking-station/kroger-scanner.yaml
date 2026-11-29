@@ -8,10 +8,18 @@
 # Kroger mode (default, LED off when idle — unchanged from the wall scanner):
 #   barcode → kroger_restock.scan_upc (source: esphome); HA's feedback
 #   automation lights the result (green / amber / blue / red).
-#   Button: short press = print list, hold 1–6 s = sync cart.
 #
-# Link mode (button double-click; LED slowly pulses dim blue; leaves after
-# 60 s idle or another double-click, with a short cyan flash):
+# Button (0.5.0): six gestures, each set to one of nine actions in HA
+# ("Single press action" … selects) or in Pantry Hub → Settings → Scanner
+# buttons. Defaults: single = Status check, double = Unload, triple = Link
+# tags, quadruple = Print instructions, short hold (2 s) = Print grocery
+# list, long hold (5 s) = Stock-take. Fixed: a single press inside Unload /
+# Link / Stock-take leaves it (cyan flash); a hold released before the
+# short-hold time does nothing. While holding, the LED turns white at the
+# short-hold time and amber at the long-hold time.
+#
+# Link mode ("Link tags on/off"; LED slowly pulses dim blue; leaves after
+# 60 s idle, a single press or the same action again, with a cyan flash):
 #   barcode → MQTT pantry_hub/linking/<station_id>/barcode, then the U107
 #   polls for up to 15 s and publishes the strongest tag to .../tag. The
 #   hub's .../result shows as: green = linked, amber = unknown barcode,
@@ -53,13 +61,14 @@ substitutions:
   m14_beep_cmd: "0x21, 0x63, 0x42, 0x01"
   rgb_led_pin: GPIO35
   button_pin: GPIO41
+  firmware_version: "0.5.0"
 
 esphome:
   name: ${name}
   friendly_name: ${friendly_name}
   project:
     name: thermitehash.pantry_linking_station
-    version: "0.4.1"
+    version: "0.5.0"
   includes:
     - include/link_mode.h
   on_boot:
@@ -67,6 +76,9 @@ esphome:
     then:
       - delay: 2s
       - script.execute: configure_scanner
+      # After the RFID probe (1.5 s after boot): publish the button settings.
+      - delay: 1s
+      - script.execute: publish_buttons
 
 esp32:
   board: esp32-s3-devkitc-1
@@ -126,7 +138,52 @@ mqtt:
   discovery: false
   log_topic: null
   topic_prefix: pantry_hub/stations/${station_id}
+  on_connect:
+    - script.execute: publish_buttons
   on_json_message:
+    # Button settings from Pantry Hub (or anything else): any of the gesture
+    # keys → action key, short_hold_s / long_hold_s, or {"reset": true}.
+    # They go through the selects / numbers, so HA shows the same; the
+    # device republishes .../buttons (last write wins).
+    - topic: pantry_hub/linking/${station_id}/buttons/set
+      then:
+        - lambda: |-
+            using namespace link_mode;
+            select::Select *sels[GESTURE_COUNT] = {id(btn_single), id(btn_double), id(btn_triple),
+                                                   id(btn_quadruple), id(btn_short_hold), id(btn_long_hold)};
+            if (x["reset"] | false) {
+              ESP_LOGI("buttons", "Reset to defaults");
+              for (int i = 0; i < GESTURE_COUNT; i++)
+                sels[i]->make_call().set_option(action_label(ButtonMap::default_for(static_cast<Gesture>(i)))).perform();
+              id(short_hold_time).make_call().set_value(DEFAULT_SHORT_HOLD_S).perform();
+              id(long_hold_time).make_call().set_value(DEFAULT_LONG_HOLD_S).perform();
+              return;
+            }
+            for (int i = 0; i < GESTURE_COUNT; i++) {
+              auto g = static_cast<Gesture>(i);
+              const char *value = x[gesture_key(g)] | (const char *) nullptr;
+              ButtonAction a;
+              if (value != nullptr && parse_action(value, &a)) {
+                ESP_LOGI("buttons", "%s → %s (MQTT)", gesture_label(g), action_label(a));
+                sels[i]->make_call().set_option(action_label(a)).perform();
+              }
+            }
+            if (x["short_hold_s"].is<float>())
+              id(short_hold_time).make_call().set_value(x["short_hold_s"].as<float>()).perform();
+            if (x["long_hold_s"].is<float>())
+              id(long_hold_time).make_call().set_value(x["long_hold_s"].as<float>()).perform();
+    # "Try it" on Pantry Hub's page: run a gesture's action once.
+    - topic: pantry_hub/linking/${station_id}/buttons/run
+      then:
+        - lambda: |-
+            link_mode::Gesture g;
+            std::string name = x["gesture"] | "";
+            if (!link_mode::parse_gesture(name, &g)) {
+              ESP_LOGW("buttons", "Try it: unknown gesture %s", name.c_str());
+              return;
+            }
+            ESP_LOGI("buttons", "Try it: %s", link_mode::gesture_label(g));
+            id(run_action).execute(static_cast<int>(link_mode::buttons_map().get(g)), static_cast<int>(g));
     - topic: pantry_hub/linking/${station_id}/result
       then:
         - lambda: |-
@@ -177,6 +234,13 @@ globals:
   - id: link_last_activity
     type: uint32_t
     initial_value: "0"
+  # Kroger Restock's last answer to this device: 0 none since boot, 1 ok, 2 error.
+  - id: kroger_status
+    type: int
+    initial_value: "0"
+  - id: kroger_error
+    type: std::string
+    initial_value: '""'
 
 uart:
   - id: scanner_uart
@@ -281,6 +345,11 @@ light:
 
 text_sensor:
   - platform: template
+    id: status_check
+    name: Status check
+    icon: mdi:stethoscope
+    entity_category: diagnostic
+  - platform: template
     id: last_barcode
     name: Last barcode
     icon: mdi:barcode-scan
@@ -299,48 +368,29 @@ binary_sensor:
       inverted: true
     filters:
       - delayed_on: 20ms
-    on_multi_click:
-      # Triple-click: Unload mode (again: back to Kroger mode).
-      - timing:
-          - ON for at most 0.7s
-          - OFF for at most 0.35s
-          - ON for at most 0.7s
-          - OFF for at most 0.35s
-          - ON for at most 0.7s
-          - OFF for at least 0.4s
-        then:
-          - script.execute: { id: button_gesture, gesture: 3 }
-      # Double-click: toggle link mode (waits 0.4 s to rule out a third click).
-      - timing:
-          - ON for at most 0.7s
-          - OFF for at most 0.35s
-          - ON for at most 0.7s
-          - OFF for at least 0.4s
-        then:
-          - script.execute: { id: button_gesture, gesture: 2 }
-      # Single short press (waits ~400 ms to rule out a double-click): print,
-      # or leave Unload / Stock-take.
-      - timing:
-          - ON for 30ms to 0.7s
-          - OFF for at least 0.4s
-        then:
-          - script.execute: { id: button_gesture, gesture: 1 }
-      # Hold 6 s: Stock-take mode (again: back to Kroger mode).
-      - timing:
-          - ON for at least 6s
-        then:
-          - script.execute: { id: button_gesture, gesture: 4 }
-      # Hold 1–6 s: sync the cart.
-      - timing:
-          - ON for 1s to 6s
-          - OFF for at least 0.2s
-        then:
-          - script.execute: sync_cart
+    # Gestures are recognized in include/link_mode.h (Buttons, host-tested):
+    # edges here, timing in the 10 ms interval below.
+    on_press:
+      - lambda: link_mode::buttons().on_press(millis());
+    on_release:
+      - lambda: |-
+          auto e = link_mode::buttons().on_release(millis());
+          if (e.kind == link_mode::ButtonEvent::GESTURE)
+            id(handle_gesture).execute(static_cast<int>(e.gesture));
+          else if (!link_mode::buttons().pressed())
+            id(hold_led).execute(0);  // released early: LED back to idle
   - platform: template
     id: in_stock_session_sensor
     name: In-stock session
     icon: mdi:package-variant-closed-check
     lambda: return link_mode::state().in_stock();
+  - platform: template
+    id: rfid_detected
+    name: RFID reader
+    icon: mdi:access-point
+    device_class: connectivity
+    entity_category: diagnostic
+    lambda: return id(u107).detected();
   - platform: template
     id: link_mode_sensor
     name: Link mode
@@ -348,6 +398,48 @@ binary_sensor:
     lambda: return link_mode::state().link_mode();
 
 number:
+  - platform: template
+    id: short_hold_time
+    name: Short hold time (s)
+    icon: mdi:timer-outline
+    unit_of_measurement: s
+    min_value: 1
+    max_value: 5
+    step: 0.5
+    initial_value: 2
+    optimistic: true
+    restore_value: true
+    entity_category: config
+    mode: box
+    on_value:
+      - lambda: |-
+          auto t = link_mode::with_short(link_mode::buttons().thresholds(), x);
+          link_mode::buttons().set_thresholds(t);
+          if (t.short_s != x) id(short_hold_time).make_call().set_value(t.short_s).perform();
+          if (t.long_s != id(long_hold_time).state)
+            id(long_hold_time).make_call().set_value(t.long_s).perform();  // long > short + 1 s
+      - script.execute: publish_buttons
+  - platform: template
+    id: long_hold_time
+    name: Long hold time (s)
+    icon: mdi:timer
+    unit_of_measurement: s
+    min_value: 2
+    max_value: 15
+    step: 0.5
+    initial_value: 5
+    optimistic: true
+    restore_value: true
+    entity_category: config
+    mode: box
+    on_value:
+      - lambda: |-
+          auto t = link_mode::with_long(link_mode::buttons().thresholds(), x);
+          link_mode::buttons().set_thresholds(t);
+          if (t.long_s != x) id(long_hold_time).make_call().set_value(t.long_s).perform();
+          if (t.short_s != id(short_hold_time).state)
+            id(short_hold_time).make_call().set_value(t.short_s).perform();
+      - script.execute: publish_buttons
   - platform: template
     id: tag_tap_pause
     name: Tag tap pause
@@ -362,6 +454,101 @@ number:
     entity_category: config
     mode: box
 
+select:
+  - platform: template
+    id: btn_single
+    name: Single press action
+    icon: mdi:gesture-tap-button
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    initial_option: Status check
+    options: &button_actions
+      - Nothing
+      - Status check
+      - Unload on/off
+      - Link tags on/off
+      - Stock-take on/off
+      - Print grocery list
+      - Print instructions
+      - Sync Kroger cart now
+      - Send event to HA
+    on_value:
+      - lambda: |-
+          link_mode::ButtonAction a;
+          if (link_mode::parse_action(x, &a)) link_mode::buttons_map().set(static_cast<link_mode::Gesture>(0), a);
+      - script.execute: publish_buttons
+  - platform: template
+    id: btn_double
+    name: Double press action
+    icon: mdi:gesture-tap-button
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    initial_option: Unload on/off
+    options: *button_actions
+    on_value:
+      - lambda: |-
+          link_mode::ButtonAction a;
+          if (link_mode::parse_action(x, &a)) link_mode::buttons_map().set(static_cast<link_mode::Gesture>(1), a);
+      - script.execute: publish_buttons
+  - platform: template
+    id: btn_triple
+    name: Triple press action
+    icon: mdi:gesture-tap-button
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    initial_option: Link tags on/off
+    options: *button_actions
+    on_value:
+      - lambda: |-
+          link_mode::ButtonAction a;
+          if (link_mode::parse_action(x, &a)) link_mode::buttons_map().set(static_cast<link_mode::Gesture>(2), a);
+      - script.execute: publish_buttons
+  - platform: template
+    id: btn_quadruple
+    name: Quadruple press action
+    icon: mdi:gesture-tap-button
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    initial_option: Print instructions
+    options: *button_actions
+    on_value:
+      - lambda: |-
+          link_mode::ButtonAction a;
+          if (link_mode::parse_action(x, &a)) link_mode::buttons_map().set(static_cast<link_mode::Gesture>(3), a);
+      - script.execute: publish_buttons
+  - platform: template
+    id: btn_short_hold
+    name: Short hold action
+    icon: mdi:gesture-tap-button
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    initial_option: Print grocery list
+    options: *button_actions
+    on_value:
+      - lambda: |-
+          link_mode::ButtonAction a;
+          if (link_mode::parse_action(x, &a)) link_mode::buttons_map().set(static_cast<link_mode::Gesture>(4), a);
+      - script.execute: publish_buttons
+  - platform: template
+    id: btn_long_hold
+    name: Long hold action
+    icon: mdi:gesture-tap-button
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    initial_option: Stock-take on/off
+    options: *button_actions
+    on_value:
+      - lambda: |-
+          link_mode::ButtonAction a;
+          if (link_mode::parse_action(x, &a)) link_mode::buttons_map().set(static_cast<link_mode::Gesture>(5), a);
+      - script.execute: publish_buttons
+
 switch:
   - platform: template
     id: link_beep
@@ -372,6 +559,15 @@ switch:
     entity_category: config
 
 interval:
+  # Button timing (multi-press window, hold stages).
+  - interval: 10ms
+    then:
+      - lambda: |-
+          auto e = link_mode::buttons().tick(millis());
+          if (e.kind == link_mode::ButtonEvent::GESTURE)
+            id(handle_gesture).execute(static_cast<int>(e.gesture));
+          else if (e.kind == link_mode::ButtonEvent::STAGE)
+            id(hold_led).execute(static_cast<int>(e.stage));
   - interval: 1s
     then:
       - if:
@@ -416,6 +612,13 @@ script:
                 data:
                   upc: !lambda "return code;"
                   source: esphome
+                on_success: &kroger_ok
+                  - lambda: id(kroger_status) = 1;
+                on_error: &kroger_failed
+                  - lambda: |-
+                      id(kroger_status) = 2;
+                      id(kroger_error) = error;
+                      ESP_LOGW("kroger", "Kroger Restock call failed: %s", error.c_str());
           else:
             - script.execute: { id: show_color, r: 1.0, g: 0.0, b: 0.0 }
 
@@ -429,6 +632,13 @@ script:
                 action: kroger_restock.print_list
                 data:
                   target: receipt
+                on_success: *kroger_ok
+                on_error:
+                  - lambda: |-
+                      id(kroger_status) = 2;
+                      id(kroger_error) = error;
+                      ESP_LOGW("kroger", "Print grocery list failed: %s", error.c_str());
+                  - script.execute: { id: show_color, r: 1.0, g: 0.0, b: 0.0 }
             - script.execute: { id: show_color, r: 1.0, g: 1.0, b: 1.0 }
           else:
             - script.execute: { id: show_color, r: 1.0, g: 0.0, b: 0.0 }
@@ -439,23 +649,21 @@ script:
           condition:
             api.connected:
           then:
+            # Retry anything queued, then recheck out-of-stock items now.
             - homeassistant.action:
                 action: kroger_restock.sync
-            - script.execute: { id: show_color, r: 0.0, g: 1.0, b: 1.0 }
+                on_success: *kroger_ok
+                on_error: *kroger_failed
+            - homeassistant.action:
+                action: kroger_restock.check_stock
+                on_success: *kroger_ok
+                on_error: *kroger_failed
+            # White: sent (cyan is reserved for "left a mode").
+            - script.execute: { id: show_color, r: 1.0, g: 1.0, b: 1.0 }
           else:
             - script.execute: { id: show_color, r: 1.0, g: 0.0, b: 0.0 }
 
   # ---- Link mode ----------------------------------------------------------
-  - id: toggle_link_mode
-    then:
-      - if:
-          condition:
-            lambda: return link_mode::state().link_mode();
-          then:
-            - script.execute: exit_link_mode
-          else:
-            - script.execute: enter_link_mode
-
   - id: enter_link_mode
     then:
       - lambda: link_mode::state().enter_link();
@@ -464,38 +672,208 @@ script:
       - script.execute: link_idle_led
       - script.execute: publish_mode_state
 
-  # Button gestures (1 single, 2 double, 3 triple, 4 hold 6 s); the mode
-  # logic is link_mode::State::on_click (host-tested).
-  - id: button_gesture
+  # ---- Buttons (0.5.0) --------------------------------------------------
+  # A recognized gesture (link_mode::Gesture). Fixed rule first: a single
+  # press inside Unload / Link / Stock-take leaves it.
+  - id: handle_gesture
     mode: queued
     parameters:
       gesture: int
     then:
       - lambda: |-
-          using link_mode::Click;
-          using link_mode::ClickAction;
-          Click c = gesture == 1 ? Click::SINGLE : gesture == 2 ? Click::DOUBLE
-                  : gesture == 3 ? Click::TRIPLE : Click::LONG;
-          if (c == Click::SINGLE && link_mode::state().mode() != link_mode::Mode::UNLOAD &&
-              link_mode::state().mode() != link_mode::Mode::STOCKTAKE) {
-            id(print_receipt).execute();
-            return;
-          }
-          if (c == Click::DOUBLE) {
-            // Keeps the old exit flash and U107 stop when link mode ends.
-            if (link_mode::state().link_mode()) id(exit_link_mode).execute();
-            else id(enter_link_mode).execute();
-            return;
-          }
-          ClickAction a = link_mode::state().on_click(c);
-          if (a == ClickAction::EXIT_MODE) {
+          using namespace link_mode;
+          auto g = static_cast<Gesture>(gesture);
+          Resolved r = resolve(g, state().mode(), buttons_map());
+          if (r.exit_mode) {
+            ESP_LOGI("buttons", "%s: leaving %s mode", gesture_label(g), state().mode_name());
             id(exit_link_mode).execute();
             return;
           }
-          ESP_LOGI("link", "%s mode on", link_mode::state().mode_name());
-          id(touch_link_mode).execute();
-          id(link_idle_led).execute();
-          id(publish_mode_state).execute();
+          ESP_LOGI("buttons", "%s → %s", gesture_label(g), action_label(r.action));
+          id(run_action).execute(static_cast<int>(r.action), gesture);
+
+  # One action (link_mode::ButtonAction), from a gesture or "Try it".
+  - id: run_action
+    mode: queued
+    parameters:
+      action: int
+      gesture: int
+    then:
+      - lambda: |-
+          using namespace link_mode;
+          switch (static_cast<ButtonAction>(action)) {
+            case ButtonAction::STATUS:
+              id(status_check_run).execute();
+              break;
+            case ButtonAction::UNLOAD:
+              if (state().toggle_unload()) id(mode_entered).execute();
+              else id(exit_link_mode).execute();
+              break;
+            case ButtonAction::STOCKTAKE:
+              if (state().toggle_stocktake()) id(mode_entered).execute();
+              else id(exit_link_mode).execute();
+              break;
+            case ButtonAction::LINK:
+              if (state().link_mode()) id(exit_link_mode).execute();
+              else id(link_if_reader).execute();
+              break;
+            case ButtonAction::PRINT_LIST:
+              id(print_receipt).execute();
+              break;
+            case ButtonAction::PRINT_INSTRUCTIONS:
+              id(print_instructions).execute();
+              break;
+            case ButtonAction::SYNC:
+              id(sync_cart).execute();
+              break;
+            case ButtonAction::EVENT:
+              id(send_button_event).execute(gesture);
+              break;
+            case ButtonAction::NOTHING:
+            default:
+              id(hold_led).execute(0);
+              break;
+          }
+
+  - id: mode_entered
+    then:
+      - lambda: ESP_LOGI("link", "%s mode on", link_mode::state().mode_name());
+      - script.execute: touch_link_mode
+      - script.execute: link_idle_led
+      - script.execute: publish_mode_state
+
+  # Link tags needs the U107. Not detected yet: probe once more; still no
+  # answer → two red blinks and stay in normal mode.
+  - id: link_if_reader
+    then:
+      - if:
+          condition:
+            lambda: return !id(u107).detected();
+          then:
+            - lambda: id(u107).probe();
+            - delay: 400ms
+      - if:
+          condition:
+            lambda: return id(u107).detected();
+          then:
+            - script.execute: enter_link_mode
+          else:
+            - logger.log:
+                level: WARN
+                format: "Link tags: the RFID reader isn't answering (check the Grove cable)"
+            - script.execute: publish_buttons
+            - repeat:
+                count: 2
+                then:
+                  - light.turn_on:
+                      id: status_led
+                      brightness: 60%
+                      red: 1.0
+                      green: 0.0
+                      blue: 0.0
+                      effect: none
+                  - delay: 200ms
+                  - light.turn_off: status_led
+                  - delay: 200ms
+            - script.execute: link_idle_led
+
+  # Status check: green if Wi-Fi, HA, MQTT and Kroger Restock's last answer
+  # are OK, red if not. Details: the log and the "Status check" sensor.
+  - id: status_check_run
+    then:
+      - lambda: |-
+          bool wifi_ok = wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected();
+          bool ha_ok = api::global_api_server != nullptr && api::global_api_server->is_connected();
+          bool mqtt_ok = mqtt::global_mqtt_client != nullptr && mqtt::global_mqtt_client->is_connected();
+          int k = id(kroger_status);
+          std::string problems;
+          if (!wifi_ok) problems += "Wi-Fi disconnected; ";
+          if (!ha_ok) problems += "Home Assistant not connected; ";
+          if (!mqtt_ok) problems += "MQTT not connected; ";
+          if (k == 2) problems += "Kroger Restock's last call failed (" + id(kroger_error) + "); ";
+          bool ok = problems.empty();
+          std::string text = ok ? std::string("OK: Wi-Fi, Home Assistant, MQTT") +
+                                      (k == 1 ? ", Kroger Restock" : " (Kroger Restock not called since restart)")
+                                : "Problem: " + problems.substr(0, problems.size() - 2);
+          if (ok) ESP_LOGI("status", "%s", text.c_str());
+          else ESP_LOGW("status", "%s", text.c_str());
+          id(status_check).publish_state(text);
+          if (ok) id(show_color).execute(0.0f, 1.0f, 0.0f);
+          else id(show_color).execute(1.0f, 0.0f, 0.0f);
+
+  # Print instructions: Pantry Hub prints the how-to sheet with the current
+  # button settings (it calls the printer action in Home Assistant).
+  - id: print_instructions
+    then:
+      - if:
+          condition:
+            mqtt.connected:
+          then:
+            - mqtt.publish:
+                topic: pantry_hub/linking/${station_id}/print_instructions
+                payload: !lambda |-
+                  return link_mode::mapping_json(link_mode::buttons_map(), link_mode::buttons().thresholds(),
+                                                 id(u107).detected(), "${firmware_version}");
+            - script.execute: { id: show_color, r: 1.0, g: 1.0, b: 1.0 }
+          else:
+            - logger.log: "MQTT not connected; can't ask Pantry Hub to print"
+            - script.execute: { id: show_color, r: 1.0, g: 0.0, b: 0.0 }
+
+  # Send event to HA. ESPHome devices can only fire events named esphome.*.
+  - id: send_button_event
+    parameters:
+      gesture: int
+    then:
+      - if:
+          condition:
+            api.connected:
+          then:
+            - homeassistant.event:
+                event: esphome.kroger_scanner_button
+                data:
+                  gesture: !lambda "return link_mode::gesture_key(static_cast<link_mode::Gesture>(gesture));"
+                  station: ${station_id}
+            - script.execute: { id: show_color, r: 1.0, g: 1.0, b: 1.0 }
+          else:
+            - script.execute: { id: show_color, r: 1.0, g: 0.0, b: 0.0 }
+
+  # While holding: white at the short-hold time, amber at the long-hold
+  # time (1 / 2); 0 = back to the mode's idle look.
+  - id: hold_led
+    mode: restart
+    parameters:
+      stage: int
+    then:
+      - if:
+          condition:
+            lambda: return stage == 0;
+          then:
+            - light.turn_off: status_led
+            - script.execute: link_idle_led
+          else:
+            - light.turn_on:
+                id: status_led
+                brightness: 60%
+                red: 1.0
+                green: !lambda "return stage == 1 ? 1.0f : 0.55f;"
+                blue: !lambda "return stage == 1 ? 1.0f : 0.0f;"
+                effect: none
+
+  # The current settings, retained, for Pantry Hub's "Scanner buttons" page.
+  - id: publish_buttons
+    mode: restart
+    then:
+      - delay: 300ms  # one message for a burst of changes (reset, boot)
+      - if:
+          condition:
+            mqtt.connected:
+          then:
+            - mqtt.publish:
+                topic: pantry_hub/linking/${station_id}/buttons
+                retain: true
+                payload: !lambda |-
+                  return link_mode::mapping_json(link_mode::buttons_map(), link_mode::buttons().thresholds(),
+                                                 id(u107).detected(), "${firmware_version}");
 
   - id: publish_mode_state
     then:

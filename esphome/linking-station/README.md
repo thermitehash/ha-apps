@@ -41,37 +41,82 @@ changes will come in a separate `ha-kroger-restock` PR.
 The ESP32-S3 has three hardware UARTs: one goes to the scanner and one to
 the U107. Logs go over USB-CDC (`hardware_uart: USB_SERIAL_JTAG`).
 
+## Button (firmware 0.5.0)
+
+Six gestures, each set to one of nine actions. Change them in Home
+Assistant (the device's **Single press action** … **Long hold action**
+selects and **Short hold time (s)** / **Long hold time (s)**, under
+Configuration) or in Pantry Hub → **Settings → Scanner buttons**. The device
+keeps the settings (they survive a reboot) and both places stay in sync.
+
+| Gesture | How | Default action |
+|---|---|---|
+| Single press | press once | Status check |
+| Double press | press twice quickly | Unload on/off |
+| Triple press | press three times quickly | Link tags on/off |
+| Quadruple press | press four times quickly | Print instructions |
+| Short hold | hold until the LED turns **white** (default 2 s) | Print grocery list |
+| Long hold | hold until the LED turns **amber** (default 5 s) | Stock-take on/off |
+
+| Action | What it does | LED |
+|---|---|---|
+| Nothing | nothing | — |
+| Status check | checks Wi-Fi, Home Assistant, MQTT and Kroger Restock's last answer to this device; details in the log and the **Status check** sensor | green all OK, red if not |
+| Unload on/off | scan groceries bought elsewhere into Pantry Hub's Just bought; never the Kroger cart | slow green pulse |
+| Link tags on/off | pair RFID tags with products; needs the U107 | dim blue pulse; **two red blinks** (stays in normal mode) if the RFID reader doesn't answer |
+| Stock-take on/off | count what's in the pantry, then review in Pantry Hub | slow amber pulse |
+| Print grocery list | `kroger_restock.print_list` (receipt) | white; red on error |
+| Print instructions | Pantry Hub prints a how-to sheet with the **current** button settings | white |
+| Sync Kroger cart now | `kroger_restock.sync` then `kroger_restock.check_stock` | white |
+| Send event to HA | HA event `esphome.kroger_scanner_button` with `gesture` and `station` (ESPHome can only fire `esphome.*` events) | white |
+
+Fixed, not configurable:
+
+- A **single press** inside Unload, Link tags or Stock-take always leaves it
+  (one cyan flash), whatever single press is set to.
+- A hold released **before the short-hold time** does nothing.
+- The long-hold time is always at least 1 s longer than the short-hold time
+  (changing one moves the other).
+
+Timing: a press up to 0.5 s is a tap; the next tap must start within
+0.4 s. A single press therefore fires 0.4 s after you let go; the fourth tap
+fires at once. A tap followed by a hold counts only the hold. Gesture
+recognition is `link_mode::Buttons` in [`include/link_mode.h`](include/link_mode.h),
+host-tested in `tests/test_buttons.cpp`.
+
+MQTT (Pantry Hub's page uses these): the device publishes its settings,
+retained, to `pantry_hub/linking/kroger_scanner/buttons`
+(`{"single": "status", …, "short_hold_s": 2.0, "long_hold_s": 5.0, "rfid": true, "version": "0.5.0"}`)
+and takes changes on `.../buttons/set` (any gesture key → action key, the
+hold times, or `{"reset": true}`) and `.../buttons/run` (`{"gesture": "double"}`
+runs that gesture's action once: the page's **Try it**). Last write wins.
+
 ## Modes
 
 | | Kroger mode (default) | Link mode |
 |---|---|---|
-| Enter / leave | the default; **double-click** the button to enter link mode | **double-click** again, or 60 s idle, returns to Kroger mode |
+| Enter / leave | the default | **Link tags on/off** (default: triple press); leave with a single press, the same action again, or 60 s idle |
 | LED when idle | off (unchanged) | slow, dim **blue pulse** |
 | Barcode | `kroger_restock.scan_upc` with `source: esphome`, exactly as before | published to `pantry_hub/linking/kroger_scanner/barcode`; the U107 then polls for up to 15 s and publishes the strongest tag to `.../tag` |
 | Result | HA feedback automation: green in cart, amber waiting, blue needs review, red error | hub result on `.../result`: **green** linked, **amber** unknown barcode, **magenta** tag already linked, **red** error/timeout |
-| Short press | print list (after ~400 ms, to tell it from a double-click) | same |
-| Hold 1–6 s | sync cart | same |
-| Triple-click | Unload mode (below) | Unload mode |
-| Hold 6 s | Stock-take mode (below) | Stock-take mode |
 
-Leaving link mode (by double-click or after 60 s idle) shows one short cyan
-flash, then the LED goes off.
+Leaving a mode shows one short cyan flash, then the LED goes off.
 
 ### Unload and Stock-take (firmware 0.4.0+)
 
 | | Unload | Stock-take |
 |---|---|---|
-| Enter | **triple-click**, or Pantry Hub's **Start unloading** | **hold 6 s**, or Pantry Hub's **Start stock-take** |
+| Enter | **Unload on/off** (default: double press), or Pantry Hub's **Start unloading** | **Stock-take on/off** (default: long hold), or Pantry Hub's **Start stock-take** |
 | LED when idle | slow **green** pulse | slow **amber** pulse |
 | Barcode | published to `pantry_hub/linking/kroger_scanner/scan` with `"mode": "unload"`; **never** `kroger_restock.scan_upc` | same, `"mode": "stocktake"` |
 | Result | green: added / counted; amber: no product found; red: error | same |
-| Leave | single click, triple-click again, 3 min without a scan, or Pantry Hub | single click, hold 6 s again, 3 min idle, or Pantry Hub |
+| Leave | single press, the same action again, 3 min without a scan, or Pantry Hub | single press, the same action again, 3 min idle, or Pantry Hub |
 
 Every mode change is published to `.../mode_state` (`kroger`, `link`,
 `unload`, `stocktake`); Pantry Hub's web UI sends `.../mode`
 (`unload`, `stocktake`, `off`). Tag N during a stock-take runs a counted
 session and then returns to Stock-take. The mode logic is in
-`include/link_mode.h` (`State::on_click`, host-tested).
+`include/link_mode.h` (`State`, host-tested).
 
 ### Counted session (Pantry Hub "Just bought")
 
@@ -93,13 +138,13 @@ For tagging stock Grocy already counts. Print
 PNG) at 100%: a credit-card-sized card with the QR code
 `PANTRY-HUB:IN-STOCK`.
 
-1. Double-click: link mode (dim **blue** pulse).
+1. Link tags (default: triple press): link mode (dim **blue** pulse).
 2. Scan the card: the pulse turns dim **amber**. That's the in-stock session.
 3. Link items as usual. Every link is published with `"in_stock": true`,
    so Pantry Hub skips the Grocy add for that item's current (or next)
    arrival. When it leaves the pantry, one unit is still consumed.
 4. End the session by scanning the card again (back to blue), by
-   double-clicking (leaves link mode), or by 60 s of inactivity.
+   a single press (leaves link mode), or by 60 s of inactivity.
 
 The card does nothing in Kroger mode (amber double blink, like any other
 QR code). The **In-stock session** binary sensor shows the state in Home
@@ -144,12 +189,33 @@ find a direct buzzer command in M5Stack's M14 manual, put it in
    device).
 4. In Home Assistant, the ESPHome device must still have **Allow the device
    to perform Home Assistant actions** on.
-5. Double-click the button: the LED should pulse blue. Scan a product, hold
-   its tag near the U107, and watch for green.
+5. Triple press the button (default **Link tags**): the LED should pulse
+   blue. Scan a product, hold its tag near the U107, and watch for green.
+   Press once to leave. Quadruple press prints the how-to sheet.
 
 MQTT is used only for the linking topics. MQTT discovery is off, so the
-device's entities come from the native API as before (new: **Link mode**,
-**In-stock session**, **Last linked tag**, **Link result beep (unverified)**).
+device's entities come from the native API as before (**Link mode**,
+**In-stock session**, **Last linked tag**, **Link result beep (unverified)**;
+0.5.0: the six **… action** selects, **Short hold time (s)**, **Long hold
+time (s)**, **Status check** and **RFID reader**).
+
+### Print instructions and the HA script
+
+Firmware 0.5.0 asks **Pantry Hub** to print the sheet (MQTT
+`pantry_hub/linking/kroger_scanner/print_instructions`, with the current
+settings); Pantry Hub builds it and prints it with a Home Assistant action
+(default `tiny_press.print_text`, changeable on the Scanner buttons page).
+`script.print_kroger_scanner_instructions` keeps working as a wrapper:
+
+```yaml
+alias: Print Kroger Scanner instructions
+mode: single
+sequence:
+  - action: mqtt.publish
+    data:
+      topic: pantry_hub/linking/kroger_scanner/print_instructions
+      payload: ""
+```
 
 ## Validate and test locally
 
@@ -159,6 +225,7 @@ cp secrets.yaml.example secrets.yaml   # dummy values are fine for validation
 esphome config kroger-scanner.yaml
 g++ -std=c++17 -Wall -Wextra -Werror -Icomponents/jrd4035 tests/test_jrd4035_protocol.cpp -o /tmp/t && /tmp/t
 g++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/test_link_mode.cpp -o /tmp/l && /tmp/l
+g++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/test_buttons.cpp -o /tmp/b && /tmp/b
 ```
 
 The protocol code (`jrd4035_protocol.h`) has no ESPHome dependencies and is

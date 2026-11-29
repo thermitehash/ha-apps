@@ -3,6 +3,62 @@
 Decisions taken while building a release, one line of reason each, so they
 can be reviewed and reverted. Newest release first.
 
+## 0.4.7 + firmware 0.5.0: Scanner buttons
+
+1. **Instructions are printed by Pantry Hub**, not by the firmware or a
+   new HA script: the station publishes `.../print_instructions` with its
+   current settings; Pantry Hub builds the sheet (`buttons.instructions`,
+   the same texts as the page) and calls a Home Assistant print action.
+   Pantry Hub already has an HA token, and the sheet stays in Python where
+   it's tested. The action is a page setting (default
+   `tiny_press.print_text`, which the current script uses), stored in
+   Pantry Hub's DB. The HA script becomes a wrapper that publishes the same
+   MQTT message (empty payload = the retained settings); its YAML is in the
+   station README. **The live script isn't changed by this PR**: switch it
+   after updating the app and the firmware, or the old fixed text stays.
+2. **Send event to HA fires `esphome.kroger_scanner_button`**, not
+   `kroger_scanner_button`: ESPHome devices can only fire events whose names
+   start with `esphome.` (checked in ESPHome 2026.11's validator). Data:
+   `gesture` (key) and `station`. Firing it from Pantry Hub instead would
+   stop working whenever the app is down.
+3. **Status check's "Kroger Restock's last call"** = the result of the last
+   Kroger Restock action this device called (`scan_upc`, `print_list`,
+   `sync`, `check_stock`), via ESPHome's `on_success` / `on_error` on
+   `homeassistant.action` (needs HA 2025.10+). Kroger Restock has no
+   status entity to read. Nothing called since boot counts as OK and the
+   sensor says "not called since restart" (a test call would hit Kroger's
+   API on every press).
+4. **RFID reader detection**: the U107 driver now records whether the
+   module ever answered and probes it 1.5 s after boot (one poll, then
+   sleep). Link tags probes once more if it hasn't answered, then blinks
+   red twice. Shown as the **RFID reader** sensor, in the published
+   settings (`rfid`) and on the page ("not detected").
+5. **Multi-press timing**: tap ≤ 0.5 s, next tap within 0.4 s, debounce
+   25 ms; the fourth tap fires immediately. 0.4 s is what 0.4.x waited after
+   a click, so a single press doesn't get slower; host tests cover presses
+   of 60–350 ms with gaps of 80–350 ms for 1–4 taps. A tap followed by a
+   hold counts only the hold; a fifth quick press starts a new gesture.
+   Gestures are recognized in C++ (`link_mode::Buttons`, ticked every
+   10 ms) instead of ESPHome's `on_multi_click`, which can't change its
+   timings at run time (the hold times are settings).
+6. **Thresholds**: short 1–5 s, long 2–15 s, 0.5 s steps; changing one moves
+   the other to keep long ≥ short + 1 s (the firmware enforces it; the page
+   refuses values that break it instead of moving them).
+7. **Selects show labels, MQTT uses keys**: HA shows "Status check";
+   MQTT and the page use `status`. Both parse on the device.
+8. **The device is the only store**: the page sends changes to
+   `.../buttons/set` and shows the station's retained `.../buttons`
+   message (a change shows immediately on the page and is replaced by the
+   station's message). No copy in Pantry Hub's DB, so nothing drifts.
+9. **Try it runs the gesture's mapped action** (not the fixed single-press
+   rule), on `.../buttons/run`.
+10. **LED colours**: white = sent (print list, print instructions, sync,
+    event); sync used to flash cyan, which now only means "left a mode".
+11. **Sync Kroger cart now** = `kroger_restock.sync` then
+    `kroger_restock.check_stock` (retry queued, then recheck out of stock).
+12. **Old gestures go away**: there's no compatibility mode for the 0.4.x
+    gestures; the defaults are new and the printed sheet lists them.
+
 ## 0.4.6: products without RFID tags (No tags)
 
 1. **Stored in Pantry Hub's database, not Grocy userfields**: a

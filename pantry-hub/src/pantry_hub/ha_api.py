@@ -141,6 +141,12 @@ class HomeAssistantApi:
             _LOGGER.debug("Could not list Home Assistant actions: %s", err)
             return False
 
+    async def call_action(
+        self, domain: str, service: str, data: dict[str, Any]
+    ) -> None:
+        """Call an action without asking for a response (e.g. a printer)."""
+        await self._request("POST", f"/services/{domain}/{service}", json_body=data)
+
     async def call(
         self, domain: str, service: str, data: dict[str, Any]
     ) -> dict[str, Any]:

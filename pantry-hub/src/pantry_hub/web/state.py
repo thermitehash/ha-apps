@@ -9,6 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
+from ..buttons import catalogue
+
 if TYPE_CHECKING:
     from ..hub import Hub
 
@@ -299,6 +301,7 @@ async def build_state(hub: Hub) -> dict[str, Any]:
         },
         "allowances": await _allowances(hub),
         "tracking": tracking,
+        "buttons": await _buttons(hub),
         "pantry": {
             "items": items,
             "products": len(items),
@@ -371,6 +374,19 @@ async def build_state(hub: Hub) -> dict[str, Any]:
     state["diagnostics"] += [[a["name"], a["text"]] for a in state["allowances"]]
     state["health"] = health_for(state)
     return state
+
+
+async def _buttons(hub: Hub) -> dict[str, Any]:
+    """Scanner buttons page: the station's settings (None until it reports)."""
+    station = hub.buttons_station()
+    return {
+        "station": station,
+        "settings": hub.station_buttons.get(station),
+        "print_action": await hub.print_action(),
+        "mqtt": hub.mqtt is not None,
+        "ha": hub.ha_api is not None,
+        **catalogue(),
+    }
 
 
 async def _tracking(hub: Hub, links: list[Any]) -> dict[str, Any]:

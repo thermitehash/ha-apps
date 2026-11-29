@@ -613,3 +613,56 @@ export function resyncCard(state) {
   }
   return `${body}<div class="actions"><button class="btn" type="button" data-action="post" data-path="/resync">Compare with Grocy</button></div>`;
 }
+
+// Scanner buttons (firmware 0.5.0) ---------------------------------------------
+
+function buttonNote(action, b) {
+  if (action.key === "link" && b.settings) {
+    return b.settings.rfid ? "Needs the RFID reader — detected" : "Needs the RFID reader — not detected";
+  }
+  return action.note;
+}
+
+export function scannerButtons(state) {
+  const b = state.buttons;
+  if (!b) return "";
+  const actions = new Map(b.actions.map((a) => [a.key, a]));
+  const printer = `<details><summary>Printer for the instructions</summary>
+<form class="inline-form" data-form="print-action" data-epc="print">
+<label class="field"><span>Home Assistant action</span><input class="input" name="print_action" value="${esc(b.print_action)}" autocomplete="off" spellcheck="false"></label>
+<p class="sub">Any action that prints a <code>title</code> and <code>text</code>, like Tiny Press’s <code>tiny_press.print_text</code>.</p>
+<div class="actions"><button class="btn" type="submit">Save</button></div>
+</form></details>`;
+  if (!b.settings) {
+    return `<p class="sub">Waiting for the ${esc(b.station)} scanner. It reports its buttons here once it runs firmware 0.5.0 or later and is connected to MQTT.</p>${printer}`;
+  }
+  const st = b.settings;
+  const rows = b.gestures
+    .map((g) => {
+      const current = actions.get(st[g.key]) || actions.get(b.defaults[g.key]);
+      const options = b.actions
+        .map((a) => `<option value="${esc(a.key)}"${a.key === current.key ? " selected" : ""}>${esc(a.label)}</option>`)
+        .join("");
+      const note = buttonNote(current, b);
+      const how = g.key === "short_hold" ? `hold ${st.short_hold_s} s, until the light turns white`
+        : g.key === "long_hold" ? `hold ${st.long_hold_s} s, until the light turns amber`
+          : g.how;
+      return `<li class="item stack button-row"><div class="row"><span class="grow"><span class="title">${esc(g.label)}</span><span class="sub">${esc(how)}</span></span><button class="btn" type="button" data-action="post" data-path="/buttons/try" data-gesture="${esc(g.key)}"${current.key === "nothing" ? " disabled" : ""}>Try it</button></div>
+<label class="field"><span class="visually-hidden">Action for ${esc(g.label)}</span><select class="input" data-change="button-set" data-gesture="${esc(g.key)}">${options}</select></label>
+<p class="sub">${esc(current.description)}</p>${note ? `<p class="note">${esc(note)}</p>` : ""}</li>`;
+    })
+    .join("");
+  const hold = `<form class="inline-form" data-form="hold" data-epc="hold">
+<div class="row hold-times"><label class="field"><span>Short hold (s)</span><input class="input" name="short_hold_s" type="number" inputmode="decimal" min="1" max="5" step="0.5" value="${esc(st.short_hold_s)}"></label>
+<label class="field"><span>Long hold (s)</span><input class="input" name="long_hold_s" type="number" inputmode="decimal" min="2" max="15" step="0.5" value="${esc(st.long_hold_s)}"></label></div>
+<p class="sub">The long hold is always at least 1 s longer than the short hold.</p>
+<div class="actions"><button class="btn" type="submit">Save hold times</button></div>
+</form>`;
+  const version = st.version ? ` · firmware ${esc(st.version)}` : "";
+  return `<p class="sub">Changes are saved on the scanner (${esc(b.station)}${version}) and show in Home Assistant too.</p>
+<ul class="list" role="list">${rows}</ul>
+<p class="sub">Always: a single press inside Unload, Link tags or Stock-take leaves it (cyan flash). Letting go of a hold before the short-hold time does nothing.</p>
+${hold}
+<div class="actions"><button class="btn" type="button" data-action="post" data-path="/buttons/print">Print instructions</button><button class="btn" type="button" data-action="post" data-path="/buttons/reset" data-confirm="Reset every button and both hold times to the defaults?">Reset to defaults</button></div>
+${printer}`;
+}
