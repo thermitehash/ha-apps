@@ -13,7 +13,7 @@ from pantry_hub.store import Link
 from .conftest import BrokerHandle, FakeClock, eventually
 from .fake_grocy import Entry, FakeGrocy
 from .fake_ha import TOKEN, FakeHomeAssistant
-from .fake_kroger import item
+from .fake_kroger import FakeKroger, item
 from .rig import Observer, Rig
 from .test_just_bought import iso
 from .web_client import WebClient
@@ -210,7 +210,9 @@ async def test_no_tags_never_waits_for_tags_nor_books_allowance(
         await ha.fire_event("kroger_restock_received", later)
         for _ in range(20):
             await rig.idle()
-        assert await rows() == []
+        # Booked automatically (Q1): listed as added, nothing to tag.
+        await eventually(lambda: grocy.amount(beans.id) == 3)
+        assert [r["auto_text"] for r in await rows()] == ["Added to Grocy (No tags)"]
         # Stock-take counts it (inventory correction) without an allowance.
         await c.post("/product/tracking", product_id=oats.id, mode="none")
         stock(grocy, oats.id, 5)
@@ -387,3 +389,178 @@ async def test_bulk_set_and_counted_sessions_refuse(
         await rig.h.linking.start_counted(
             STATION, await rig.h.backend.product(a.id), "4010", 1
         )
+
+
+# Kroger deliveries of No-tags products (0.4.6 review addition) ---------------
+
+BEANS = "049000028911"
+
+
+async def jb_rows(c: WebClient) -> list[dict[str, Any]]:
+    return list((await c.state())["just_bought"]["rows"])
+
+
+async def deliver(rig: Rig, ha: FakeHomeAssistant, n: int, **over: Any) -> None:
+    """Fire one Kroger delivery and wait until Pantry Hub handled it."""
+    before = len(await rig.store.received(include_done=True))  # type: ignore[union-attr]
+    over.setdefault("received_at", iso(rig.clock()))
+    await ha.fire_event("kroger_restock_received", item(barcode=BEANS, **over))
+    await eventually(lambda: _count(rig, before + 1))
+    for _ in range(5):
+        await rig.idle()
+
+
+async def _count(rig: Rig, n: int) -> bool:
+    assert rig.store is not None
+    rows = await rig.store.received(include_done=True)
+    return len(rows) >= n and all(
+        r.done_at is not None for r in rows if r.source == "kroger"
+    )
+
+
+async def test_no_tags_kroger_delivery_is_booked_with_undo_then_clears(
+    rig: Rig, ha: FakeHomeAssistant, grocy: FakeGrocy, clock: FakeClock
+) -> None:
+    beans = grocy.add_product("Beans", [BEANS])
+    await start(rig, ha)
+    async with WebClient(rig.h) as c:
+        await c.post("/product/tracking", product_id=beans.id, mode="none")
+        await deliver(rig, ha, 1, item_id="k-1", quantity=3, price=0.89)
+        # Booked as a purchase: product, quantity, Kroger's unit price, Pantry.
+        assert grocy.amount(beans.id) == 3
+        adds = [b for m, p, b in grocy.calls if m == "POST" and p.endswith("/add")]
+        assert adds[-1]["amount"] == 3 and adds[-1]["price"] == 0.89
+        assert adds[-1]["location_id"] == 1
+        rows = await jb_rows(c)
+        assert len(rows) == 1
+        assert rows[0]["auto_text"] == "Added to Grocy (No tags)"
+        assert rows[0]["undo"] is True and rows[0]["to_tag"] == 0
+        assert (await c.state())["just_bought"]["to_tag"] == 0
+        assert rig.store is not None
+        assert await rig.store.allowance_units(clock()) == {}
+        # Undo: Grocy's transaction undo, the row clears.
+        r = await c.post("/bought/undo", row=rows[0]["id"])
+        assert r["ok"] and "not added" in r["message"], r
+        assert grocy.amount(beans.id) == 0
+        assert await jb_rows(c) == []
+        r = await c.post("/bought/undo", row=rows[0]["id"])
+        assert not r["ok"]
+        # Without Undo the row clears by itself after a day.
+        await deliver(rig, ha, 2, item_id="k-2", quantity=1)
+        assert grocy.amount(beans.id) == 1
+        assert len(await jb_rows(c)) == 1
+        clock.advance(24 * 3600 + 1)
+        assert await jb_rows(c) == []
+        assert grocy.amount(beans.id) == 1
+
+
+async def test_unload_after_booked_delivery_counts_down_without_second_purchase(
+    rig: Rig, ha: FakeHomeAssistant, grocy: FakeGrocy, clock: FakeClock
+) -> None:
+    beans = grocy.add_product("Beans", [BEANS])
+    grocy.add_product("Coke", ["049000050103"])
+    kroger = FakeKroger(ha)
+    await start(rig, ha)
+    async with WebClient(rig.h) as c:
+        await c.post("/product/tracking", product_id=beans.id, mode="none")
+        order = kroger.untracked_order("ORD-1", 4, iso(clock()))
+        await kroger.fire_untracked(order)
+        await deliver(rig, ha, 1, item_id="k-1", quantity=2, order_ref="ORD-1")
+        assert grocy.amount(beans.id) == 2
+        await eventually(lambda: _untracked(c, 4))
+        clock.advance(3600)  # unloading an hour after pickup
+        for left in (3, 2):
+            r = await c.post("/scan", barcode=BEANS, mode="unload")
+            assert r["ok"] and "already added from your Kroger order" in r["message"]
+            assert grocy.amount(beans.id) == 2  # no second purchase
+            assert (await c.state())["just_bought"]["untracked"]["remaining"] == left
+        # More units than were delivered: a purchase as usual.
+        r = await c.post("/scan", barcode=BEANS, mode="unload")
+        assert "nothing to tag" in r["message"]
+        assert grocy.amount(beans.id) == 3
+        # More than 6 h after pickup, scans of a new delivery book purchases.
+        await deliver(rig, ha, 4, item_id="k-2", quantity=1, order_ref="ORD-2")
+        assert grocy.amount(beans.id) == 4
+        clock.advance(6 * 3600 + 1)
+        r = await c.post("/scan", barcode=BEANS, mode="unload")
+        assert "nothing to tag" in r["message"]
+        assert grocy.amount(beans.id) == 5
+
+
+async def _untracked(c: WebClient, remaining: int) -> bool:
+    u = (await c.state())["just_bought"]["untracked"]
+    return u is not None and u["remaining"] == remaining
+
+
+async def test_shorted_delivery_is_not_booked(
+    rig: Rig, ha: FakeHomeAssistant, grocy: FakeGrocy
+) -> None:
+    beans = grocy.add_product("Beans", [BEANS])
+    await start(rig, ha)
+    async with WebClient(rig.h) as c:
+        await c.post("/product/tracking", product_id=beans.id, mode="none")
+        # Reported shorted before the delivery arrives: never booked.
+        await ha.fire_event(
+            "kroger_restock_order_update",
+            {
+                "order_number": "ORD-5",
+                "status": "completed",
+                "shorted": ["Kroger Black Beans"],
+                "shorted_item_ids": {"Kroger Black Beans": "k-short"},
+                "substitutions": [],
+            },
+        )
+        await eventually(lambda: _meta(rig, "order_changes:ORD-5"))
+        await deliver(rig, ha, 1, item_id="k-short", quantity=2, order_ref="ORD-5")
+        assert grocy.amount(beans.id) == 0
+        rows = await jb_rows(c)
+        assert rows[0]["auto_text"] == "Not added: shorted" and not rows[0]["undo"]
+        # Booked first, reported shorted afterwards: the purchase is undone.
+        await deliver(rig, ha, 2, item_id="k-late", quantity=1, order_ref="ORD-6")
+        assert grocy.amount(beans.id) == 1
+        await ha.fire_event(
+            "kroger_restock_order_update",
+            {"order_number": "ORD-6", "shorted_item_ids": {"Beans": "k-late"}},
+        )
+        await eventually(lambda: grocy.amount(beans.id) == 0)
+        texts = sorted(r["auto_text"] for r in await jb_rows(c))
+        assert texts == ["Not added: shorted", "Not added: shorted"]
+
+
+async def _meta(rig: Rig, key: str) -> bool:
+    assert rig.store is not None
+    return bool(await rig.store.get_meta(key))
+
+
+async def test_substituted_delivery_is_not_booked(
+    rig: Rig, ha: FakeHomeAssistant, grocy: FakeGrocy
+) -> None:
+    beans = grocy.add_product("Beans", [BEANS])
+    await start(rig, ha)
+    async with WebClient(rig.h) as c:
+        await c.post("/product/tracking", product_id=beans.id, mode="none")
+        await ha.fire_event(
+            "kroger_restock_order_update",
+            {
+                "order_number": "ORD-8",
+                "substitutions": ["Kroger Black Beans 15 oz → Bush's Black Beans"],
+            },
+        )
+        await eventually(lambda: _meta(rig, "order_changes:ORD-8"))
+        await deliver(rig, ha, 1, item_id="k-sub", quantity=2, order_ref="ORD-8")
+        assert grocy.amount(beans.id) == 0
+        rows = await jb_rows(c)
+        assert rows[0]["auto_text"] == "Not added: substituted"
+        # Another item of the same order that wasn't substituted is booked.
+        await ha.fire_event(
+            "kroger_restock_received",
+            item(
+                item_id="k-ok",
+                barcode=BEANS,
+                name="Beans other",
+                quantity=1,
+                order_ref="ORD-8",
+                received_at=iso(rig.clock()),
+            ),
+        )
+        await eventually(lambda: grocy.amount(beans.id) == 1)

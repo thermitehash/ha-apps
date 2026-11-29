@@ -110,6 +110,10 @@ CREATE TABLE IF NOT EXISTS received (
     grocy_product_id INTEGER,
     tagged INTEGER NOT NULL DEFAULT 0,
     done_at REAL,
+    auto_state TEXT,
+    auto_tid TEXT,
+    auto_at REAL,
+    unload_matched INTEGER,
     UNIQUE (item_id, received_at)
 );
 CREATE TABLE IF NOT EXISTS stocktake (
@@ -161,7 +165,15 @@ CREATE TABLE IF NOT EXISTS booked_credits (
 _MIGRATIONS: dict[str, list[tuple[str, str]]] = {
     "ops": [("resolution", "TEXT")],
     # 0.4.2: the printed barcode (with check digit) next to Kroger's upc.
-    "received": [("barcode", "TEXT"), ("source", "TEXT")],
+    "received": [
+        ("barcode", "TEXT"),
+        ("source", "TEXT"),
+        # 0.4.6: a No-tags delivery booked automatically (or held back).
+        ("auto_state", "TEXT"),
+        ("auto_tid", "TEXT"),
+        ("auto_at", "REAL"),
+        ("unload_matched", "INTEGER"),
+    ],
     # 0.4.4: 1 = linked, its first reader arrival not seen yet (NULL: seen,
     # or linked before 0.4.4).
     "links": [("skip_add_cycle", "INTEGER"), ("fresh", "INTEGER")],
@@ -374,6 +386,13 @@ class Received:
     barcode: str | None = None
     #: "kroger" (delivery) or "unload" (scanned at home).
     source: str = "kroger"
+    #: No-tags delivery (0.4.6): "booked", "undone", "shorted", "substituted".
+    auto_state: str | None = None
+    #: Grocy transaction id of the automatic purchase (for Undo).
+    auto_tid: str | None = None
+    auto_at: float | None = None
+    #: Unload scans counted against this booked delivery (no second purchase).
+    unload_matched: int = 0
 
     @property
     def grocy_barcode(self) -> str:
@@ -389,7 +408,7 @@ class Received:
 _RECEIVED_COLS = (
     "id, item_id, received_at, upc, kroger_product_id, name, brand, size, "
     "image_url, quantity, price, order_ref, stored_at, grocy_product_id, tagged, "
-    "done_at, barcode, source"
+    "done_at, barcode, source, auto_state, auto_tid, auto_at, unload_matched"
 )
 
 
@@ -413,6 +432,10 @@ def _received(row: sqlite3.Row) -> Received:
         done_at=row["done_at"],
         barcode=row["barcode"],
         source=row["source"] or "kroger",
+        auto_state=row["auto_state"],
+        auto_tid=row["auto_tid"],
+        auto_at=row["auto_at"],
+        unload_matched=int(row["unload_matched"] or 0),
     )
 
 
@@ -1493,6 +1516,50 @@ class Store:
             _LOGGER.info(
                 "Moved %d booked window(s) from 0.4.3 to tag allowances", len(rows)
             )
+
+    async def set_received_auto(
+        self,
+        row_id: int,
+        state: str,
+        *,
+        now: float,
+        tid: str | None = None,
+    ) -> None:
+        """Record what happened to a No-tags delivery (closes the row)."""
+        async with self._lock:
+            await self._exec(
+                "UPDATE received SET auto_state = ?, auto_tid = COALESCE(?, auto_tid), "
+                "auto_at = ?, done_at = COALESCE(done_at, ?) WHERE id = ?",
+                (state, tid, now, now, row_id),
+            )
+
+    async def claim_unload(self, product_id: int, since: float) -> Received | None:
+        """Count one Unload scan against a booked No-tags delivery of a product.
+
+        Only deliveries received at or after ``since`` with units left; the
+        oldest first. None: nothing to count against (book a purchase).
+        """
+        async with self._lock:
+            await self._begin()
+            try:
+                row = await self._one(
+                    f"SELECT {_RECEIVED_COLS} FROM received WHERE COALESCE(source, 'kroger') = 'kroger' "
+                    "AND grocy_product_id = ? AND auto_state = 'booked' "
+                    "AND stored_at >= ? AND COALESCE(unload_matched, 0) < quantity "
+                    "ORDER BY stored_at, id LIMIT 1",
+                    (product_id, since),
+                )
+                if row is not None:
+                    await self._exec(
+                        "UPDATE received SET unload_matched = "
+                        "COALESCE(unload_matched, 0) + 1 WHERE id = ?",
+                        (int(row["id"]),),
+                    )
+                await self._commit()
+            except BaseException:
+                await self._rollback()
+                raise
+        return None if row is None else _received(row)
 
     async def reopen_received(self, row_id: int) -> None:
         """Undo :meth:`close_received` without credit (the Grocy booking failed)."""

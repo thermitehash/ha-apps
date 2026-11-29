@@ -238,6 +238,7 @@ class ScanManager:
         clock: Callable[[], float] = time.time,
         idle_s: float = IDLE_S,
         is_no_tags: Callable[[int], bool] | None = None,
+        claim_kroger: Callable[[int, float], Awaitable[Any]] | None = None,
     ) -> None:
         """Create.
 
@@ -258,6 +259,8 @@ class ScanManager:
         self.idle_s = idle_s
         #: Products set to "No tags" (0.4.6).
         self.is_no_tags = is_no_tags or (lambda _pid: False)
+        #: A No-tags unit from a Kroger delivery booked automatically (0.4.6).
+        self.claim_kroger = claim_kroger
         self.session: Session | None = None
         self.stocktake = StockTakeState()
         #: Station a web-started session is sent to (the station used last).
@@ -439,6 +442,31 @@ class ScanManager:
     async def _unload_no_tags(self, product: Product, barcode: str) -> ScanResult:
         """Unload of a No-tags product: a purchase now; nothing to tag."""
         now = self.clock()
+        claimed = (
+            await self.claim_kroger(product.id, now)
+            if self.claim_kroger is not None
+            else None
+        )
+        if claimed is not None:
+            # Already booked from the Kroger order: count it down, no purchase.
+            await self.store.add_unload_scan(
+                barcode=barcode,
+                product_id=product.id,
+                name=product.name,
+                now=now,
+                order_ref=claimed.order_ref,
+                closed=True,
+            )
+            if self.on_unload is not None:
+                await self.on_unload(now)
+            return ScanResult(
+                "added",
+                f"{product.name}: already added from your Kroger order (No tags)",
+                product=product.name,
+                barcode=barcode,
+                mode="unload",
+                quantity=1,
+            )
         order = (
             await self.unload_order(now, barcode)
             if self.unload_order is not None

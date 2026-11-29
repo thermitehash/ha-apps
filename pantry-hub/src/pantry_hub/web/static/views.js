@@ -183,7 +183,16 @@ export function pic(productId, state, ui) {
 
 // Just bought (Kroger Restock) -----------------------------------------------------
 
+function autoRow(r, state, ui) {
+  const size = r.size ? `<span class="sub">${esc(r.size)}</span>` : "";
+  const undo = r.undo
+    ? `<button class="btn" type="button" data-action="post" data-path="/bought/undo" data-row="${r.id}">Undo</button>`
+    : "";
+  return `<li class="item row auto">${pic(r.product_id, state, ui)}<span class="grow"><span class="title">${esc(r.name)} ×${r.quantity}</span>${size}<span class="sub"><span class="mode-label">${esc(r.auto_text)}</span></span></span>${undo}</li>`;
+}
+
 function boughtRow(r, state, ui) {
+  if (r.auto) return autoRow(r, state, ui);
   const size = r.size ? `<span class="sub">${esc(r.size)}</span>` : "";
   const skipOpen = ui.skipOpen.has(String(r.id));
   const skip = skipOpen

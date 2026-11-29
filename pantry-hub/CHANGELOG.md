@@ -10,7 +10,16 @@ you'll never tag can now be set to **No tags**, per product.
   still linked to one is listed as a conflict (Tags page and the health
   line) and isn't counted.
 - Its stock changes only through **Unload** (added as a purchase straight
-  away), **Stock-take** (Pantry location only) and the new manual actions.
+  away), **Stock-take** (Pantry location only), the new manual actions and
+  Kroger deliveries.
+- **Kroger deliveries of a No-tags product are added to Grocy
+  automatically** (no tag will ever confirm them): a purchase with Kroger's
+  quantity and price, Pantry location. Just bought shows "Added to Grocy (No
+  tags)" with **Undo** for a day, then clears. Unloading the same product
+  within 6 hours of pickup counts down the "items from your Kroger order"
+  prompt without adding it again. Items Kroger Restock reports as shorted or
+  substituted aren't added (or the purchase is undone if the report comes
+  later).
 - **Pantry page**: No-tags rows show a "No tags" label with **−** / **+**
   (use one / add one) and **Used up** (all of its Pantry stock), each with
   a 5-second **Undo**. Filter chips: All / Tagged / No tags.

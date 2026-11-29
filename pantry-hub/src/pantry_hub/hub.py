@@ -54,7 +54,7 @@ from .homeassistant import (
     door_candidates,
     fetch_states,
 )
-from .just_bought import EVENT_TYPE, UNTRACKED_EVENT, JustBought
+from .just_bought import EVENT_TYPE, ORDER_UPDATE_EVENT, UNTRACKED_EVENT, JustBought
 from .linking import STATION_ID_RE, LinkingManager, LinkResult, best_before_for
 from .mqtt import MqttLink
 from .pictures import RETRY_DELAYS_S, PictureService
@@ -307,7 +307,10 @@ class Hub:
                     EVENT_TYPE,
                     self.just_bought.on_event,
                     on_connect=self._on_ha_events_connect,
-                    extra={UNTRACKED_EVENT: self.just_bought.on_untracked},
+                    extra={
+                        UNTRACKED_EVENT: self.just_bought.on_untracked,
+                        ORDER_UPDATE_EVENT: self.just_bought.on_order_update,
+                    },
                     min_backoff=ha_backoff_s,
                 )
             scan_kwargs: dict[str, Any] = {}
@@ -322,6 +325,7 @@ class Hub:
                 publish_mode=self._publish_station_mode,
                 on_unload=self.just_bought.note_unload,
                 unload_order=self.just_bought.unload_order,
+                claim_kroger=self.just_bought.claim_unload,
                 on_change=self.mark_dirty,
                 clock=wall,
                 is_no_tags=self.is_no_tags,
@@ -1279,6 +1283,7 @@ class Hub:
             self.no_tag_ids.add(product_id)
             if self.just_bought is not None:
                 await self.just_bought.match_products()
+                await self.just_bought.auto_book()
             _LOGGER.info(
                 "%s set to No tags: %d tag(s) unlinked (kept in history)",
                 product.name,
@@ -1542,14 +1547,17 @@ class Hub:
         if self.just_bought is None:
             raise ValueError("Kroger Restock is not available")
         jb = self.just_bought
-        if never_tag:
-            row = await self.store.get_received(row_id)
-            if row is None or row.done_at is not None:
-                raise ValueError("That item is no longer in Just bought")
-            product = await jb.product_for(row)
-            await self.set_tracking(product.id, "none")
+        if not never_tag:
+            return await jb.not_tagging(row_id, add_stock=add_stock)
+        row = await self.store.get_received(row_id)
+        if row is None or row.done_at is not None:
+            raise ValueError("That item is no longer in Just bought")
+        product = await jb.product_for(row)
+        # This row first (as asked), then the mode: switching books the
+        # product's other open deliveries and clears the allowance just made.
         message = await jb.not_tagging(row_id, add_stock=add_stock)
-        return message + (" · set to No tags" if never_tag else "")
+        await self.set_tracking(product.id, "none")
+        return message + " · set to No tags"
 
     async def _publish_last_link(self, link: Link) -> None:
         if self.mqtt is None:

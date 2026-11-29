@@ -121,6 +121,7 @@ class WebUI:
             "/pictures/fetch": self._fetch_pictures,
             "/bought/tag": self._bought_tag,
             "/bought/skip": self._bought_skip,
+            "/bought/undo": self._bought_undo,
             "/scan/start": self._scan_start,
             "/scan/stop": self._scan_stop,
             "/scan": self._scan,
@@ -396,6 +397,13 @@ class WebUI:
         message = await self.hub.skip_received(
             self._row_id(form), add_stock=add, never_tag=never
         )
+        self.hub.mark_dirty()
+        return message
+
+    async def _bought_undo(self, form: dict[str, str]) -> str:
+        if self.hub.just_bought is None:
+            raise ValueError("Kroger Restock is not available")
+        message = await self.hub.just_bought.undo_auto(self._row_id(form))
         self.hub.mark_dirty()
         return message
 

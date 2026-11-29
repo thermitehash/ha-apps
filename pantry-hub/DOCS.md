@@ -417,6 +417,12 @@ for tags" or "In Grocy, not tagged", and never book a tag allowance.
   one unit out. **Unload** adds it as a purchase straight away (nothing to
   tag), and a **Stock-take** counts it like anything else. All of these
   touch the Pantry location only.
+- **Kroger deliveries** of a No-tags product are added to Grocy
+  automatically (Kroger's quantity and price): Just bought shows "Added to
+  Grocy (No tags)" with **Undo** for a day. Unloading it within 6 hours of
+  pickup counts down "items from your Kroger order" without adding it
+  twice. Items Kroger Restock reports as shorted or substituted aren't
+  added.
 - The reader ignores No-tags products. If a tag is still linked to one, it
   is listed under **Tags on No-tags products** with **Unlink**, and isn't
   counted.
