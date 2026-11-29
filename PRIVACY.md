@@ -67,8 +67,10 @@ deliveries ("Just bought"):
   from Kroger Restock and are stored in Pantry Hub's database for up to
   30 days.
 
-Kroger Restock has its own privacy policy, and Kroger's terms and privacy
-policy apply to your Kroger account and to the data Kroger provides. If you
+Kroger Restock's privacy policy is at
+<https://github.com/thermitehash/ha-kroger-restock/blob/main/PRIVACY.md>, and
+Kroger's terms and privacy policy apply to your Kroger account and to the
+data Kroger provides. If you
 don't install Kroger Restock, nothing goes to Kroger.
 
 ## Other services you may have set up
@@ -102,10 +104,11 @@ feature that needs them. You can turn each off in iOS Settings at any time.
   is sent to your Home Assistant. A photo you take is sent only to your
   Home Assistant / Grocy, as the product's picture.
 - **Notifications**: to remind you about items that are about to expire or
-  running low. They are made from your own Home Assistant data. If push
-  notifications are used, they are delivered through Apple's push service
-  and contain only what the reminder needs (for example "Milk expires
-  tomorrow").
+  running low. They are **local notifications**, created on your phone by
+  the app from your own Home Assistant data; nothing is sent through a
+  server or Apple's push service. Remote push would need a relay server
+  that sends through Apple's push service; if that is ever added, this
+  policy will name the relay and what it handles before the feature ships.
 - **Local network**: to find your Home Assistant on your home network and
   connect to it.
 
