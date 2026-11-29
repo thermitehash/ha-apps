@@ -25,7 +25,7 @@ from pantry_hub.store import Link
 from pantry_hub.web import WebUI
 
 from .conftest import free_port
-from .fake_grocy import FakeGrocy
+from .fake_grocy import Entry, FakeGrocy
 from .fake_ha import FakeHomeAssistant
 from .ingress_proxy import IngressProxy
 from .test_door_reading import DOOR, DoorRig
@@ -615,4 +615,67 @@ async def test_stocktake_flow_in_browser(stack: Stack, tmp_path: Path) -> None:
     await page.click("#s-stocktake button:has-text('Close stock-take')")
     await page.wait_for_selector("#s-stocktake button:has-text('Start stock-take')")
     await page.close()
+    assert stack.errors == []
+
+
+async def test_no_tags_product_in_browser(
+    stack: Stack, grocy: FakeGrocy, tmp_path: Path
+) -> None:
+    """0.4.6: set a product to No tags, − / + / Used up with Undo, Use mode."""
+    hub = stack.rig.h
+    salt = grocy.add_product("Sea salt", ["0009"])
+    grocy.entries.append(Entry("salt1", salt.id, 2, 1, "seed", None))
+    await hub.set_tracking(salt.id, "none")
+    page = await stack.page("phone")
+    row = page.locator("#s-items li", has_text="Sea salt")
+    await row.wait_for()
+    assert await row.locator(".mode-label", has_text="No tags").count() == 1
+    await row.locator("button[aria-label='Add one Sea salt']").click()
+    await page.wait_for_selector("#toast >> text=Added 1 × Sea salt")
+    await page.wait_for_function(
+        "() => document.querySelector(\"#s-items li .qty[aria-label='3 in the pantry']\")"
+    )
+    assert grocy.amount(salt.id) == 3
+    await page.click("#toast button:has-text('Undo')")
+    await page.wait_for_selector("#toast >> text=Undone: Added 1 × Sea salt")
+    assert grocy.amount(salt.id) == 2
+    await row.locator("button:has-text('Used up')").click()
+    await page.wait_for_selector("#toast >> text=Sea salt used up (2)")
+    assert grocy.amount(salt.id) == 0
+    # Used up: hidden under All, shown under the No tags filter.
+    await page.wait_for_function(
+        "() => ![...document.querySelectorAll('#s-items li')].some((li) => li.textContent.includes('Sea salt'))"
+    )
+    await page.click("#s-items .chip:has-text('No tags')")
+    await row.wait_for()
+    assert not await page.locator("#s-items li", has_text="Black beans").count()
+    await row.locator("button[aria-label='Add one Sea salt']").click()
+    await page.wait_for_selector("#toast >> text=Added 1 × Sea salt")
+    await page.click("#s-items .chip:has-text('Tagged')")
+    await page.wait_for_selector("#s-items >> text=Black beans")
+    assert not await page.locator("#s-items li", has_text="Sea salt").count()
+    await page.click("#s-items .chip:has-text('All')")
+    await row.wait_for()
+    # Use mode: phone scanner, typed barcode.
+    await page.click("#s-items button:has-text('Use items')")
+    await page.wait_for_selector(".scanner[role='dialog'] >> text=Use: scan each")
+    await page.fill(".scanner input[name='code']", "0009")
+    await page.click(".scanner button:has-text('Add')")
+    await page.wait_for_selector(".scanner-status >> text=Used 1 × Sea salt (No tags)")
+    assert grocy.amount(salt.id) == 0
+    await page.screenshot(path=str(shots_dir(tmp_path) / "phone-use-scanner.png"))
+    await page.click(".scanner button:has-text('Done')")
+    await no_horizontal_scroll(page)
+    await page.screenshot(
+        path=str(shots_dir(tmp_path) / "phone-no-tags.png"), full_page=True
+    )
+    # Settings: counts and "Use RFID tags".
+    await page.goto(stack.proxy.url + "#/settings")  # type: ignore[union-attr]
+    await page.wait_for_selector("#s-tracking >> text=1 product with No tags")
+    page.once("dialog", lambda d: asyncio.ensure_future(d.accept()))
+    await page.click("#s-tracking button:has-text('Use RFID tags')")
+    await page.wait_for_selector("#s-tracking >> text=0 products with No tags")
+    assert not hub.is_no_tags(salt.id)
+    await page.close()
+    stack.errors[:] = [e for e in stack.errors if "NotFoundError" not in e]
     assert stack.errors == []

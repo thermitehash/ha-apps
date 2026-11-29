@@ -46,8 +46,12 @@ from .store import Store
 
 _LOGGER = logging.getLogger(__name__)
 
-Mode = Literal["unload", "stocktake"]
-MODES: tuple[Mode, ...] = ("unload", "stocktake")
+Mode = Literal["unload", "stocktake", "use"]
+#: Modes the linking station has (and reports over MQTT).
+STATION_MODES: tuple[Mode, ...] = ("unload", "stocktake")
+#: "use" (0.4.6) is web-only: each scan consumes one No-tags unit.
+MODES: tuple[Mode, ...] = ("unload", "stocktake", "use")
+USE_NOTE = "Pantry Hub: used"
 #: A session ends after this long without a scan.
 IDLE_S = 180.0
 STOCKTAKE_NOTE = "Pantry Hub stock-take"
@@ -61,7 +65,7 @@ class ScanError(Exception):
 class ScanResult:
     """Answer to one scan (MQTT ``result`` and the web UI toast)."""
 
-    status: Literal["added", "counted", "unknown_barcode", "error"]
+    status: Literal["added", "counted", "used", "tracked", "unknown_barcode", "error"]
     message: str
     product: str = ""
     barcode: str = ""
@@ -233,6 +237,8 @@ class ScanManager:
         on_change: Callable[[], None] | None = None,
         clock: Callable[[], float] = time.time,
         idle_s: float = IDLE_S,
+        is_no_tags: Callable[[int], bool] | None = None,
+        claim_kroger: Callable[[int, float], Awaitable[Any]] | None = None,
     ) -> None:
         """Create.
 
@@ -251,6 +257,10 @@ class ScanManager:
         self.on_change = on_change
         self.clock = clock
         self.idle_s = idle_s
+        #: Products set to "No tags" (0.4.6).
+        self.is_no_tags = is_no_tags or (lambda _pid: False)
+        #: A No-tags unit from a Kroger delivery booked automatically (0.4.6).
+        self.claim_kroger = claim_kroger
         self.session: Session | None = None
         self.stocktake = StockTakeState()
         #: Station a web-started session is sent to (the station used last).
@@ -281,7 +291,9 @@ class ScanManager:
         if mode not in MODES:
             raise ScanError(f"unknown mode {mode!r}")
         old = self.session
-        if source == "web":
+        if mode not in STATION_MODES:
+            station = None  # Use is phone/web only; the station stays as it is
+        elif source == "web":
             station = station or self.default_station()
         self.session = Session(
             mode=mode,
@@ -329,7 +341,7 @@ class ScanManager:
         except UnicodeDecodeError, ValueError:
             return
         mode = data.get("mode") if isinstance(data, dict) else None
-        if mode in MODES:
+        if mode in STATION_MODES:
             if self.session is None or self.session.mode != mode:
                 await self.start(mode, source=station, station=station)
             else:
@@ -358,12 +370,23 @@ class ScanManager:
         s.last = self._now_loop()
         s.scans += 1
         try:
-            product = await self.resolver.find_or_create(barcode)
+            product = (
+                await self.resolver.find(barcode)
+                if mode == "use"
+                else await self.resolver.find_or_create(barcode)
+            )
         except GrocyError as err:
             result = ScanResult("error", f"Grocy: {err}", barcode=barcode, mode=mode)
             self.last_result = result
             return result
-        if product is None:
+        if product is None and mode == "use":
+            result = ScanResult(
+                "unknown_barcode",
+                f"No product in Grocy for {barcode}",
+                barcode=barcode,
+                mode=mode,
+            )
+        elif product is None:
             await self.store.add_needs_product(barcode, source, self.clock())
             result = ScanResult(
                 "unknown_barcode",
@@ -373,13 +396,115 @@ class ScanManager:
             )
         elif mode == "unload":
             result = await self._unload(product, barcode)
+        elif mode == "use":
+            result = await self._use(product, barcode)
         else:
             result = await self._count(product, barcode)
         self.last_result = result
         self._changed()
         return result
 
+    async def _use(self, product: Product, barcode: str) -> ScanResult:
+        """Use: one No-tags unit leaves the pantry (tagged items: the reader)."""
+        if not self.is_no_tags(product.id):
+            return ScanResult(
+                "tracked",
+                f"{product.name} uses RFID tags: the reader counts it when it leaves",
+                product=product.name,
+                barcode=barcode,
+                mode="use",
+            )
+        try:
+            entries = await self.grocy.entries(product.id)
+            pantry = sum(e.amount for e in entries if e.location_id == self.location_id)
+            if pantry <= 0:
+                return ScanResult(
+                    "error",
+                    f"No {product.name} in the pantry (No tags)",
+                    product=product.name,
+                    barcode=barcode,
+                    mode="use",
+                )
+            await self.grocy.consume_amount(
+                product.id, 1, location_id=self.location_id, note=USE_NOTE
+            )
+        except GrocyError as err:
+            return ScanResult("error", f"Grocy: {err}", barcode=barcode, mode="use")
+        return ScanResult(
+            "used",
+            f"Used 1 × {product.name} (No tags) — {pantry - 1:g} left",
+            product=product.name,
+            barcode=barcode,
+            mode="use",
+            quantity=1,
+        )
+
+    async def _unload_no_tags(self, product: Product, barcode: str) -> ScanResult:
+        """Unload of a No-tags product: a purchase now; nothing to tag."""
+        now = self.clock()
+        claimed = (
+            await self.claim_kroger(product.id, now)
+            if self.claim_kroger is not None
+            else None
+        )
+        if claimed is not None:
+            # Already booked from the Kroger order: count it down, no purchase.
+            await self.store.add_unload_scan(
+                barcode=barcode,
+                product_id=product.id,
+                name=product.name,
+                now=now,
+                order_ref=claimed.order_ref,
+                closed=True,
+            )
+            if self.on_unload is not None:
+                await self.on_unload(now)
+            return ScanResult(
+                "added",
+                f"{product.name}: already added from your Kroger order (No tags)",
+                product=product.name,
+                barcode=barcode,
+                mode="unload",
+                quantity=1,
+            )
+        order = (
+            await self.unload_order(now, barcode)
+            if self.unload_order is not None
+            else None
+        )
+        try:
+            await self.grocy.purchase(
+                product.id,
+                1,
+                location_id=self.location_id,
+                price=None,
+                note="Pantry Hub: unloaded groceries (No tags)",
+            )
+        except GrocyError as err:
+            return ScanResult("error", f"Grocy: {err}", barcode=barcode, mode="unload")
+        # A closed row: the untracked countdown counts it; Just bought hides it.
+        await self.store.add_unload_scan(
+            barcode=barcode,
+            product_id=product.id,
+            name=product.name,
+            now=now,
+            order_ref=order,
+            closed=True,
+        )
+        if self.on_unload is not None:
+            await self.on_unload(now)
+        return ScanResult(
+            "added",
+            f"Added 1 × {product.name} (No tags: nothing to tag)",
+            product=product.name,
+            barcode=barcode,
+            mode="unload",
+            quantity=1,
+        )
+
     async def _unload(self, product: Product, barcode: str) -> ScanResult:
+        if self.is_no_tags(product.id):
+            return await self._unload_no_tags(product, barcode)
         now = self.clock()
         order = (
             await self.unload_order(now, barcode)
@@ -410,7 +535,7 @@ class ScanManager:
         n = await self.store.stocktake_add(
             product.id, product.name, barcode, self.clock()
         )
-        return ScanResult(
+        result = ScanResult(
             "counted",
             f"Stock-take: {product.name} — {n} counted",
             product=product.name,
@@ -418,6 +543,9 @@ class ScanManager:
             mode="stocktake",
             quantity=n,
         )
+        if self.is_no_tags(product.id):
+            result.message += " (No tags)"
+        return result
 
     # Stock-take ------------------------------------------------------------------
 
@@ -583,6 +711,8 @@ class ScanManager:
 
     def tag_count(self, product_id: int) -> int:
         """Units "Tag N" offers for a product (counted, not yet tagged)."""
+        if self.is_no_tags(product_id):
+            raise ScanError("That product is set to No tags")
         if self.stocktake.phase != "applied":
             raise ScanError("Apply the stock-take before tagging")
         for row in self.stocktake.review:

@@ -22,6 +22,8 @@ Pantry Hub keeps your Grocy stock in step with what's actually in the pantry.
   the tag.
 - **Unload** groceries bought anywhere and **Stock-take** what's already on
   the shelves, from the station or a phone camera.
+- Products you don't tag (salt, spices…) can be set to **No tags**: change
+  their stock with − / + / Used up, a phone "Use" scan, Unload or Stock-take.
 - With the separate Kroger Restock integration: product pictures, and
   Kroger deliveries listed as "Just bought" ready to tag.
 - Home Assistant entities for reader status, tag counts, the Grocy queue and
@@ -100,7 +102,7 @@ to use the features added in that app version.
 | 0.3.0 – 0.4.0 | 0.2.0 | the printed "already in stock" mode card |
 | 0.4.1 – 0.4.2 | 0.3.0 | "Tag them" (counted link sessions) |
 | 0.4.3 – 0.4.4 | 0.4.0 | Unload (triple-click) and Stock-take (hold 6 s) on the station |
-| 0.4.5 | 0.4.1 | the "Tag tap pause" setting; RFID power step-up if 15 dBm is refused |
+| 0.4.5 – 0.4.6 | 0.4.1 | the "Tag tap pause" setting; RFID power step-up if 15 dBm is refused |
 
 Pantry Hub uses the [`aiochainway`](https://github.com/thermitehash/aiochainway)
 library (v0.4.0) for the reader. Product pictures and "Just bought" need

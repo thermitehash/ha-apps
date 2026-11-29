@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from pantry_hub.store import ALLOWANCE_S, Link, Store
+from pantry_hub.store import ALLOWANCE_S, SCHEMA_VERSION, Link, Store
 
 from .conftest import BrokerHandle, FakeClock, eventually
 from .fake_grocy import Entry, FakeGrocy
@@ -241,7 +241,7 @@ async def test_migration_from_043_booked_windows(tmp_path: Path) -> None:
         assert allowances[101]["sources"] == ["migrated"]
         assert allowances[101]["expires"] == 1000.0 + ALLOWANCE_S  # same window
         assert await store.allowance_units(1000.0 + ALLOWANCE_S + 1) == {102: 1}
-        assert await store.get_meta("schema_version") == "6"
+        assert await store.get_meta("schema_version") == str(SCHEMA_VERSION)
     finally:
         await store.close()
     con = sqlite3.connect(db)

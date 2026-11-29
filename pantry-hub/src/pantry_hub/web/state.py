@@ -92,6 +92,18 @@ def issues_for(state: dict[str, Any]) -> list[Issue]:
                 "Retry",
             )
         )
+    conflicts = (state.get("tracking") or {}).get("conflicts") or []
+    if conflicts:
+        n = len(conflicts)
+        found.append(
+            Issue(
+                "warn",
+                f"{n} tag{'s' if n != 1 else ''} linked to a No-tags product",
+                f"Not counted. Open Tags to unlink {'them' if n != 1 else 'it'}.",
+                "tags",
+                "Open",
+            )
+        )
     if state["mqtt"]["enabled"] and state["mqtt"]["connected"] is False:
         found.append(
             Issue(
@@ -209,12 +221,23 @@ async def build_state(hub: Hub) -> dict[str, Any]:
                 "quantity": 0,
                 "since": since,
                 "epcs": [],
+                "tracking": "rfid",
             },
         )
         item["quantity"] += 1
         item["epcs"].append(link.epc)
         if since is not None and (item["since"] is None or since < item["since"]):
             item["since"] = since
+    tracking = await _tracking(hub, links)
+    for row in tracking["no_tags"]:
+        by_product[row["product_id"]] = {
+            "product_id": row["product_id"],
+            "name": row["name"],
+            "quantity": row["quantity"],
+            "since": None,
+            "epcs": [],
+            "tracking": "none",
+        }
     items = sorted(by_product.values(), key=lambda i: i["name"].casefold())
     linked_epcs = {link.epc for link in links}
     mqtt = hub.mqtt
@@ -275,10 +298,13 @@ async def build_state(hub: Hub) -> dict[str, Any]:
             "departures_allowed": reading["departures_allowed"],
         },
         "allowances": await _allowances(hub),
+        "tracking": tracking,
         "pantry": {
             "items": items,
             "products": len(items),
-            "linked_present": sum(i["quantity"] for i in items),
+            "linked_present": sum(
+                i["quantity"] for i in items if i["tracking"] == "rfid"
+            ),
             "present_total": len(in_pantry),
             "unlinked_present": s["unlinked_tags"],
         },
@@ -345,6 +371,32 @@ async def build_state(hub: Hub) -> dict[str, Any]:
     state["diagnostics"] += [[a["name"], a["text"]] for a in state["allowances"]]
     state["health"] = health_for(state)
     return state
+
+
+async def _tracking(hub: Hub, links: list[Any]) -> dict[str, Any]:
+    """Tracking modes (0.4.6): counts, No-tags products and tag conflicts."""
+    modes = await hub.store.product_modes()
+    gu = hub.grocy_untagged
+    amounts = gu.no_tag_amounts if gu is not None else {}
+    no_tags = sorted(
+        (
+            {
+                "product_id": pid,
+                "name": str(m.get("product_name") or f"Product #{pid}"),
+                "quantity": amounts.get(pid, 0.0),
+                "changed_at": m.get("changed_at"),
+            }
+            for pid, m in modes.items()
+        ),
+        key=lambda r: str(r["name"]).casefold(),
+    )
+    rfid = {lk.product_id for lk in links} - set(modes)
+    return {
+        "counts": {"rfid": len(rfid), "none": len(modes)},
+        "modes": {str(pid): "none" for pid in modes},
+        "no_tags": no_tags,
+        "conflicts": await hub.store.tag_conflicts(),
+    }
 
 
 def _resync(hub: Hub) -> dict[str, Any] | None:
@@ -487,6 +539,7 @@ def _diagnostics(hub: Hub, s: dict[str, Any], door_mode: bool) -> list[list[str]
         ["Grocy", _yn(s["grocy"]["online"], unknown="not used yet")],
         ["Grocy queue", str(s["grocy_queue"])],
         ["MQTT", _yn(mqtt.connected if mqtt else None, unknown="off")],
+        ["No-tags products", str(len(hub.no_tag_ids))],
     ]
     pics = hub.pictures
     line = "Kroger Restock not found." if pics is None else pics.status_line()

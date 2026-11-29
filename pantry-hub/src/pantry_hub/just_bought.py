@@ -21,7 +21,7 @@ days. Nothing is ever booked automatically.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass
 from datetime import datetime
 import json
@@ -41,6 +41,17 @@ _LOGGER = logging.getLogger(__name__)
 EVENT_TYPE = "kroger_restock_received"
 #: Kroger Restock (next release): order items it can't match, to unload by hand.
 UNTRACKED_EVENT = "kroger_restock_untracked_items"
+#: Kroger Restock: an order changed (shorted items, substitutions; from emails).
+ORDER_UPDATE_EVENT = "kroger_restock_order_update"
+#: A No-tags delivery booked automatically stays listed (with Undo) this long.
+AUTO_SHOW_S = 24 * 3600.0
+#: An Unload scan this soon after the delivery's pickup is one of its units.
+UNLOAD_MATCH_S = 6 * 3600.0
+AUTO_TEXT = {
+    "booked": "Added to Grocy (No tags)",
+    "shorted": "Not added: shorted",
+    "substituted": "Not added: substituted",
+}
 #: Unload scans this long after pickup count down the untracked items.
 UNTRACKED_WINDOW_S = 6 * 3600.0
 RECENT_SERVICE = "recent_received"
@@ -161,6 +172,8 @@ class JustBought:
         self.resolver = ProductResolver(grocy, pictures, location_id=location_id)
         self.clock = clock
         self.on_change = on_change
+        #: Products set to "No tags": their rows never wait for tags (0.4.6).
+        self.no_tags: Callable[[], Collection[int]] = lambda: ()
         #: Whether ``kroger_restock.recent_received`` exists (None: not asked).
         self.available: bool | None = None
 
@@ -204,7 +217,165 @@ class JustBought:
         )
         if row_id is not None:
             _LOGGER.info("Just bought: %s ×%d", item.name, item.quantity)
+            if self.no_tags():
+                await self.match_products()
+                await self.auto_book()
         return row_id is not None
+
+    # No-tags deliveries (0.4.6) --------------------------------------------------
+
+    async def _changes(self, order_ref: str | None) -> dict[str, list[str]]:
+        if not order_ref:
+            return {}
+        raw = await self.store.get_meta(f"order_changes:{order_ref}")
+        try:
+            data = json.loads(raw) if raw else {}
+        except ValueError:
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    @staticmethod
+    def _held_back(row: Received, changes: dict[str, list[str]]) -> str | None:
+        """Return "shorted" or "substituted" when Kroger Restock reported it so."""
+        if row.item_id in (changes.get("shorted_ids") or []):
+            return "shorted"
+        name = row.name.casefold().strip()
+        if name and any(
+            name in str(s).casefold() for s in changes.get("substitutions") or []
+        ):
+            return "substituted"
+        return None
+
+    async def auto_book(self) -> int:
+        """Book open Kroger rows of No-tags products in Grocy (no tag will confirm).
+
+        Shorted or substituted items (when Kroger Restock reported them) are
+        held back instead. Returns how many rows were booked.
+        """
+        skip = set(self.no_tags())
+        booked = 0
+        for row in await self.store.received():
+            if (
+                row.source != "kroger"
+                or row.grocy_product_id is None
+                or row.grocy_product_id not in skip
+                or row.auto_state is not None
+            ):
+                continue
+            now = self.clock()
+            held = self._held_back(row, await self._changes(row.order_ref))
+            if held is not None:
+                await self.store.set_received_auto(row.id, held, now=now)
+                _LOGGER.info("Kroger %s %s: not added to Grocy", held, row.name)
+                continue
+            units = await self.store.close_received(row.id, now)
+            if units == 0:
+                continue
+            try:
+                tid = await self.grocy.purchase(
+                    row.grocy_product_id,
+                    units,
+                    location_id=self.location_id,
+                    price=row.price,
+                    note=(
+                        "Pantry Hub: Kroger delivery "
+                        f"{row.order_ref or row.item_id} (No tags)"
+                    ),
+                )
+            except GrocyError as err:
+                await self.store.reopen_received(row.id)
+                _LOGGER.warning("Couldn't add %s to Grocy: %s", row.name, err)
+                return booked
+            await self.store.set_received_auto(row.id, "booked", now=now, tid=tid)
+            _LOGGER.info(
+                "Kroger delivery %d × %s added to Grocy (No tags)", units, row.name
+            )
+            booked += 1
+        if booked:
+            self._changed()
+        return booked
+
+    async def undo_auto(self, row_id: int) -> str:
+        """Undo an automatic No-tags booking (Grocy undoes its transaction)."""
+        row = await self.store.get_received(row_id)
+        if row is None or row.auto_state != "booked":
+            raise JustBoughtError("That delivery isn't booked any more")
+        if not row.auto_tid:
+            raise JustBoughtError("Grocy didn't return a transaction to undo")
+        try:
+            await self.grocy.undo_transaction(row.auto_tid)
+        except GrocyError as err:
+            raise JustBoughtError(f"Grocy can't undo it: {err}") from err
+        await self.store.set_received_auto(row.id, "undone", now=self.clock())
+        self._changed()
+        return f"Undone: {row.name} not added to Grocy"
+
+    async def on_order_update(self, data: dict[str, Any]) -> None:
+        """``kroger_restock_order_update``: remember shorted items and substitutions.
+
+        A booked No-tags delivery that turns out shorted or substituted is
+        undone; one not booked yet is held back.
+        """
+        order = _text(data.get("order_number"), 100)
+        if not order:
+            return
+        ids = data.get("shorted_item_ids")
+        shorted = [str(v) for v in ids.values()] if isinstance(ids, dict) else []
+        subs_raw = data.get("substitutions")
+        subs = [str(s)[:300] for s in subs_raw] if isinstance(subs_raw, list) else []
+        if not shorted and not subs:
+            return
+        changes = await self._changes(order)
+        changes["shorted_ids"] = sorted({*changes.get("shorted_ids", []), *shorted})
+        changes["substitutions"] = [
+            *changes.get("substitutions", []),
+            *(s for s in subs if s not in changes.get("substitutions", [])),
+        ]
+        await self.store.set_meta(f"order_changes:{order}", json.dumps(changes))
+        for row in await self.store.received(include_done=True):
+            if row.source != "kroger" or row.order_ref != order:
+                continue
+            held = self._held_back(row, changes)
+            if held is None or row.auto_state not in ("booked",):
+                continue
+            if row.auto_tid:
+                try:
+                    await self.grocy.undo_transaction(row.auto_tid)
+                except GrocyError as err:
+                    _LOGGER.warning(
+                        "Kroger %s %s: couldn't undo its Grocy purchase: %s",
+                        held,
+                        row.name,
+                        err,
+                    )
+                    continue
+            await self.store.set_received_auto(row.id, held, now=self.clock())
+            _LOGGER.info("Kroger %s %s: its Grocy purchase was undone", held, row.name)
+        await self.auto_book()
+        self._changed()
+
+    async def claim_unload(self, product_id: int, now: float) -> Received | None:
+        """Count an Unload scan against a No-tags delivery (no second purchase)."""
+        return await self.store.claim_unload(product_id, now - UNLOAD_MATCH_S)
+
+    async def match_products(self) -> int:
+        """Find the Grocy product of open rows that don't know it yet (no create).
+
+        Run when products are set to No tags, so their rows leave "Waiting
+        for tags" right away. Returns how many rows were matched.
+        """
+        matched = 0
+        for row in await self.store.received():
+            if row.grocy_product_id is not None:
+                continue
+            try:
+                product = await self.resolver.find(row.grocy_barcode)
+            except GrocyError:
+                return matched
+            if product is not None:
+                await self.store.set_received_product(row.id, product.id)
+                matched += 1
+        return matched
 
     async def catch_up(self) -> int:
         """Fetch ``kroger_restock.recent_received``; return how many rows were new."""
@@ -399,7 +570,33 @@ class JustBought:
         """Open rows for the web UI, newest first."""
         now = self.clock()
         out = []
-        for r in await self.store.received():
+        skip = set(self.no_tags())
+        for r in await self.store.received(include_done=True):
+            if r.auto_state in AUTO_TEXT and now - (r.auto_at or 0) < AUTO_SHOW_S:
+                out.append(
+                    {
+                        "id": r.id,
+                        "name": r.name,
+                        "brand": r.brand,
+                        "size": r.size,
+                        "quantity": r.quantity,
+                        "tagged": 0,
+                        "to_tag": 0,
+                        "price": r.price,
+                        "received_at": r.received_at,
+                        "product_id": r.grocy_product_id,
+                        "source": r.source,
+                        "older": False,
+                        "auto": r.auto_state,
+                        "auto_text": AUTO_TEXT[r.auto_state],
+                        "undo": r.auto_state == "booked" and bool(r.auto_tid),
+                    }
+                )
+                continue
+            if r.done_at is not None:
+                continue
+            if r.grocy_product_id is not None and r.grocy_product_id in skip:
+                continue  # No tags: booked automatically / added by Unload
             out.append(
                 {
                     "id": r.id,
@@ -414,6 +611,7 @@ class JustBought:
                     "product_id": r.grocy_product_id,
                     "source": r.source,
                     "older": now - r.stored_at >= OLDER_AFTER_S,
+                    "auto": None,
                 }
             )
         return out

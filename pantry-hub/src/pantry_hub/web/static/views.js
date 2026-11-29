@@ -183,13 +183,23 @@ export function pic(productId, state, ui) {
 
 // Just bought (Kroger Restock) -----------------------------------------------------
 
+function autoRow(r, state, ui) {
+  const size = r.size ? `<span class="sub">${esc(r.size)}</span>` : "";
+  const undo = r.undo
+    ? `<button class="btn" type="button" data-action="post" data-path="/bought/undo" data-row="${r.id}">Undo</button>`
+    : "";
+  return `<li class="item row auto">${pic(r.product_id, state, ui)}<span class="grow"><span class="title">${esc(r.name)} ×${r.quantity}</span>${size}<span class="sub"><span class="mode-label">${esc(r.auto_text)}</span></span></span>${undo}</li>`;
+}
+
 function boughtRow(r, state, ui) {
+  if (r.auto) return autoRow(r, state, ui);
   const size = r.size ? `<span class="sub">${esc(r.size)}</span>` : "";
   const skipOpen = ui.skipOpen.has(String(r.id));
   const skip = skipOpen
     ? `<form class="inline-form" data-form="skip" data-epc="${r.id}">
 <label class="check"><input type="checkbox" name="add_stock" checked> Add to Grocy stock</label>
-<p class="sub">${r.to_tag === 1 ? "The untagged item is" : `The ${r.to_tag} untagged items are`} booked as a purchase. Tagging them later (within 7 days) won’t add them again; more tags than that add stock as usual.</p>
+<label class="check"><input type="checkbox" name="never_tag"> Never tag this product</label>
+<p class="sub">${r.to_tag === 1 ? "The untagged item is" : `The ${r.to_tag} untagged items are`} booked as a purchase. Tagging them later (within 7 days) won’t add them again; more tags than that add stock as usual. “Never tag this product” sets it to No tags: you change its stock by hand on the Pantry page.</p>
 <div class="actions"><button class="btn primary" type="submit">Remove from list</button><button class="btn" type="button" data-action="skip-toggle" data-row="${r.id}">Cancel</button></div>
 </form>`
     : "";
@@ -322,12 +332,17 @@ export function allowanceList(state, ui) {
 export function grocyUntagged(state, ui) {
   const g = state.grocy_untagged;
   if (!g || !g.rows.length) return "";
+  const picked = g.rows.filter((r) => ui.bulk.has(String(r.product_id)));
   const rows = g.rows
-    .map(
-      (r) => `<li class="item row">${pic(r.product_id, state, ui)}<span class="grow"><span class="title">${esc(r.name)}</span><span class="sub">${fmt(r.in_grocy)} in Grocy${r.tagged ? ` · ${r.tagged} tagged` : ""}</span></span><button class="btn" type="button" data-action="post" data-path="/grocy-stock/tag" data-product_id="${r.product_id}">Tag them</button></li>`,
-    )
+    .map((r) => {
+      const on = ui.bulk.has(String(r.product_id));
+      return `<li class="item row"><label class="pick"><input type="checkbox" data-action="bulk-toggle" data-product_id="${r.product_id}"${on ? " checked" : ""}><span class="visually-hidden">Select ${esc(r.name)}</span></label>${pic(r.product_id, state, ui)}<span class="grow"><span class="title">${esc(r.name)}</span><span class="sub">${fmt(r.in_grocy)} in Grocy${r.tagged ? ` · ${r.tagged} tagged` : ""}</span></span><button class="btn" type="button" data-action="post" data-path="/grocy-stock/tag" data-product_id="${r.product_id}">Tag them</button></li>`;
+    })
     .join("");
-  return `<div class="section-head"><h2>In Grocy, not tagged · ${g.rows.length}</h2></div><p class="sub">Stock Grocy already has in the pantry. Tagging these never adds them again.</p><ul class="list" role="list">${rows}</ul>`;
+  const bulk = picked.length
+    ? `<div class="actions"><button class="btn" type="button" data-action="bulk-no-tags">Set ${plural(picked.length, "product")} to No tags</button><button class="btn" type="button" data-action="bulk-clear">Clear</button></div>`
+    : `<p class="sub">Products you’ll never tag (salt, spices…): select them and set them to No tags.</p>`;
+  return `<div class="section-head"><h2>In Grocy, not tagged · ${g.rows.length}</h2></div><p class="sub">Stock Grocy already has in the pantry. Tagging these never adds them again.</p><ul class="list" role="list">${rows}</ul>${bulk}`;
 }
 
 export function picturesCard(state) {
@@ -341,27 +356,85 @@ export function picturesCard(state) {
 <div class="actions"><button class="btn" type="button" data-action="post" data-path="/pictures/fetch" ${p.running ? "disabled" : ""}>${p.running ? "Fetching…" : "Fetch missing pictures"}</button></div>`;
 }
 
+const FILTERS = [
+  ["all", "All"],
+  ["rfid", "Tagged"],
+  ["none", "No tags"],
+];
+
+function noTagsRow(item, state, ui) {
+  const qty = Number(item.quantity) || 0;
+  const name = esc(item.name);
+  const pid = item.product_id;
+  return `<li class="item stack"><div class="row">${pic(pid, state, ui)}<span class="grow"><span class="title">${name}</span><span class="sub"><span class="mode-label">No tags</span></span></span><span class="qty" aria-label="${fmt(qty)} in the pantry">${fmt(qty)}</span></div><div class="actions stepper"><button class="btn" type="button" data-action="adjust" data-op="consume" data-product_id="${pid}" aria-label="Use one ${name}"${qty > 0 ? "" : " disabled"}>−</button><button class="btn" type="button" data-action="adjust" data-op="add" data-product_id="${pid}" aria-label="Add one ${name}">+</button><button class="btn" type="button" data-action="adjust" data-op="used_up" data-product_id="${pid}"${qty > 0 ? "" : " disabled"}>Used up</button></div></li>`;
+}
+
 export function pantryItems(state, ui) {
   const p = state.pantry;
+  const noTags = (state.tracking && state.tracking.counts.none) || 0;
   const count = p.linked_present
     ? `<span class="sub">${plural(p.linked_present, "item")} · ${plural(p.products, "product")}</span>`
     : "";
-  const head = `<div class="section-head"><h2>In the pantry</h2>${count}</div>`;
+  const useBtn = noTags
+    ? `<button class="btn" type="button" data-action="scan-open" data-mode="use">Use items</button>`
+    : "";
+  const head = `<div class="section-head"><h2>In the pantry</h2>${count}${useBtn}</div>`;
+  const filter = noTags
+    ? `<div class="chips" role="group" aria-label="Show">${FILTERS.map(([key, label]) => `<button class="chip" type="button" data-action="filter" data-filter="${key}" aria-pressed="${ui.pantryFilter === key}">${label}</button>`).join("")}</div>`
+    : "";
+  const wanted = noTags ? ui.pantryFilter : "all";
+  const items = p.items.filter((i) => {
+    if (wanted !== "all" && i.tracking !== wanted) return false;
+    // Used-up No-tags products only show under the No tags filter.
+    return i.tracking !== "none" || wanted === "none" || Number(i.quantity) > 0;
+  });
+  if (p.items.length && !items.length) {
+    return `${head}${filter}<div class="card empty">Nothing to show here.</div>`;
+  }
   if (!p.items.length) {
     const msg = state.reader.online
       ? "Nothing detected yet. Tagged items show up here once they’re in the pantry."
       : "Nothing detected yet. Once the reader is online, tagged items show up here.";
     return `${head}<div class="card empty">${esc(msg)}</div>`;
   }
-  const rows = p.items
+  const rows = items
     .map((item) => {
+      if (item.tracking === "none") return noTagsRow(item, state, ui);
       const thumb = pic(item.product_id, state, ui);
       const allowance = (state.allowances || []).find((a) => a.product_id === item.product_id);
       const since = [item.since != null ? `since ${day(item.since, state.now)}` : "", allowance ? allowance.text : ""].filter(Boolean).join(" · ");
       return `<li class="item row">${thumb}<span class="grow"><span class="title">${esc(item.name)}</span><span class="sub">${esc(since)}</span></span><span class="qty" aria-label="${item.quantity} in the pantry">${item.quantity}</span></li>`;
     })
     .join("");
-  return `${head}<ul class="list" role="list">${rows}</ul>`;
+  return `${head}${filter}<ul class="list" role="list">${rows}</ul>`;
+}
+
+// Tracking modes (0.4.6) ---------------------------------------------------------
+
+export function conflictList(state) {
+  const list = (state.tracking && state.tracking.conflicts) || [];
+  if (!list.length) return "";
+  const rows = list
+    .map(
+      (c) => `<li class="item row"><span class="grow"><span class="title">${esc(c.product_name)} <span class="mode-label">No tags</span></span><span class="sub">${esc(shortEpc(c.epc))} · seen ${esc(ago(c.last_seen, state.now))} · not counted</span></span><button class="btn" type="button" data-action="post" data-path="/unlink" data-epc="${esc(c.epc)}">Unlink</button></li>`,
+    )
+    .join("");
+  return `<div class="section-head"><h2>Tags on No-tags products · ${list.length}</h2></div><p class="sub">These tags are linked to a product set to No tags, so the reader ignores them. Unlink them, or set the product back to RFID tags in Settings.</p><ul class="list" role="list">${rows}</ul>`;
+}
+
+export function trackingCard(state) {
+  const t = state.tracking;
+  if (!t) return "";
+  const counts = `<p class="sub">${plural(t.counts.rfid, "product")} with RFID tags · ${plural(t.counts.none, "product")} with No tags</p>`;
+  if (!t.no_tags.length) {
+    return `${counts}<p class="sub">Products you don’t tag (salt, spices, bulk items) can be set to No tags from “Not tagging” or the Tags page. You then change their stock with − / + on the Pantry page, Unload, Use or a stock-take.</p>`;
+  }
+  const rows = t.no_tags
+    .map(
+      (r) => `<li class="item row"><span class="grow"><span class="title">${esc(r.name)}</span><span class="sub">${fmt(r.quantity)} in the pantry</span></span><button class="btn" type="button" data-action="post" data-path="/product/tracking" data-product_id="${r.product_id}" data-mode="rfid" data-confirm="Use RFID tags for ${esc(r.name)}? Its stock will be listed under “In Grocy, not tagged” to tag.">Use RFID tags</button></li>`,
+    )
+    .join("");
+  return `${counts}<ul class="list" role="list">${rows}</ul>`;
 }
 
 // Tags ---------------------------------------------------------------------
@@ -416,6 +489,7 @@ export function linkedList(state, ui) {
       const menu = open
         ? `<div class="menu" id="menu-${esc(l.epc)}">
 <button class="btn" type="button" data-action="confirm-unlink" data-epc="${esc(l.epc)}" data-name="${esc(l.product_name)}">Unlink</button>
+<button class="btn" type="button" data-action="post" data-path="/product/tracking" data-product_id="${l.product_id}" data-mode="none" data-confirm="Never tag ${esc(l.product_name)}? All its tags are unlinked (kept in history) and Grocy stock stays as it is. You then change its stock by hand.">Never tag this product</button>
 ${linkForm(l.epc, ui).replace("Link</button>", "Relink</button>")}
 </div>`
         : "";

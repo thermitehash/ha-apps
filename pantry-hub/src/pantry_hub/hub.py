@@ -14,6 +14,7 @@ import contextlib
 from dataclasses import dataclass, field
 import json
 import logging
+import secrets
 import time
 from typing import Any
 
@@ -53,7 +54,7 @@ from .homeassistant import (
     door_candidates,
     fetch_states,
 )
-from .just_bought import EVENT_TYPE, UNTRACKED_EVENT, JustBought
+from .just_bought import EVENT_TYPE, ORDER_UPDATE_EVENT, UNTRACKED_EVENT, JustBought
 from .linking import STATION_ID_RE, LinkingManager, LinkResult, best_before_for
 from .mqtt import MqttLink
 from .pictures import RETRY_DELAYS_S, PictureService
@@ -84,6 +85,8 @@ PROBE_EVERY_S = 60.0
 PROBE_IDLE_S = 600.0
 #: Just bought housekeeping (expire old rows) this often.
 HOUSEKEEPING_S = 3600.0
+#: A manual − / + / Used up can be undone this long (the page shows 5 s).
+UNDO_S = 10.0
 #: Shutdown never takes (much) longer than this.
 STOP_TIMEOUT_S = 10.0
 #: A background loop that didn't end is cancelled again after this long.
@@ -262,6 +265,7 @@ class Hub:
             on_linked=self._on_linked,
             on_needs_product=self.mark_dirty,
             clock=wall,
+            is_no_tags=self.is_no_tags,
             **linking_kwargs,
         )
         # Kroger Restock (pictures, deliveries) needs the HA API; Unload and
@@ -303,7 +307,10 @@ class Hub:
                     EVENT_TYPE,
                     self.just_bought.on_event,
                     on_connect=self._on_ha_events_connect,
-                    extra={UNTRACKED_EVENT: self.just_bought.on_untracked},
+                    extra={
+                        UNTRACKED_EVENT: self.just_bought.on_untracked,
+                        ORDER_UPDATE_EVENT: self.just_bought.on_order_update,
+                    },
                     min_backoff=ha_backoff_s,
                 )
             scan_kwargs: dict[str, Any] = {}
@@ -318,8 +325,10 @@ class Hub:
                 publish_mode=self._publish_station_mode,
                 on_unload=self.just_bought.note_unload,
                 unload_order=self.just_bought.unload_order,
+                claim_kroger=self.just_bought.claim_unload,
                 on_change=self.mark_dirty,
                 clock=wall,
+                is_no_tags=self.is_no_tags,
                 **scan_kwargs,
             )
             self.scans.default_station = self.tag_station
@@ -329,7 +338,9 @@ class Hub:
                 tags_present=self.tags_present,
                 names=self._product_names,
                 monotonic=monotonic,
+                no_tags=lambda: self.no_tag_ids,
             )
+            self.just_bought.no_tags = lambda: self.no_tag_ids
         self.reader = ReaderHealth()
         self.listener: UR4UdpListener | None = None
         self.mqtt: MqttLink | None = None
@@ -348,6 +359,10 @@ class Hub:
                 on_connect=self._on_mqtt_connect,
             )
         self.last_resync: ResyncReport | None = None
+        #: Grocy products set to tracking mode "No tags" (0.4.6).
+        self.no_tag_ids: set[int] = set()
+        #: Undo tokens for manual stock changes: token → (transaction, until, text).
+        self._undo: dict[str, tuple[str, float, str]] = {}
         #: Shutdown: loops check this flag, so they end even if a cancel is lost.
         self._stopping = False
         self.stop_timeout_s = stop_timeout_s
@@ -379,6 +394,7 @@ class Hub:
         stored_id = await self.store.get_meta("reader_id")
         if stored_id:
             self.reader_id, self.reader_id_source = stored_id, "stored"
+        self.no_tag_ids = set(await self.store.product_modes())
         restored = await self.store.present_epcs()
         self.machine.restore(restored, self.monotonic())
         if restored:
@@ -923,8 +939,18 @@ class Hub:
             link = await self.store.get_link(event.epc)
             best_before = best_before_for(link, now) if link else None
             res = await self.store.apply_arrival(
-                event.epc, now, self.options.grocy_location_id, best_before
+                event.epc,
+                now,
+                self.options.grocy_location_id,
+                best_before,
+                no_tags=self.no_tag_ids,
             )
+            if res.conflict and res.link is not None:
+                _LOGGER.warning(
+                    "Tag %s is linked to %s, which is set to No tags: not counted",
+                    event.epc,
+                    res.link.product_name,
+                )
             if res.add_op_id is not None:
                 self.worker.wake()
             product = res.link.product_name if res.link else None
@@ -935,7 +961,9 @@ class Hub:
             if res.matched_booked and res.link is not None:
                 self._on_booked_match(res.link)
         else:
-            dep = await self.store.apply_departure(event.epc, now)
+            dep = await self.store.apply_departure(
+                event.epc, now, no_tags=self.no_tag_ids
+            )
             if dep.consume_op_id is not None:
                 self.worker.wake()
             product = dep.add_op.product_name if dep.add_op else None
@@ -1235,6 +1263,117 @@ class Hub:
         )
         self.mark_dirty()
 
+    # Tracking mode: RFID tags / No tags (0.4.6) -----------------------------------
+
+    def is_no_tags(self, product_id: int) -> bool:
+        """Whether a Grocy product is set to "No tags"."""
+        return product_id in self.no_tag_ids
+
+    async def set_tracking(self, product_id: int, mode: str) -> str:
+        """Switch a product between "rfid" (default) and "none" (No tags)."""
+        if mode not in ("rfid", "none"):
+            raise ValueError("mode must be rfid or none")
+        product = await self.backend.product(product_id)
+        if mode == "none":
+            if product_id in self.no_tag_ids:
+                return f"{product.name} is already set to No tags"
+            unlinked = await self.store.set_no_tags(
+                product_id, product.name, self.wall()
+            )
+            self.no_tag_ids.add(product_id)
+            if self.just_bought is not None:
+                await self.just_bought.match_products()
+                await self.just_bought.auto_book()
+            _LOGGER.info(
+                "%s set to No tags: %d tag(s) unlinked (kept in history)",
+                product.name,
+                unlinked,
+            )
+            text = f"{product.name}: No tags"
+            if unlinked:
+                text += f"; {unlinked} tag{'s' if unlinked != 1 else ''} unlinked"
+        else:
+            await self.store.set_rfid(product_id)
+            self.no_tag_ids.discard(product_id)
+            _LOGGER.info("%s set to RFID tags", product.name)
+            text = f"{product.name}: RFID tags"
+        if self.grocy_untagged is not None:
+            await self.grocy_untagged.refresh()
+        self.mark_dirty()
+        return text
+
+    async def set_no_tags_bulk(self, product_ids: list[int]) -> str:
+        """Bulk "Set to No tags" (Tags page)."""
+        done = 0
+        for pid in product_ids:
+            if pid not in self.no_tag_ids:
+                await self.set_tracking(pid, "none")
+                done += 1
+        return f"{done} product{'s' if done != 1 else ''} set to No tags"
+
+    async def adjust_stock(self, product_id: int, op: str) -> dict[str, Any]:
+        """Pantry row − / + / Used up for a No-tags product (Pantry location).
+
+        Returns ``{message, undo}``; the undo token works for a few seconds.
+        """
+        if product_id not in self.no_tag_ids:
+            raise ValueError("Tagged products are counted by the reader")
+        if not isinstance(self.backend, GrocyClient):
+            raise ValueError("Needs Grocy")
+        grocy = self.backend
+        product = await grocy.product(product_id)
+        loc = self.options.grocy_location_id
+        if op == "add":
+            tid = await grocy.purchase(
+                product_id, 1, location_id=loc, price=None, note="Pantry Hub: +1"
+            )
+            text = f"Added 1 × {product.name}"
+        elif op in ("consume", "used_up"):
+            pantry = sum(
+                e.amount
+                for e in await grocy.entries(product_id)
+                if e.location_id == loc
+            )
+            if pantry <= 0:
+                raise ValueError(f"No {product.name} in the pantry")
+            amount = 1.0 if op == "consume" else pantry
+            tid = await grocy.consume_amount(
+                product_id,
+                amount,
+                location_id=loc,
+                note="Pantry Hub: used" if op == "consume" else "Pantry Hub: used up",
+            )
+            text = (
+                f"Used 1 × {product.name}"
+                if op == "consume"
+                else f"{product.name} used up ({amount:g})"
+            )
+        else:
+            raise ValueError("op must be add, consume or used_up")
+        if self.grocy_untagged is not None:
+            await self.grocy_untagged.refresh()
+        self.mark_dirty()
+        token = ""
+        if tid:
+            token = secrets.token_urlsafe(8)
+            now = self.monotonic()
+            self._undo = {k: v for k, v in self._undo.items() if v[1] > now}
+            self._undo[token] = (tid, now + UNDO_S, text)
+        return {"message": text, "undo": token}
+
+    async def undo_stock(self, token: str) -> str:
+        """Undo a manual stock change (Grocy undoes its transaction)."""
+        entry = self._undo.pop(token, None)
+        if entry is None or entry[1] < self.monotonic():
+            raise ValueError("Too late to undo")
+        if not isinstance(self.backend, GrocyClient):
+            raise ValueError("Needs Grocy")
+        await self.backend.undo_transaction(entry[0])
+        if self.grocy_untagged is not None:
+            await self.grocy_untagged.refresh()
+        self.mark_dirty()
+        return f"Undone: {entry[2]}"
+
     # Unload / Stock-take --------------------------------------------------------
 
     async def tags_present(self) -> dict[int, int]:
@@ -1305,6 +1444,8 @@ class Hub:
         """Tag them for Grocy-only stock: links are "already in stock"."""
         if self.grocy_untagged is None:
             raise ValueError("Needs Grocy")
+        if self.is_no_tags(product_id):
+            raise ValueError("That product is set to No tags")
         await self.grocy_untagged.refresh()
         count = self.grocy_untagged.count(product_id)
         if count < 1:
@@ -1399,6 +1540,25 @@ class Hub:
         self.mark_dirty()
         return f"Tap each {product.name} on the {station} station"
 
+    async def skip_received(
+        self, row_id: int, *, add_stock: bool, never_tag: bool = False
+    ) -> str:
+        """Not tagging a Just bought row; "Never tag this product" sets No tags."""
+        if self.just_bought is None:
+            raise ValueError("Kroger Restock is not available")
+        jb = self.just_bought
+        if not never_tag:
+            return await jb.not_tagging(row_id, add_stock=add_stock)
+        row = await self.store.get_received(row_id)
+        if row is None or row.done_at is not None:
+            raise ValueError("That item is no longer in Just bought")
+        product = await jb.product_for(row)
+        # This row first (as asked), then the mode: switching books the
+        # product's other open deliveries and clears the allowance just made.
+        message = await jb.not_tagging(row_id, add_stock=add_stock)
+        await self.set_tracking(product.id, "none")
+        return message + " · set to No tags"
+
     async def _publish_last_link(self, link: Link) -> None:
         if self.mqtt is None:
             return
@@ -1443,6 +1603,11 @@ class Hub:
             product = await self.backend.product(product_id)
         else:
             raise ValueError("give a barcode or a Grocy product id")
+        if self.is_no_tags(product.id):
+            raise ValueError(
+                f"{product.name} is set to No tags; switch it to RFID tags in "
+                "Settings to link a tag"
+            )
         link = Link(
             epc=epc,
             product_id=product.id,

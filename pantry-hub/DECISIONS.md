@@ -3,6 +3,89 @@
 Decisions taken while building a release, one line of reason each, so they
 can be reviewed and reverted. Newest release first.
 
+## 0.4.6: products without RFID tags (No tags)
+
+1. **Stored in Pantry Hub's database, not Grocy userfields**: a
+   `product_modes` table keyed by Grocy product id (only No-tags rows;
+   no row = RFID tags). Userfields would need a Grocy schema change and
+   a userfield read on every product lookup; the mode only matters to
+   Pantry Hub. Uninstalling the app forgets the modes.
+2. **Switching to No tags is one transaction**: links move to
+   `link_history` (EPC, product, linked/unlinked times, reason `no_tags`),
+   the allowance and conflicts are deleted, and adds still queued for its
+   tags are cancelled (`resolution = cancelled`), so Grocy stock doesn't
+   change. Departures of its old tags consume nothing.
+3. **Switching back uses 0.4.4's Tag them**: no new mechanism. Its Grocy
+   pantry stock appears under "In Grocy, not tagged"; Tag them turns it into
+   an allowance (topped up), so the first arrivals of the new tags add
+   nothing. Tags in `link_history` aren't relinked automatically.
+4. **Linking is refused, not just ignored**: station scans of a No-tags
+   barcode answer an error ("set to No tags … change it in Settings"),
+   `relink`, counted sessions (Tag them, Tag N, Just bought) and a session
+   already running all refuse. A conflict can therefore only come from a
+   link made outside these paths (an old database, direct DB edits); it is
+   still handled: the arrival isn't journaled, the tag is listed with
+   Unlink, and the health line warns.
+5. **Unload of a No-tags product books a purchase immediately** (amount 1,
+   no price, Pantry location) and stores an already-closed unload row, so
+   the Kroger "items to unload" countdown still counts it and Just bought
+   doesn't list it.
+6. **Kroger deliveries of a No-tags product are booked automatically**
+   (Heather's review, Q1: no tag will ever confirm them). Their Grocy
+   product is looked up (find only, never created) when a delivery arrives
+   while any product is No tags, and when a product is switched; then a
+   purchase with Kroger Restock's quantity and per-unit price, Pantry
+   location, note "Kroger delivery <order> (No tags)". Switching a product
+   to No tags books its open deliveries too.
+   - **Shown for 24 h, then cleared**: "Added to Grocy (No tags)" with
+     Undo. Undo is Grocy's transaction undo (the transaction id is stored
+     with the row, so it survives a restart); undone rows disappear.
+   - **Unload within 6 h of pickup**: pickup = the delivery's
+     `received_at` (when Kroger Restock marked it received). Each scan is
+     counted against the booked units (oldest delivery first), adds an
+     unload row for that order (the prompt counts down) and books nothing;
+     scans beyond the delivered quantity, or after 6 h, are purchases.
+   - **Shorted / substituted**: Kroger Restock 0.18.0's `received` event
+     carries no such flag; they come from `kroger_restock_order_update`
+     (`order_number`, `shorted_item_ids` name → list item id, `substitutions`
+     free text). Pantry Hub keeps them per order (meta
+     `order_changes:<order>`). A shorted item is matched by item id; a
+     substitution when its text contains the item's name (best effort,
+     the text has no ids). Matched before booking: not booked, shown "Not
+     added: shorted/substituted". Reported after booking: the purchase is
+     undone automatically.
+   - **"Never tag this product" in Not tagging** books that row as asked
+     first, then switches the mode (which clears the allowance it made),
+     so the row is never booked twice.
+7. **Use refuses tagged products** ("uses RFID tags: the reader counts it
+   when it leaves") instead of consuming: consuming would double count when
+   the tag leaves. Unknown barcodes aren't created or added to "needs a
+   product" in Use mode. Use never goes to the station (the firmware has no
+   such mode); a web Use session leaves the station as it is.
+8. **Manual actions only for No-tags products** and only at the Pantry
+   location: + is a purchase (no price); − and Used up consume by amount
+   with `location_id` (not spoiled); − / Used up refuse when the Pantry has
+   none.
+9. **Undo through Grocy's own transaction undo**
+   (`POST /stock/transactions/{id}/undo`): add/consume return Grocy's
+   `transaction_id`; Pantry Hub keeps an in-memory token for 10 s (the page
+   offers it for 5 s), usable once. A restart forgets pending undos.
+10. **Used-up No-tags products stay listed** (quantity 0) but only under the
+    "No tags" filter, so + still works without cluttering "All".
+11. **Stock-take counts them like any product** (inventory correction,
+    Pantry only, review unchanged), never books an allowance and never
+    offers Tag N; the scan toast says "(No tags)".
+12. **`/api/state` → `tracking`**: counts per mode, `modes` (product id →
+    "none"), No-tags rows with Pantry amount, and conflicts; pantry items
+    carry `tracking`. No new MQTT entity: the planned HA API gets the field
+    later.
+13. **PRIVACY.md unchanged**: no new data path. The new tables hold Grocy
+    product ids/names and tag EPCs, already listed, in the same local
+    database; the manual actions use the same Grocy API.
+14. **Schema 7** (add-only): `product_modes`, `link_history`,
+    `tag_conflicts`; `received` gains `auto_state`, `auto_tid`, `auto_at`,
+    `unload_matched`.
+
 ## 0.4.5: shutdown fix + continuous-mode warning
 
 1. **Stopping flag + repeated cancel**: `Hub.stop()` sets `_stopping` (the

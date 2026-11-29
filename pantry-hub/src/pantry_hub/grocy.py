@@ -108,6 +108,15 @@ class StockBackend(Protocol):
         """Return the product's current stock entries."""
 
 
+def _transaction_id(body: Any) -> str | None:
+    """``transaction_id`` of an add / consume answer (a list of log rows)."""
+    rows = body if isinstance(body, list) else [body]
+    for row in rows:
+        if isinstance(row, dict) and row.get("transaction_id"):
+            return str(row["transaction_id"])
+    return None
+
+
 def _message(body: Any) -> str:
     if isinstance(body, dict) and "error_message" in body:
         return str(body["error_message"])
@@ -382,8 +391,8 @@ class GrocyClient:
         location_id: int,
         price: float | None,
         note: str,
-    ) -> None:
-        """Book a purchase of ``amount`` units (Just bought, not tagged)."""
+    ) -> str | None:
+        """Book a purchase of ``amount`` units; return Grocy's transaction id."""
         body: dict[str, Any] = {
             "amount": amount,
             "transaction_type": "purchase",
@@ -392,7 +401,9 @@ class GrocyClient:
         }
         if price is not None:
             body["price"] = price
-        await self._request("POST", f"/stock/products/{product_id}/add", json=body)
+        return _transaction_id(
+            await self._request("POST", f"/stock/products/{product_id}/add", json=body)
+        )
 
     async def product_picture(
         self, product_id: int, size: int = 128
@@ -484,9 +495,12 @@ class GrocyClient:
 
     async def consume_amount(
         self, product_id: int, amount: float, *, location_id: int, note: str
-    ) -> None:
-        """Consume ``amount`` units from ``location_id`` only (not spoiled)."""
-        await self._request(
+    ) -> str | None:
+        """Consume ``amount`` units from ``location_id`` only (not spoiled).
+
+        Returns Grocy's transaction id (for :meth:`undo_transaction`).
+        """
+        body = await self._request(
             "POST",
             f"/stock/products/{product_id}/consume",
             json={
@@ -497,6 +511,11 @@ class GrocyClient:
                 "note": note,
             },
         )
+        return _transaction_id(body)
+
+    async def undo_transaction(self, transaction_id: str) -> None:
+        """Undo a whole Grocy stock transaction (all its booking rows)."""
+        await self._request("POST", f"/stock/transactions/{transaction_id}/undo")
 
     async def inventory(
         self, product_id: int, new_amount: float, *, location_id: int, note: str
