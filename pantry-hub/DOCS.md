@@ -401,6 +401,29 @@ units than tags (for example stock you entered in Grocy by hand), with
 **Tag them**. Grocy's untagged units become a tag allowance (pressing it twice
 doesn't double it), so tagging them never adds them to Grocy again.
 
+### Products without tags (No tags)
+
+Some products you'll never tag: salt, spices, flour in a jar. Set them to
+**No tags** and Pantry Hub stops asking: they never appear under "Waiting
+for tags" or "In Grocy, not tagged", and never book a tag allowance.
+
+- **Set it** with "Never tag this product" in **Not tagging** (Just bought),
+  in a linked tag's **⋯** menu on the Tags page, or by selecting products
+  under "In Grocy, not tagged" and tapping **Set to No tags**. Any tags it
+  had are unlinked (kept in history) and Grocy stock stays as it is.
+- **Change its stock** on the Pantry page: **−** uses one, **+** adds one,
+  **Used up** takes all of its Pantry stock; **Undo** appears for 5 seconds.
+  **Use items** opens the phone scanner: each scan (or typed barcode) takes
+  one unit out. **Unload** adds it as a purchase straight away (nothing to
+  tag), and a **Stock-take** counts it like anything else. All of these
+  touch the Pantry location only.
+- The reader ignores No-tags products. If a tag is still linked to one, it
+  is listed under **Tags on No-tags products** with **Unlink**, and isn't
+  counted.
+- **Switch back** in Settings → Tracking → **Use RFID tags**. Its current
+  stock shows under "In Grocy, not tagged" with **Tag them**, so tagging it
+  never adds it twice.
+
 ### Product pictures
 
 When a barcode is linked and its Grocy product has no picture, Pantry Hub
@@ -476,15 +499,19 @@ a wide screen):
   pantry was last checked (**Check now** checks immediately), and what's in
   the pantry, grouped by Grocy product with a count and "since Tue". Product
   pictures come from Grocy when it has one. With Kroger Restock, **Just
-  bought** above it lists deliveries to tag.
+  bought** above it lists deliveries to tag. No-tags products have − / + /
+  **Used up**, the All / Tagged / No tags filter and **Use items**.
 - **Tags**: tags that aren't linked yet (**How to link** shows the linking
   station steps, and a field to link by barcode or Grocy product id written as
   `#12`, optionally "already in stock"; **Forget**), linked tags (search; the
-  **⋯** menu has **Unlink** and **Relink**), failed Grocy updates (**Retry**,
+  **⋯** menu has **Unlink**, **Never tag this product** and **Relink**),
+  tags on No-tags products, "In Grocy, not tagged" (select products to
+  **Set to No tags**), failed Grocy updates (**Retry**,
   or **Consume now** / **Dismiss** for one waiting for review), and barcodes
   that need a Grocy product.
 - **Settings**: the door sensor picker and check (above), the reader options
-  that matter (change them in the app's Configuration tab), **Compare
+  that matter (change them in the app's Configuration tab), **Tracking**
+  (products per mode; No-tags products with **Use RFID tags**), **Compare
   with Grocy** (the resync report) and **Fetch missing pictures**.
 
 It follows the phone's light or dark mode, and is only reachable through Home

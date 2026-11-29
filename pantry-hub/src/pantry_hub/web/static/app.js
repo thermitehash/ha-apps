@@ -13,6 +13,7 @@ const freshEl = document.getElementById("fresh");
 const TITLES = { pantry: "Pantry", tags: "Tags", settings: "Settings" };
 const CHECK_HOLD_MS = 3000; // the door must stay open this long
 const CHECK_TIMEOUT_MS = 60000;
+const UNDO_MS = 5000; // − / + / Used up can be undone this long
 
 const ui = {
   api,
@@ -20,6 +21,8 @@ const ui = {
   detailsOpen: false,
   noPicture: new Set(), // "productId:version" without a picture
   skipOpen: new Set(),
+  pantryFilter: "all", // all | rfid | none
+  bulk: new Set(), // product ids picked under "In Grocy, not tagged"
   olderOpen: false,
   fullEpc: new Set(),
   howTo: new Set(),
@@ -50,6 +53,7 @@ const LAYOUTS = {
   tags: () => `
 <section id="s-stocktake" class="stack" aria-label="Stock-take"></section>
 <section id="s-unlinked" class="stack" aria-label="Not linked yet"></section>
+<section id="s-conflicts" class="stack" aria-label="Tags on No-tags products"></section>
 <section class="stack" aria-labelledby="linked-h">
 <div class="section-head"><h2 id="linked-h">Linked</h2></div>
 <label class="field"><span class="visually-hidden">Search linked tags</span>
@@ -84,6 +88,8 @@ const LAYOUTS = {
 <div class="section-head"><h2>Reader</h2></div>
 <div class="card" id="s-reader"></div>
 <p class="sub">Change these in the app’s Configuration tab.</p>
+<div class="section-head"><h2>Tracking</h2></div>
+<div class="card stack" id="s-tracking"></div>
 <div class="section-head"><h2>Grocy</h2></div>
 <div class="card stack" id="s-resync"></div>
 <div class="section-head"><h2>Product pictures</h2></div>
@@ -105,6 +111,7 @@ function slotsFor(tab) {
     return {
       "s-stocktake": () => V.stocktakeCard(state),
       "s-unlinked": () => V.unlinkedCards(state, ui),
+      "s-conflicts": () => V.conflictList(state),
       "s-grocy-untagged": () => V.grocyUntagged(state, ui),
       "s-allowances": () => V.allowanceList(state, ui),
       "s-linked": () => V.linkedList(state, ui),
@@ -119,6 +126,7 @@ function slotsFor(tab) {
     "s-live": () => V.liveDoor(door),
     "s-check": () => V.checkStep(ui, door),
     "s-reader": () => V.readerOptions(state),
+    "s-tracking": () => V.trackingCard(state),
     "s-resync": () => V.resyncCard(state),
     "s-pictures": () => V.picturesCard(state),
   };
@@ -285,11 +293,29 @@ function toast(res) {
   }
   el.className = res.ok ? "toast" : "toast bad";
   el.textContent = res.message || (res.ok ? "Done" : "Something went wrong");
+  if (res.ok && res.undo) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn pill undo";
+    btn.textContent = "Undo";
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      clearTimeout(toastTimer);
+      el.hidden = true;
+      try {
+        toast(await api.post("/product/undo", { token: res.undo }));
+      } catch (err) {
+        toast({ ok: false, message: `Failed: ${err.message || err}` });
+      }
+      poller.now();
+    });
+    el.append(" ", btn);
+  }
   el.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     el.hidden = true;
-  }, 4000);
+  }, res.undo ? UNDO_MS : 4000);
 }
 
 // Live data --------------------------------------------------------------------
@@ -416,6 +442,22 @@ root.addEventListener("click", async (event) => {
     await act("/scan/stop", {}, el);
   } else if (action === "scan-open") {
     openCamera(el.dataset.mode);
+  } else if (action === "adjust") {
+    await act("/product/adjust", { product_id: el.dataset.product_id, op: el.dataset.op }, el);
+  } else if (action === "filter") {
+    ui.pantryFilter = el.dataset.filter;
+    render();
+  } else if (action === "bulk-toggle") {
+    toggle(ui.bulk, el.dataset.product_id);
+  } else if (action === "bulk-clear") {
+    ui.bulk.clear();
+    render();
+  } else if (action === "bulk-no-tags") {
+    const ids = [...ui.bulk];
+    if (!window.confirm(`Set ${ids.length} product${ids.length === 1 ? "" : "s"} to No tags? Their stock stays in Grocy; you change it by hand on the Pantry page.`)) return;
+    await act("/product/tracking-bulk", { product_ids: ids.join(",") }, el);
+    ui.bulk.clear();
+    render();
   } else if (action === "skip-toggle") {
     toggle(ui.skipOpen, el.dataset.row);
   } else if (action === "older-toggle") {
@@ -461,7 +503,11 @@ async function act(path, fields, el) {
 }
 
 function openCamera(mode) {
-  const title = mode === "stocktake" ? "Stock-take: scan each item" : "Unload: scan each item";
+  const title = mode === "stocktake"
+    ? "Stock-take: scan each item"
+    : mode === "use"
+      ? "Use: scan each No-tags item you take out"
+      : "Unload: scan each item";
   openScanner({
     title,
     zxingUrl: api.url(`/static/zxing.min.js?v=${boot.version}`),
@@ -498,7 +544,8 @@ root.addEventListener("submit", async (event) => {
     event.preventDefault();
     const row = skip.dataset.epc;
     const add = skip.elements.add_stock.checked ? "on" : "";
-    await act("/bought/skip", { row, add_stock: add }, skip.querySelector("button[type=submit]"));
+    const never = skip.elements.never_tag.checked ? "on" : "";
+    await act("/bought/skip", { row, add_stock: add, never_tag: never }, skip.querySelector("button[type=submit]"));
     ui.skipOpen.delete(row);
     render();
     return;

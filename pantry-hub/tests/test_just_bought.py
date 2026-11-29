@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from pantry_hub.just_bought import OLDER_AFTER_S, PURGE_AFTER_S, Item
-from pantry_hub.store import ALLOWANCE_S, Link
+from pantry_hub.store import ALLOWANCE_S, SCHEMA_VERSION, Link
 
 from .conftest import BrokerHandle, FakeClock, eventually
 from .fake_grocy import FakeGrocy
@@ -599,6 +599,6 @@ async def test_rows_from_041_database_get_rebuilt_barcode(tmp_path: Path) -> Non
         assert row.barcode is None and row.upc == BEANS_KROGER
         assert row.grocy_barcode == BEANS
         assert row.source == "kroger"  # 0.4.3 column, NULL in old rows
-        assert await store.get_meta("schema_version") == "6"
+        assert await store.get_meta("schema_version") == str(SCHEMA_VERSION)
     finally:
         await store.close()

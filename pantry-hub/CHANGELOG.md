@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.4.6
+
+**Products without RFID tags.** Salt, spices, bulk items and anything else
+you'll never tag can now be set to **No tags**, per product.
+
+- A No-tags product never shows under "Waiting for tags" or "In Grocy, not
+  tagged", never books a tag allowance, and is ignored by the reader. A tag
+  still linked to one is listed as a conflict (Tags page and the health
+  line) and isn't counted.
+- Its stock changes only through **Unload** (added as a purchase straight
+  away), **Stock-take** (Pantry location only) and the new manual actions.
+- **Pantry page**: No-tags rows show a "No tags" label with **−** / **+**
+  (use one / add one) and **Used up** (all of its Pantry stock), each with
+  a 5-second **Undo**. Filter chips: All / Tagged / No tags.
+- **Use items** (Pantry page): scan with the phone camera or type a barcode;
+  each scan takes one No-tags unit out of the Pantry. Not on the station.
+- **Setting it**: "Never tag this product" in **Not tagging** (Just bought),
+  in a linked tag's **⋯** menu, or select products under "In Grocy, not
+  tagged" and **Set to No tags**. Switching to No tags unlinks its tags
+  (kept in history) and clears its allowance; Grocy stock stays as it is.
+- **Switching back** (Settings → Tracking → **Use RFID tags**): its stock
+  shows under "In Grocy, not tagged" with **Tag them**, so tagging it never
+  adds it twice.
+- Settings shows how many products use each mode; `/api/state` has the mode
+  per product (`tracking`).
+- No firmware change; the reader and presence logic are unchanged apart
+  from skipping these products.
+
 ## 0.4.5
 
 - **Stopping never hangs.** Shutdown no longer depends only on cancelling

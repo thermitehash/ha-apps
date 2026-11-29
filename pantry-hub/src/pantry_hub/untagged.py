@@ -12,7 +12,7 @@ Read from ``GET /api/stock/locations/<id>/entries``; cached for a minute so a
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 import logging
 import time
 from typing import Any
@@ -39,6 +39,7 @@ class GrocyUntagged:
         names: NamesFn,
         monotonic: Callable[[], float] = time.monotonic,
         ttl_s: float = TTL_S,
+        no_tags: Callable[[], Collection[int]] | None = None,
     ) -> None:
         """Create."""
         self.grocy = grocy
@@ -47,7 +48,11 @@ class GrocyUntagged:
         self.names = names
         self.monotonic = monotonic
         self.ttl_s = ttl_s
+        #: Products set to "No tags": never "not tagged" (0.4.6).
+        self.no_tags = no_tags or (lambda: ())
         self.rows: list[dict[str, Any]] = []
+        #: Pantry amount per No-tags product (from the same Grocy read).
+        self.no_tag_amounts: dict[int, float] = {}
         self.error: str | None = None
         self._at: float | None = None
         self._task: asyncio.Task[list[dict[str, Any]]] | None = None
@@ -79,9 +84,13 @@ class GrocyUntagged:
         for e in entries:
             amounts[e.product_id] = amounts.get(e.product_id, 0.0) + e.amount
         tags = await self.tags_present()
-        names = await self.names(list(amounts))
+        skip = set(self.no_tags())
+        self.no_tag_amounts = {p: a for p, a in amounts.items() if p in skip}
+        names = await self.names([p for p in amounts if p not in skip])
         rows = []
         for pid, amount in amounts.items():
+            if pid in skip:
+                continue
             untagged = int(amount) - tags.get(pid, 0)
             if untagged > 0:
                 rows.append(

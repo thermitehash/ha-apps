@@ -21,7 +21,7 @@ days. Nothing is ever booked automatically.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass
 from datetime import datetime
 import json
@@ -161,6 +161,8 @@ class JustBought:
         self.resolver = ProductResolver(grocy, pictures, location_id=location_id)
         self.clock = clock
         self.on_change = on_change
+        #: Products set to "No tags": their rows never wait for tags (0.4.6).
+        self.no_tags: Callable[[], Collection[int]] = lambda: ()
         #: Whether ``kroger_restock.recent_received`` exists (None: not asked).
         self.available: bool | None = None
 
@@ -204,7 +206,28 @@ class JustBought:
         )
         if row_id is not None:
             _LOGGER.info("Just bought: %s ×%d", item.name, item.quantity)
+            if self.no_tags():
+                await self.match_products()
         return row_id is not None
+
+    async def match_products(self) -> int:
+        """Find the Grocy product of open rows that don't know it yet (no create).
+
+        Run when products are set to No tags, so their rows leave "Waiting
+        for tags" right away. Returns how many rows were matched.
+        """
+        matched = 0
+        for row in await self.store.received():
+            if row.grocy_product_id is not None:
+                continue
+            try:
+                product = await self.resolver.find(row.grocy_barcode)
+            except GrocyError:
+                return matched
+            if product is not None:
+                await self.store.set_received_product(row.id, product.id)
+                matched += 1
+        return matched
 
     async def catch_up(self) -> int:
         """Fetch ``kroger_restock.recent_received``; return how many rows were new."""
@@ -399,7 +422,10 @@ class JustBought:
         """Open rows for the web UI, newest first."""
         now = self.clock()
         out = []
+        skip = set(self.no_tags())
         for r in await self.store.received():
+            if r.grocy_product_id is not None and r.grocy_product_id in skip:
+                continue  # No tags: unload it to add it to stock
             out.append(
                 {
                     "id": r.id,

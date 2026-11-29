@@ -65,6 +65,9 @@ class FakeGrocy:
         #: Uploaded product picture files by name.
         self.files: dict[str, bytes] = {}
         self.quantity_units = [{"id": 2, "name": "Piece"}]
+        #: transaction id → what it did: ("add", entry) / ("consume", entry, amount)
+        self.transactions: dict[str, list[tuple[Any, ...]]] = {}
+        self._tids = itertools.count(1)
 
     # Setup -----------------------------------------------------------------
 
@@ -109,6 +112,7 @@ class FakeGrocy:
         r.add_post("/api/stock/products/{id}/add", self.add)
         r.add_post("/api/stock/products/{id}/consume", self.consume)
         r.add_post("/api/stock/products/{id}/inventory", self.inventory)
+        r.add_post("/api/stock/transactions/{tid}/undo", self.undo)
         r.add_get("/api/stock/locations/{id}/entries", self.location_entries)
         self._runner = web.AppRunner(app, access_log=None)
         await self._runner.setup()
@@ -300,16 +304,17 @@ class FakeGrocy:
         p = self._pid(request)
         body: Any = request[BODY]
         stock_id = f"s{next(self._ids):05d}"
-        self.entries.append(
-            Entry(
-                stock_id=stock_id,
-                product_id=p.id,
-                amount=float(body["amount"]),
-                location_id=int(body.get("location_id", 1)),
-                note=str(body.get("note", "")),
-                best_before_date=body.get("best_before_date"),
-            )
+        entry = Entry(
+            stock_id=stock_id,
+            product_id=p.id,
+            amount=float(body["amount"]),
+            location_id=int(body.get("location_id", 1)),
+            note=str(body.get("note", "")),
+            best_before_date=body.get("best_before_date"),
         )
+        self.entries.append(entry)
+        tid = f"t{next(self._tids):04d}"
+        self.transactions[tid] = [("add", entry)]
         return web.json_response(
             [
                 {
@@ -318,9 +323,31 @@ class FakeGrocy:
                     "amount": body["amount"],
                     "stock_id": stock_id,
                     "transaction_type": "purchase",
+                    "transaction_id": tid,
                 }
             ]
         )
+
+    async def undo(self, request: web.Request) -> web.Response:
+        tid = request.match_info["tid"]
+        steps = self.transactions.pop(tid, None)
+        if steps is None:
+            return web.json_response(
+                {"error_message": "Transaction does not exist or was undone"},
+                status=400,
+            )
+        for step in reversed(steps):
+            if step[0] == "add":
+                if step[1] in self.entries:
+                    self.entries.remove(step[1])
+            else:
+                _, entry, amount = step
+                if entry in self.entries:
+                    entry.amount += amount
+                else:
+                    entry.amount = amount
+                    self.entries.append(entry)
+        return web.Response(status=204)
 
     def total(self, product_id: int) -> float:
         return sum(e.amount for e in self.entries if e.product_id == product_id)
@@ -396,15 +423,21 @@ class FakeGrocy:
                     status=400,
                 )
             left = amount
+            tid = f"t{next(self._tids):04d}"
+            steps: list[tuple[Any, ...]] = []
             for e in mine:
                 take = min(e.amount, left)
                 e.amount -= take
                 left -= take
+                steps.append(("consume", e, take))
                 if e.amount <= 0:
                     self.entries.remove(e)
                 if left <= 0:
                     break
-            return web.json_response([{"id": 3, "transaction_type": "consume"}])
+            self.transactions[tid] = steps
+            return web.json_response(
+                [{"id": 3, "transaction_type": "consume", "transaction_id": tid}]
+            )
         for i, e in enumerate(self.entries):
             if e.product_id != p.id:
                 continue

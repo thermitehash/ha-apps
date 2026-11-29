@@ -21,7 +21,7 @@ import logging
 from pathlib import Path
 import secrets
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import aiohttp
 from aiohttp import web
@@ -54,7 +54,8 @@ PICTURE_TTL_S = 3600.0
 NO_PICTURE_TTL_S = 300.0
 #: Browser cache for a picture; the page adds ``?v=<version>`` to bust it.
 PICTURE_CACHE = "private, max-age=86400"
-ActionFn = Callable[[dict[str, str]], Awaitable[str]]
+#: An action returns the toast text, or a dict with ``message`` and extra keys.
+ActionFn = Callable[[dict[str, str]], Awaitable[str | dict[str, Any]]]
 
 
 @web.middleware
@@ -129,6 +130,10 @@ class WebUI:
             "/stocktake/close": self._stocktake_close,
             "/stocktake/tag": self._stocktake_tag,
             "/grocy-stock/tag": self._grocy_stock_tag,
+            "/product/tracking": self._product_tracking,
+            "/product/tracking-bulk": self._product_tracking_bulk,
+            "/product/adjust": self._product_adjust,
+            "/product/undo": self._product_undo,
         }
         for path, action in actions.items():
             r.add_post(path, self._action(action))
@@ -291,10 +296,12 @@ class WebUI:
                     {"ok": False, "message": "Stale page; reload it"}, status=403
                 )
             try:
-                message = await action(form)
+                result = await action(form)
             except (GrocyError, ValueError, JustBoughtError, ScanError) as err:
                 return web.json_response({"ok": False, "message": f"Failed: {err}"})
-            return web.json_response({"ok": True, "message": message})
+            if isinstance(result, dict):
+                return web.json_response({"ok": True, **result})
+            return web.json_response({"ok": True, "message": result})
 
         return handler
 
@@ -385,11 +392,36 @@ class WebUI:
         if self.hub.just_bought is None:
             raise ValueError("Kroger Restock is not available")
         add = form.get("add_stock", "on").strip().lower() in ("on", "true", "1")
-        message = await self.hub.just_bought.not_tagging(
-            self._row_id(form), add_stock=add
+        never = form.get("never_tag", "").strip().lower() in ("on", "true", "1")
+        message = await self.hub.skip_received(
+            self._row_id(form), add_stock=add, never_tag=never
         )
         self.hub.mark_dirty()
         return message
+
+    # Tracking mode (0.4.6) ---------------------------------------------------------
+
+    async def _product_tracking(self, form: dict[str, str]) -> str:
+        mode = form.get("mode", "").strip()
+        return await self.hub.set_tracking(self._int(form, "product_id"), mode)
+
+    async def _product_tracking_bulk(self, form: dict[str, str]) -> str:
+        raw = form.get("product_ids", "")
+        try:
+            ids = [int(p) for p in raw.replace(" ", "").split(",") if p]
+        except ValueError as err:
+            raise ValueError("product_ids must be numbers") from err
+        if not ids:
+            raise ValueError("Select at least one product")
+        return await self.hub.set_no_tags_bulk(ids)
+
+    async def _product_adjust(self, form: dict[str, str]) -> dict[str, Any]:
+        return await self.hub.adjust_stock(
+            self._int(form, "product_id"), form.get("op", "").strip()
+        )
+
+    async def _product_undo(self, form: dict[str, str]) -> str:
+        return await self.hub.undo_stock(form.get("token", "").strip())
 
     # Unload / Stock-take --------------------------------------------------------
 
@@ -411,6 +443,8 @@ class WebUI:
         where = f" on the {session.station} station" if session.station else ""
         if mode == "stocktake":
             return f"Stock-take started{where}: scan each unit once"
+        if mode == "use":
+            return "Use: scan each No-tags item you take out"
         return f"Unloading{where}: scan each item"
 
     async def _scan_stop(self, form: dict[str, str]) -> str:

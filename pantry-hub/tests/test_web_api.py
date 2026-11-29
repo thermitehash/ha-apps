@@ -96,6 +96,7 @@ TOP_KEYS = {
     "stocktake",
     "grocy_untagged",
     "allowances",
+    "tracking",
     "resync",
     "options",
     "diagnostics",

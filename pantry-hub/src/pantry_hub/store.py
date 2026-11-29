@@ -12,11 +12,12 @@ neither (no double add, no lost add).
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 import logging
 from pathlib import Path
+import secrets
 import sqlite3
 from typing import Any, Literal
 
@@ -26,7 +27,7 @@ from .barcodes import from_kroger_upc
 
 _LOGGER = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 #: Booked units (stock-take, Not tagging, Grocy-only stock) wait this long
 #: for their tags.
 ALLOWANCE_S = 7 * 86400.0
@@ -118,6 +119,28 @@ CREATE TABLE IF NOT EXISTS stocktake (
     scanned INTEGER NOT NULL DEFAULT 0,
     tagged INTEGER NOT NULL DEFAULT 0,
     updated_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS product_modes (
+    product_id INTEGER PRIMARY KEY,
+    mode TEXT NOT NULL,
+    product_name TEXT NOT NULL,
+    changed_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS link_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    epc TEXT NOT NULL,
+    product_id INTEGER NOT NULL,
+    product_name TEXT NOT NULL,
+    linked_at REAL NOT NULL,
+    unlinked_at REAL NOT NULL,
+    reason TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tag_conflicts (
+    epc TEXT PRIMARY KEY,
+    product_id INTEGER NOT NULL,
+    product_name TEXT NOT NULL,
+    first_seen REAL NOT NULL,
+    last_seen REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS allowances (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -249,6 +272,8 @@ class ArrivalResult:
     #: The first arrival of a newly tagged unit used up one booked unit
     #: (stock-take, Not tagging, Grocy-only stock): nothing added.
     matched_booked: bool = False
+    #: The tag is linked to a No-tags product: a conflict, nothing counted.
+    conflict: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -518,9 +543,19 @@ class Store:
     # Presence + journal (atomic) ----------------------------------------------
 
     async def apply_arrival(
-        self, epc: str, now: float, location_id: int, best_before: str | None = None
+        self,
+        epc: str,
+        now: float,
+        location_id: int,
+        best_before: str | None = None,
+        *,
+        no_tags: Collection[int] = (),
     ) -> ArrivalResult:
-        """Record an arrival; journal an add if the EPC is linked."""
+        """Record an arrival; journal an add if the EPC is linked.
+
+        A tag linked to a product in ``no_tags`` (tracking mode "No tags") is
+        a conflict: recorded, never counted.
+        """
         async with self._lock:
             await self._begin()
             try:
@@ -536,8 +571,18 @@ class Store:
                 cycle = 1 if row is None else int(row["cycle"])
                 link = await self._get_link(epc)
                 op_id: int | None = None
-                skipped = matched = False
-                if link is None:
+                skipped = matched = conflict = False
+                if link is not None and link.product_id in no_tags:
+                    await self._exec(
+                        "INSERT INTO tag_conflicts (epc, product_id, product_name, "
+                        "first_seen, last_seen) VALUES (?, ?, ?, ?, ?) "
+                        "ON CONFLICT(epc) DO UPDATE SET last_seen = excluded.last_seen, "
+                        "product_id = excluded.product_id, "
+                        "product_name = excluded.product_name",
+                        (epc, link.product_id, link.product_name, now, now),
+                    )
+                    conflict = True
+                elif link is None:
                     await self._exec(
                         "INSERT INTO unlinked (epc, first_seen, last_seen) "
                         "VALUES (?, ?, ?) ON CONFLICT(epc) DO UPDATE SET "
@@ -572,6 +617,7 @@ class Store:
             add_op_id=op_id,
             skipped_in_stock=skipped,
             matched_booked=matched,
+            conflict=conflict,
         )
 
     async def _clear_fresh(self, epc: str) -> None:
@@ -630,8 +676,13 @@ class Store:
             )
         return op_id
 
-    async def apply_departure(self, epc: str, now: float) -> DepartureResult:
-        """Record a departure; journal a consume if this cycle's add was journaled."""
+    async def apply_departure(
+        self, epc: str, now: float, *, no_tags: Collection[int] = ()
+    ) -> DepartureResult:
+        """Record a departure; journal a consume if this cycle's add was journaled.
+
+        Never for a product in ``no_tags``: its stock isn't the reader's.
+        """
         async with self._lock:
             await self._begin()
             try:
@@ -647,7 +698,11 @@ class Store:
                     await self._get_op_by_key(add_key(epc, cycle)) if cycle else None
                 )
                 consume_id: int | None = None
-                if add_op is not None and add_op.status != "failed":
+                if (
+                    add_op is not None
+                    and add_op.status != "failed"
+                    and add_op.product_id not in no_tags
+                ):
                     consume_id = await self._insert_op(
                         key=consume_key(epc, cycle),
                         epc=epc,
@@ -814,7 +869,107 @@ class Store:
             cur = await self._conn.execute("DELETE FROM links WHERE epc = ?", (epc,))
             deleted = cur.rowcount == 1
             await cur.close()
+            await self._exec("DELETE FROM tag_conflicts WHERE epc = ?", (epc,))
         return deleted
+
+    # Tracking mode (RFID tags / No tags) ----------------------------------------
+
+    async def product_modes(self) -> dict[int, dict[str, Any]]:
+        """Products set to a mode other than the default (RFID tags)."""
+        async with self._lock:
+            rows = await self._all(
+                "SELECT product_id, mode, product_name, changed_at FROM product_modes"
+            )
+        return {int(r["product_id"]): dict(r) for r in rows}
+
+    async def set_no_tags(self, product_id: int, name: str, now: float) -> int:
+        """Switch a product to "No tags" in one transaction; return tags unlinked.
+
+        Its links move to ``link_history`` (reason ``no_tags``), its tag
+        allowance and conflicts are cleared, and adds still queued for its
+        tags are cancelled, so Grocy stock doesn't change.
+        """
+        async with self._lock:
+            await self._begin()
+            try:
+                await self._exec(
+                    "INSERT INTO product_modes (product_id, mode, product_name, "
+                    "changed_at) VALUES (?, 'none', ?, ?) ON CONFLICT(product_id) "
+                    "DO UPDATE SET mode = 'none', product_name = excluded.product_name, "
+                    "changed_at = excluded.changed_at",
+                    (product_id, name, now),
+                )
+                links = await self._all(
+                    "SELECT epc, product_name, linked_at FROM links WHERE product_id = ?",
+                    (product_id,),
+                )
+                for lk in links:
+                    await self._exec(
+                        "INSERT INTO link_history (epc, product_id, product_name, "
+                        "linked_at, unlinked_at, reason) VALUES (?, ?, ?, ?, ?, 'no_tags')",
+                        (
+                            lk["epc"],
+                            product_id,
+                            lk["product_name"],
+                            lk["linked_at"],
+                            now,
+                        ),
+                    )
+                await self._exec(
+                    "DELETE FROM links WHERE product_id = ?", (product_id,)
+                )
+                await self._exec(
+                    "DELETE FROM allowances WHERE product_id = ?", (product_id,)
+                )
+                await self._exec(
+                    "DELETE FROM tag_conflicts WHERE product_id = ?", (product_id,)
+                )
+                await self._exec(
+                    "UPDATE ops SET status = 'done', resolution = 'cancelled', "
+                    "done_at = ? WHERE product_id = ? AND kind = 'add' "
+                    "AND status = 'pending'",
+                    (now, product_id),
+                )
+                await self._commit()
+            except BaseException:
+                await self._rollback()
+                raise
+        return len(links)
+
+    async def set_rfid(self, product_id: int) -> bool:
+        """Back to the default "RFID tags"; return whether it was "No tags"."""
+        async with self._lock:
+            cur = await self._conn.execute(
+                "DELETE FROM product_modes WHERE product_id = ?", (product_id,)
+            )
+            changed = cur.rowcount == 1
+            await cur.close()
+            await self._exec(
+                "DELETE FROM tag_conflicts WHERE product_id = ?", (product_id,)
+            )
+        return changed
+
+    async def link_history(self, product_id: int | None = None) -> list[dict[str, Any]]:
+        """Tags unlinked by a mode switch (newest first)."""
+        where, args = (
+            ("WHERE product_id = ?", (product_id,)) if product_id else ("", ())
+        )
+        async with self._lock:
+            rows = await self._all(
+                "SELECT epc, product_id, product_name, linked_at, unlinked_at, reason "
+                f"FROM link_history {where} ORDER BY id DESC",
+                args,
+            )
+        return [dict(r) for r in rows]
+
+    async def tag_conflicts(self) -> list[dict[str, Any]]:
+        """Tags read while linked to a No-tags product."""
+        async with self._lock:
+            rows = await self._all(
+                "SELECT epc, product_id, product_name, first_seen, last_seen "
+                "FROM tag_conflicts ORDER BY last_seen DESC"
+            )
+        return [dict(r) for r in rows]
 
     # Presence ------------------------------------------------------------------
 
@@ -1276,6 +1431,11 @@ class Store:
         pressing "Tag them" twice mustn't double it). Returns the remaining.
         """
         async with self._lock:
+            if await self._one(
+                "SELECT 1 FROM product_modes WHERE product_id = ? AND mode = 'none'",
+                (product_id,),
+            ):
+                return 0  # a No-tags product never has a tag allowance
             have = await self._allowance(product_id, at)
             add = max(units - have, 0) if top_up else units
             if add > 0:
@@ -1359,8 +1519,12 @@ class Store:
         name: str,
         now: float,
         order_ref: str | None = None,
+        closed: bool = False,
     ) -> Received:
         """One Unload scan: +1 on the open unload row for ``barcode``, or a new row.
+
+        ``closed``: a row of its own, already done (a No-tags product, booked
+        at once; kept so the untracked countdown counts it).
 
         ``order_ref``: the Kroger order whose untracked items this scan is
         part of (rows of different orders aren't merged).
@@ -1368,11 +1532,15 @@ class Store:
         async with self._lock:
             await self._begin()
             try:
-                row = await self._one(
-                    "SELECT id FROM received WHERE source = 'unload' "
-                    "AND barcode = ? AND order_ref IS ? AND done_at IS NULL "
-                    "ORDER BY id DESC LIMIT 1",
-                    (barcode, order_ref),
+                row = (
+                    None
+                    if closed
+                    else await self._one(
+                        "SELECT id FROM received WHERE source = 'unload' "
+                        "AND barcode = ? AND order_ref IS ? AND done_at IS NULL "
+                        "ORDER BY id DESC LIMIT 1",
+                        (barcode, order_ref),
+                    )
                 )
                 if row is not None:
                     row_id = int(row["id"])
@@ -1385,15 +1553,18 @@ class Store:
                     cur = await self._conn.execute(
                         "INSERT INTO received (item_id, received_at, upc, barcode, "
                         "source, name, quantity, stored_at, grocy_product_id, "
-                        "order_ref) VALUES (?, ?, '', ?, 'unload', ?, 1, ?, ?, ?)",
+                        "order_ref, done_at) "
+                        "VALUES (?, ?, '', ?, 'unload', ?, 1, ?, ?, ?, ?)",
                         (
-                            f"unload:{barcode}:{now:.3f}",
+                            f"unload:{barcode}:{now:.3f}"
+                            + (f":{secrets.token_hex(4)}" if closed else ""),
                             iso(now),
                             barcode,
                             name,
                             now,
                             product_id,
                             order_ref,
+                            now if closed else None,
                         ),
                     )
                     row_id = int(cur.lastrowid or 0)

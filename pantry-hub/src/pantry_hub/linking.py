@@ -175,6 +175,7 @@ class LinkingManager:
         tag_timeout: float = TAG_TIMEOUT_S,
         rssi_window: float = RSSI_WINDOW_S,
         counted_idle: float = COUNTED_IDLE_S,
+        is_no_tags: Callable[[int], bool] | None = None,
     ) -> None:
         """Create."""
         self.store = store
@@ -187,6 +188,8 @@ class LinkingManager:
         self.tag_timeout = tag_timeout
         self.rssi_window = rssi_window
         self.counted_idle = counted_idle
+        #: Products set to "No tags" are never linked (0.4.6).
+        self.is_no_tags = is_no_tags or (lambda _pid: False)
         self._sessions: dict[str, _Session | _Counted] = {}
         #: Most recent successful link (for ``sensor.pantry_hub_last_link``).
         self.last_link: Link | None = None
@@ -333,6 +336,8 @@ class LinkingManager:
             raise ValueError(f"invalid station id {station!r}")
         if count < 1:
             raise ValueError("count must be at least 1")
+        if self.is_no_tags(product.id):
+            raise ValueError(f"{product.name} is set to No tags")
         old = self._sessions.pop(station, None)
         if old is not None and old.task is not None:
             old.task.cancel()
@@ -405,6 +410,15 @@ class LinkingManager:
                 del self._sessions[s.station]
 
     async def _counted_tap(self, s: _Counted, epc: str) -> None:
+        if self.is_no_tags(s.product.id):  # switched to No tags meanwhile
+            await self._result(
+                s.station,
+                self._counted_result(
+                    s, "error", f"{s.product.name} is set to No tags", epc
+                ),
+            )
+            s.count = s.linked  # ends the session
+            return
         existing = await self.store.get_link(epc)
         if existing is not None:
             s.skipped += 1
@@ -541,6 +555,18 @@ class LinkingManager:
 
     async def _finish(self, session: _Session, product: Product) -> None:
         station, barcode = session.station, session.barcode
+        if self.is_no_tags(product.id):
+            await self._result(
+                station,
+                LinkResult(
+                    "error",
+                    f"{product.name} is set to No tags: it isn't tagged. "
+                    "Change it in Pantry Hub → Settings to tag it",
+                    product=product.name,
+                    barcode=barcode,
+                ),
+            )
+            return
         epc = self.choose(session.tags)
         existing = await self.store.get_link(epc)
         if existing is not None:
