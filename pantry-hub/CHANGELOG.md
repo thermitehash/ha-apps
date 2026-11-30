@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.4.7
+
+**Scanner buttons: choose what each button gesture does** (linking station
+firmware 0.5.0).
+
+- Six gestures (single, double, triple, quadruple press, short hold, long
+  hold), each set to one of nine actions: Nothing, Status check, Unload
+  on/off, Link tags on/off, Stock-take on/off, Print grocery list, Print
+  instructions, Sync Kroger cart now, Send event to HA. Duplicates are
+  allowed.
+- Defaults: single = Status check, double = Unload, triple = Link tags,
+  quadruple = Print instructions, short hold (2 s) = Print grocery list,
+  long hold (5 s) = Stock-take. **These differ from 0.4.x** (double-click
+  was link mode, triple-click Unload, a short press printed, hold 1–6 s
+  synced the cart, hold 6 s Stock-take).
+- **Settings → Scanner buttons**: a row per gesture with how to do it, the
+  action, what it does and a note where relevant; **Try it** runs the
+  action once from the page; hold times; **Reset to defaults**. The
+  scanner keeps the settings and shows them in Home Assistant too (selects
+  and number entities); a change on either side shows on the other.
+- **Print instructions** prints a how-to sheet built from the current
+  button settings (Pantry Hub prints it through Home Assistant,
+  `tiny_press.print_text` by default). `script.print_kroger_scanner_instructions`
+  can call the same path.
+- Always: a single press inside Unload, Link tags or Stock-take leaves it
+  (cyan flash); letting go of a hold before the short-hold time does
+  nothing. The LED turns white at the short-hold time and amber at the long
+  one while you hold.
+- Firmware 0.5.0 also: Status check (green / red, with a **Status check**
+  sensor), an **RFID reader** sensor (Link tags blinks red twice when the
+  reader doesn't answer), and the cart sync also rechecks out-of-stock
+  items.
+- No reader, presence or stock-logic changes.
+
 ## 0.4.6
 
 **Products without RFID tags.** Salt, spices, bulk items and anything else

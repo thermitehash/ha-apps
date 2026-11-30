@@ -103,6 +103,7 @@ to use the features added in that app version.
 | 0.4.1 – 0.4.2 | 0.3.0 | "Tag them" (counted link sessions) |
 | 0.4.3 – 0.4.4 | 0.4.0 | Unload (triple-click) and Stock-take (hold 6 s) on the station |
 | 0.4.5 – 0.4.6 | 0.4.1 | the "Tag tap pause" setting; RFID power step-up if 15 dBm is refused |
+| 0.4.7 | 0.5.0 | Settings → Scanner buttons (choose what each gesture does), printed instructions with the current buttons |
 
 Pantry Hub uses the [`aiochainway`](https://github.com/thermitehash/aiochainway)
 library (v0.4.0) for the reader. Product pictures and "Just bought" need

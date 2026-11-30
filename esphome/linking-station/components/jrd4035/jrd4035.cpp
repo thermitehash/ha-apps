@@ -11,13 +11,24 @@ static const char *const TAG = "jrd4035";
 static const uint32_t WAKE_DELAY_MS = 50;
 
 void JRD4035Component::setup() {
-  // Radio off until link mode asks for a scan.
+  // Radio off until link mode asks for a scan; check the module is there.
   this->sleep_();
+  this->set_timeout("probe", 1500, [this]() { this->probe(); });
+}
+
+void JRD4035Component::probe() {
+  if (this->scanning_) return;  // a scan answers anyway
+  this->send_(::jrd4035_proto::single_poll());
+  this->set_timeout("probe_sleep", 300, [this]() {
+    if (!this->scanning_) this->sleep_();
+    ESP_LOGI(TAG, "RFID reader %s", this->detected_ ? "detected" : "not detected (no answer)");
+  });
 }
 
 void JRD4035Component::dump_config() {
   ESP_LOGCONFIG(TAG, "JRD-4035 UHF RFID (M5Stack U107):");
   ESP_LOGCONFIG(TAG, "  TX power: %.1f dBm", this->tx_power_);
+  ESP_LOGCONFIG(TAG, "  Detected: %s", YESNO(this->detected_));
   ESP_LOGCONFIG(TAG, "  Region code: 0x%02X", this->region_);
   ESP_LOGCONFIG(TAG, "  Scan interval: %u ms, RSSI window: %u ms", (unsigned) this->scan_interval_,
                 (unsigned) this->rssi_window_);
@@ -67,6 +78,7 @@ void JRD4035Component::loop() {
     uint8_t byte;
     if (!this->read_byte(&byte)) break;
     if (!this->decoder_.feed(byte, frame)) continue;
+    this->detected_ = true;
     ::jrd4035_proto::TagRead tag;
     uint8_t code = 0;
     if (::jrd4035_proto::parse_tag(frame, tag)) {

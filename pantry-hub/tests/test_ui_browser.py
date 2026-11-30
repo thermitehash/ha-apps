@@ -679,3 +679,56 @@ async def test_no_tags_product_in_browser(
     await page.close()
     stack.errors[:] = [e for e in stack.errors if "NotFoundError" not in e]
     assert stack.errors == []
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+async def test_scanner_buttons_page(stack: Stack, scheme: str, tmp_path: Path) -> None:
+    """0.4.7: Settings → Scanner buttons at 390 px, light and dark."""
+    from pantry_hub import buttons
+
+    hub = stack.rig.h
+    sent: list[tuple[str, str, dict[str, Any]]] = []
+
+    async def command(station: str, kind: str, body: dict[str, Any]) -> None:
+        sent.append((station, kind, body))
+
+    hub._buttons_command = command  # type: ignore[method-assign]
+    settings = {**buttons.DEFAULTS, "short_hold_s": 2.0, "long_hold_s": 5.0}
+    hub.station_buttons["kroger_scanner"] = {
+        **settings,
+        "rfid": False,
+        "version": "0.5.0",
+    }
+    hub.mark_dirty()
+    page = await stack.page("phone", scheme=scheme, tab="settings")
+    card = page.locator("#s-buttons")
+    await card.locator("select[data-gesture='double']").wait_for()
+    assert await card.locator("select").count() == 6
+    assert await card.locator("text=Needs the RFID reader — not detected").count() == 1
+    # A dropdown saves at once; the description follows.
+    await card.locator("select[data-gesture='double']").select_option("sync")
+    await page.wait_for_selector("#toast >> text=Double press: Sync Kroger cart now")
+    assert sent[-1] == ("kroger_scanner", "set", {"double": "sync"})
+    await card.locator("text=Retries anything queued").wait_for()
+    # Try it.
+    await card.locator("button[data-gesture='single']").click()
+    await page.wait_for_selector("#toast >> text=Sent to the scanner: Status check")
+    assert sent[-1] == ("kroger_scanner", "run", {"gesture": "single"})
+    # Hold times.
+    await card.locator("input[name='short_hold_s']").fill("3")
+    await card.locator("input[name='long_hold_s']").fill("3.5")
+    await card.locator("button:has-text('Save hold times')").click()
+    await page.wait_for_selector("#toast >> text=at least 1 s longer")
+    # Reset with confirm.
+    page.once("dialog", lambda d: asyncio.ensure_future(d.accept()))
+    await card.locator("button:has-text('Reset to defaults')").click()
+    await page.wait_for_selector("#toast >> text=Buttons reset to defaults")
+    assert sent[-1][1:] == ("set", {"reset": True})  # type: ignore[comparison-overlap]
+    await no_horizontal_scroll(page)
+    await card.scroll_into_view_if_needed()
+    await card.screenshot(
+        path=str(shots_dir(tmp_path) / f"phone-scanner-buttons-{scheme}.png")
+    )
+    await page.close()
+    stack.errors[:] = [e for e in stack.errors if "NotFoundError" not in e]
+    assert stack.errors == []

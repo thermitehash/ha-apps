@@ -290,3 +290,10 @@ table.review td.neg { color: var(--problem); }
 .pick { display: inline-flex; align-items: center; min-width: 32px; min-height: 44px; }
 .pick input { width: 20px; height: 20px; }
 .toast:has(.undo) { display: flex; align-items: center; gap: var(--sp-3); }
+
+/* Scanner buttons (0.4.7) */
+.button-row select.input { width: 100%; }
+.button-row .note { margin: 0; font-size: var(--fs-sm); color: var(--ph-clay-ink); }
+.hold-times { gap: var(--sp-3); flex-wrap: wrap; }
+.hold-times .field { flex: 1 1 8em; }
+.button-row .btn { white-space: nowrap; }

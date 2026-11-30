@@ -97,6 +97,7 @@ TOP_KEYS = {
     "grocy_untagged",
     "allowances",
     "tracking",
+    "buttons",
     "resync",
     "options",
     "diagnostics",

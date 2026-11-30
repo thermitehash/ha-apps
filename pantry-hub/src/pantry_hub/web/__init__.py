@@ -131,6 +131,12 @@ class WebUI:
             "/stocktake/close": self._stocktake_close,
             "/stocktake/tag": self._stocktake_tag,
             "/grocy-stock/tag": self._grocy_stock_tag,
+            "/buttons/set": self._buttons_set,
+            "/buttons/hold": self._buttons_hold,
+            "/buttons/try": self._buttons_try,
+            "/buttons/reset": self._buttons_reset,
+            "/buttons/print": self._buttons_print,
+            "/buttons/print-action": self._buttons_print_action,
             "/product/tracking": self._product_tracking,
             "/product/tracking-bulk": self._product_tracking_bulk,
             "/product/adjust": self._product_adjust,
@@ -406,6 +412,33 @@ class WebUI:
         message = await self.hub.just_bought.undo_auto(self._row_id(form))
         self.hub.mark_dirty()
         return message
+
+    # Scanner buttons (0.4.7, firmware 0.5.0) ------------------------------------
+
+    async def _buttons_set(self, form: dict[str, str]) -> str:
+        return await self.hub.set_button(
+            form.get("gesture", "").strip(), form.get("action", "").strip()
+        )
+
+    async def _buttons_hold(self, form: dict[str, str]) -> str:
+        try:
+            short_s = float(form.get("short_hold_s", ""))
+            long_s = float(form.get("long_hold_s", ""))
+        except ValueError as err:
+            raise ValueError("Enter both hold times in seconds") from err
+        return await self.hub.set_hold_times(short_s, long_s)
+
+    async def _buttons_try(self, form: dict[str, str]) -> str:
+        return await self.hub.try_button(form.get("gesture", "").strip())
+
+    async def _buttons_reset(self, form: dict[str, str]) -> str:
+        return await self.hub.reset_buttons()
+
+    async def _buttons_print(self, form: dict[str, str]) -> str:
+        return await self.hub.print_instructions(self.hub.buttons_station())
+
+    async def _buttons_print_action(self, form: dict[str, str]) -> str:
+        return await self.hub.set_print_action(form.get("print_action", ""))
 
     # Tracking mode (0.4.6) ---------------------------------------------------------
 

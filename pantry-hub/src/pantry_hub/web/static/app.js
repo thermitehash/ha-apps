@@ -88,6 +88,8 @@ const LAYOUTS = {
 <div class="section-head"><h2>Reader</h2></div>
 <div class="card" id="s-reader"></div>
 <p class="sub">Change these in the app’s Configuration tab.</p>
+<div class="section-head"><h2>Scanner buttons</h2></div>
+<div class="card stack" id="s-buttons"></div>
 <div class="section-head"><h2>Tracking</h2></div>
 <div class="card stack" id="s-tracking"></div>
 <div class="section-head"><h2>Grocy</h2></div>
@@ -126,6 +128,7 @@ function slotsFor(tab) {
     "s-live": () => V.liveDoor(door),
     "s-check": () => V.checkStep(ui, door),
     "s-reader": () => V.readerOptions(state),
+    "s-buttons": () => V.scannerButtons(state),
     "s-tracking": () => V.trackingCard(state),
     "s-resync": () => V.resyncCard(state),
     "s-pictures": () => V.picturesCard(state),
@@ -434,7 +437,7 @@ root.addEventListener("click", async (event) => {
   } else if (action === "post") {
     const fields = {};
     if (el.dataset.confirm && !window.confirm(el.dataset.confirm)) return;
-    for (const key of ["epc", "op", "barcode", "row", "product_id", "mode"]) if (el.dataset[key]) fields[key] = el.dataset[key];
+    for (const key of ["epc", "op", "barcode", "row", "product_id", "mode", "gesture"]) if (el.dataset[key]) fields[key] = el.dataset[key];
     await act(el.dataset.path, fields, el);
   } else if (action === "scan-start") {
     await act("/scan/start", { mode: el.dataset.mode }, el);
@@ -539,6 +542,18 @@ root.addEventListener("submit", async (event) => {
     await act("/stocktake/apply", { how, gone: gone ? "on" : "" }, apply.querySelector("button[type=submit]"));
     return;
   }
+  const hold = event.target.closest("form[data-form='hold']");
+  if (hold) {
+    event.preventDefault();
+    await act("/buttons/hold", { short_hold_s: hold.elements.short_hold_s.value, long_hold_s: hold.elements.long_hold_s.value }, hold.querySelector("button[type=submit]"));
+    return;
+  }
+  const printAction = event.target.closest("form[data-form='print-action']");
+  if (printAction) {
+    event.preventDefault();
+    await act("/buttons/print-action", { print_action: printAction.elements.print_action.value }, printAction.querySelector("button[type=submit]"));
+    return;
+  }
   const skip = event.target.closest("form[data-form='skip']");
   if (skip) {
     event.preventDefault();
@@ -568,6 +583,13 @@ root.addEventListener("submit", async (event) => {
     ui.howTo.delete(form.dataset.epc);
   }
   await poller.now();
+});
+
+// Scanner buttons: a dropdown saves as soon as it changes.
+root.addEventListener("change", async (event) => {
+  const sel = event.target.closest("select[data-change='button-set']");
+  if (!sel) return;
+  await act("/buttons/set", { gesture: sel.dataset.gesture, action: sel.value }, sel);
 });
 
 root.addEventListener("focusout", () => {

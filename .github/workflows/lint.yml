@@ -67,6 +67,9 @@ jobs:
           g++ -std=c++17 -Wall -Wextra -Werror -Iinclude \
             tests/test_link_mode.cpp -o /tmp/link_mode_tests
           /tmp/link_mode_tests
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude \
+            tests/test_buttons.cpp -o /tmp/button_tests
+          /tmp/button_tests
       - run: pip install esphome==2026.11.1
       - name: Validate config (esphome config)
         run: |

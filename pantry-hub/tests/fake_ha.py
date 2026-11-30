@@ -139,8 +139,9 @@ class FakeHomeAssistant:
         handler = self.actions.get((domain, service))
         if handler is None:
             raise web.HTTPBadRequest(text="Service not found")
-        assert "return_response" in request.query
         response = await handler(data)
+        if "return_response" not in request.query:
+            return web.json_response([])  # changed states only (e.g. a printer)
         return web.json_response({"changed_states": [], "service_response": response})
 
     def calls(self, domain: str, service: str) -> list[dict[str, Any]]:

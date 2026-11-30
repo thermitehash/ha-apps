@@ -28,8 +28,10 @@ the linking station.
 You need: the item, its tag stuck on, and the linking station (the Kroger
 wall scanner).
 
-1. **Double-click** the scanner's button. The LED starts a slow, dim **blue
-   pulse**: link mode.
+1. Use the scanner's **Link tags** button action (default: **triple
+   press**; change it in Pantry Hub → Settings → Scanner buttons). The LED
+   starts a slow, dim **blue pulse**: link mode. Without the RFID reader it
+   blinks red twice and stays in normal mode.
 2. **Scan the item's barcode.** The station sends it to Pantry Hub, which
    looks it up in Grocy.
 3. **Hold the tag close to the U107** (within a few cm; it runs at low
@@ -44,7 +46,7 @@ wall scanner).
      names). To change it, use **Relink** in the Pantry Hub page.
    - **red**: no tag read within 15 s, or an error (Grocy down, MQTT down).
      Check the hub's log.
-5. Link the next item, or leave link mode: **double-click** again, or just
+5. Link the next item, or leave link mode: **press once**, or just
    wait 60 s. A short **cyan flash** shows link mode is off. Kroger mode is
    back (barcodes go to the Kroger list again).
 
@@ -58,7 +60,7 @@ stock, so nothing is counted twice.
 > 100%). In link mode, scan the card: the pulse turns from blue to
 > **amber**. Every item you link now is "already in stock": its current (or
 > next) arrival isn't added to Grocy again, and when it leaves one unit is
-> still consumed. Scan the card again, double-click, or wait 60 s to end the
+> still consumed. Scan the card again, press once, or wait 60 s to end the
 > session. New shopping needs nothing special: tag it on the way in (blue
 > pulse) and its arrival adds it. The web UI's Link form has the same
 > option as a checkbox.

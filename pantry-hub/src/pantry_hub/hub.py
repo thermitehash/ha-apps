@@ -25,6 +25,7 @@ from aiochainway import (
     UR4UdpListener,
 )
 
+from . import buttons
 from .config import DOOR_ENTITY_RE, MqttSettings, Options
 from .dead_ports import DeadPortMonitor, message as dead_port_message
 from .discovery import (
@@ -44,7 +45,12 @@ from .discovery import (
     linking_start_topic,
 )
 from .grocy import GrocyClient, GrocyError, Product, StockBackend
-from .ha_api import HomeAssistantApi, HomeAssistantEvents, rest_url_from_ws
+from .ha_api import (
+    HomeAssistantApi,
+    HomeAssistantApiError,
+    HomeAssistantEvents,
+    rest_url_from_ws,
+)
 from .homeassistant import (
     DEAD_PORT_NOTIFICATION_ID,
     READER_CONFIG_NOTIFICATION_ID,
@@ -359,6 +365,8 @@ class Hub:
                 on_connect=self._on_mqtt_connect,
             )
         self.last_resync: ResyncReport | None = None
+        #: Button settings each station published (firmware 0.5.0), by station.
+        self.station_buttons: dict[str, dict[str, Any]] = {}
         #: Grocy products set to tracking mode "No tags" (0.4.6).
         self.no_tag_ids: set[int] = set()
         #: Undo tokens for manual stock changes: token → (transaction, until, text).
@@ -1201,6 +1209,13 @@ class Hub:
                 await self.linking.handle_tag(station, payload)
             elif kind == "scan":
                 await self._station_scan(station, payload)
+            elif kind == "buttons" and STATION_ID_RE.fullmatch(station):
+                self._station_buttons(station, payload)
+            elif kind == "print_instructions" and STATION_ID_RE.fullmatch(station):
+                self._spawn(
+                    self._print_quietly(station, payload),
+                    "pantry_hub.print_instructions",
+                )
             elif (
                 kind == "mode_state"
                 and self.scans is not None
@@ -1509,6 +1524,135 @@ class Hub:
                 products.setdefault(row.grocy_product_id, row.grocy_barcode)
         if not self.pictures.start_backfill(products):
             _LOGGER.info("Picture backfill already running")
+
+    # Scanner buttons (firmware 0.5.0) -------------------------------------------
+
+    def _station_buttons(self, station: str, payload: bytes) -> None:
+        if not payload:
+            self.station_buttons.pop(station, None)  # retained message cleared
+        else:
+            settings = buttons.parse_settings(payload)
+            if settings is None:
+                _LOGGER.warning("Ignoring bad button settings from %s", station)
+                return
+            self.station_buttons[station] = settings
+        self.mark_dirty()
+
+    def buttons_station(self) -> str:
+        """Station the Scanner buttons page shows (the one used last, else any)."""
+        last = self.linking.last_station
+        if last and last in self.station_buttons:
+            return last
+        if self.station_buttons:
+            return sorted(self.station_buttons)[0]
+        return self.tag_station()
+
+    async def _buttons_command(
+        self, station: str, kind: str, body: dict[str, Any]
+    ) -> None:
+        if self.mqtt is None:
+            raise ValueError("MQTT isn't connected")
+        if not STATION_ID_RE.fullmatch(station):
+            raise ValueError("unknown station")
+        await self.mqtt.publish(
+            f"pantry_hub/linking/{station}/buttons/{kind}",
+            json.dumps(body),
+            qos=1,
+            queue=False,
+        )
+
+    async def set_button(self, gesture: str, action: str) -> str:
+        """Set one gesture's action on the station (it republishes the settings)."""
+        if gesture not in buttons.GESTURE_KEYS or action not in buttons.ACTION_KEYS:
+            raise ValueError("unknown gesture or action")
+        station = self.buttons_station()
+        await self._buttons_command(station, "set", {gesture: action})
+        current = self.station_buttons.get(station)
+        if current is not None:
+            current[gesture] = action  # until the station's own message arrives
+            self.mark_dirty()
+        g = next(x for x in buttons.GESTURES if x.key == gesture)
+        a = next(x for x in buttons.ACTIONS if x.key == action)
+        return f"{g.label}: {a.label}"
+
+    async def set_hold_times(self, short_s: float, long_s: float) -> str:
+        """Set the short / long hold thresholds (long > short + 1 s)."""
+        short_s, long_s = buttons.hold_times(short_s, long_s)
+        station = self.buttons_station()
+        await self._buttons_command(
+            station, "set", {"short_hold_s": short_s, "long_hold_s": long_s}
+        )
+        current = self.station_buttons.get(station)
+        if current is not None:
+            current.update(short_hold_s=short_s, long_hold_s=long_s)
+            self.mark_dirty()
+        return f"Short hold {short_s:g} s, long hold {long_s:g} s"
+
+    async def reset_buttons(self) -> str:
+        """Back to the default actions and hold times."""
+        await self._buttons_command(self.buttons_station(), "set", {"reset": True})
+        return "Buttons reset to defaults"
+
+    async def try_button(self, gesture: str) -> str:
+        """Run a gesture's action once on the station ("Try it")."""
+        if gesture not in buttons.GESTURE_KEYS:
+            raise ValueError("unknown gesture")
+        station = self.buttons_station()
+        await self._buttons_command(station, "run", {"gesture": gesture})
+        settings = self.station_buttons.get(station) or buttons.DEFAULTS
+        a = next(x for x in buttons.ACTIONS if x.key == settings[gesture])
+        return f"Sent to the scanner: {a.label}"
+
+    async def print_action(self) -> str:
+        """Home Assistant action that prints the instructions."""
+        return (
+            await self.store.get_meta("print_text_action")
+            or buttons.DEFAULT_PRINT_ACTION
+        )
+
+    async def set_print_action(self, action: str) -> str:
+        """Choose the Home Assistant print action (domain.action, takes ``text``)."""
+        action = action.strip() or buttons.DEFAULT_PRINT_ACTION
+        domain, _, name = action.partition(".")
+        if (
+            not domain
+            or not name
+            or not all(part.replace("_", "").isalnum() for part in (domain, name))
+        ):
+            raise ValueError("Write it as domain.action, e.g. tiny_press.print_text")
+        await self.store.set_meta("print_text_action", action)
+        self.mark_dirty()
+        return f"Instructions print with {action}"
+
+    async def print_instructions(self, station: str, payload: bytes = b"") -> str:
+        """Print the how-to sheet built from the station's current buttons.
+
+        Asked by the station ("Print instructions"), by Home Assistant's
+        ``script.print_kroger_scanner_instructions`` (an MQTT publish) or by
+        the page. The settings in the message win over the retained copy.
+        """
+        settings = (buttons.parse_settings(payload) if payload.strip() else None) or (
+            self.station_buttons.get(station)
+        )
+        title, text = buttons.instructions(settings)
+        action = await self.print_action()
+        if self.ha_api is None:
+            _LOGGER.warning("Can't print the instructions: no Home Assistant access")
+            raise ValueError("Needs Home Assistant access")
+        domain, _, name = action.partition(".")
+        try:
+            await self.ha_api.call_action(
+                domain, name, {"title": title, "text": text, "size": "normal"}
+            )
+        except HomeAssistantApiError as err:
+            _LOGGER.warning("Printing the instructions with %s failed: %s", action, err)
+            raise ValueError(f"{action} failed: {err}") from err
+        _LOGGER.info("Printed the scanner instructions (%s, %s)", station, action)
+        return "Printing the instructions"
+
+    async def _print_quietly(self, station: str, payload: bytes) -> None:
+        with contextlib.suppress(ValueError):  # logged
+            await self.print_instructions(station, payload)
 
     def tag_station(self) -> str:
         """Station a "Tag them" session goes to: the one used last."""

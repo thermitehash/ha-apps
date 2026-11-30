@@ -272,8 +272,9 @@ Two rules keep counts honest when things go wrong:
 ## Linking tags
 
 See [docs/tagging.md](https://github.com/thermitehash/ha-apps/blob/main/docs/tagging.md).
-In short: on the linking station (the Kroger wall scanner), **double-click**
-the button to enter link mode (LED pulses blue). Scan the barcode, then hold
+In short: on the linking station (the Kroger wall scanner), use **Link tags**
+(default: **triple press**; see [Scanner buttons](#scanner-buttons)) to enter
+link mode (LED pulses blue). Scan the barcode, then hold
 the tagged item near the RFID unit. Green means linked; amber means Grocy
 doesn't know the barcode; magenta means the tag is already linked; red means
 an error or timeout.
@@ -324,8 +325,8 @@ station needs firmware 0.3.0 or later.
 ### Unloading groceries from elsewhere (Unload)
 
 For anything Kroger Restock doesn't report (the Kroger app, in-store, other
-shops). On the linking station **triple-click** the button: the LED pulses
-slowly green. Or tap **Start unloading** on the Pantry page. Then scan each
+shops). On the linking station use **Unload** (default: **double press**):
+the LED pulses slowly green. Or tap **Start unloading** on the Pantry page. Then scan each
 item; scanning the same product again adds 1. On a phone, **Scan barcode**
 opens the camera (or type the barcode).
 
@@ -357,7 +358,8 @@ reader use a copy of ZXing that comes with Pantry Hub (no internet needed).
 ### Stock-take (what's already in the pantry)
 
 For the first setup and any later recount. **Tags → Start stock-take**, or
-hold the station button for **6 seconds** (slow amber pulse). Scan each
+the station's **Stock-take** button action (default: **long hold**, 5 s,
+until the LED turns amber; slow amber pulse). Scan each
 **untagged** unit once, or scan a product once and type how many; tagged
 items are counted by the reader. **Finish stock-take** shows the review: per
 product the counted units (plus tags the reader sees), Grocy's amount in the
@@ -454,6 +456,46 @@ you to sign in again": sign in again in Kroger Restock, then tap **Fetch
 missing pictures**. If Kroger rate-limits the lookups, Pantry Hub waits an
 hour before asking again.
 
+### Scanner buttons
+
+Firmware 0.5.0 lets you choose what each button gesture does. Open
+**Settings → Scanner buttons**: one row per gesture (single, double,
+triple, quadruple press, short hold, long hold) with how to do it, a
+dropdown with the action, what that action does, and a note where it
+matters ("Prints on the receipt printer every time", "Needs the RFID
+reader — not detected"). A change is saved on the scanner at once and shows
+in Home Assistant too (the device's **… action** selects); a change made
+there shows here. **Try it** runs that row's action once on the scanner
+without pressing anything. The two hold times (default 2 s and 5 s; the
+long hold is always at least 1 s longer) and **Reset to defaults** are
+below.
+
+| Action | What it does |
+|---|---|
+| Nothing | nothing |
+| Status check | green if Wi-Fi, Home Assistant, MQTT and Kroger Restock's last call are OK, red if not (details in the log and the scanner's **Status check** sensor) |
+| Unload on/off | scan groceries bought elsewhere into Just bought; never the Kroger cart |
+| Link tags on/off | pair tags with products (needs the RFID reader; without it: two red blinks) |
+| Stock-take on/off | count what's in the pantry, then review here |
+| Print grocery list | prints the Kroger list on the receipt printer |
+| Print instructions | prints a how-to sheet with the current button settings |
+| Sync Kroger cart now | retries anything queued and rechecks out-of-stock items |
+| Send event to HA | fires `esphome.kroger_scanner_button` with `gesture` for your automations |
+
+Defaults: single = Status check, double = Unload, triple = Link tags,
+quadruple = Print instructions, short hold = Print grocery list, long hold
+= Stock-take. Always (not configurable): a single press inside Unload, Link
+tags or Stock-take leaves it (cyan flash), and letting go of a hold before
+the short-hold time does nothing. While you hold, the LED turns white at
+the short-hold time and amber at the long-hold time; the colour when you
+let go is the action taken.
+
+**Print instructions** is printed by Pantry Hub through Home Assistant,
+with `tiny_press.print_text` by default; change the action under **Printer
+for the instructions** (any action that takes `title` and `text`).
+`script.print_kroger_scanner_instructions` can call it too: see the
+station's README.
+
 ### MQTT topics
 
 | Topic | Direction | Payload |
@@ -465,6 +507,10 @@ hour before asking again.
 | `pantry_hub/linking/<station>/scan` | station → hub | `{"barcode": "...", "mode": "unload\|stocktake", "ts": ...}` (answer on `result`: `added`, `counted`, `unknown_barcode`, `error`) |
 | `pantry_hub/linking/<station>/mode_state` | station → hub | `{"mode": "kroger\|link\|unload\|stocktake"}` after a gesture or timeout |
 | `pantry_hub/linking/<station>/mode` | hub → station | `{"mode": "unload\|stocktake\|off"}` (web UI started / stopped it) |
+| `pantry_hub/linking/<station>/buttons` | station → hub (retained) | button settings: gesture keys → action keys, `short_hold_s`, `long_hold_s`, `rfid`, `version` |
+| `pantry_hub/linking/<station>/buttons/set` | hub → station | any gesture key → action key, `short_hold_s` / `long_hold_s`, or `{"reset": true}` |
+| `pantry_hub/linking/<station>/buttons/run` | hub → station | `{"gesture": "double"}`: run its action once (Try it) |
+| `pantry_hub/linking/<station>/print_instructions` | station or HA → hub | print the how-to sheet (with the settings in the payload, or the retained ones if empty) |
 | `pantry_hub/pictures/press` | anyone → hub | fetch missing pictures |
 | `pantry_hub/events` | hub → anyone | `{"event_type": "arrived\|departed", "epc", "product", "product_id", "linked", "ts"}` |
 | `pantry_hub/state` | hub → HA (retained) | sensor values |
