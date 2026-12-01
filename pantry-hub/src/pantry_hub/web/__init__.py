@@ -111,6 +111,9 @@ class WebUI:
             "/relink": self._relink,
             "/forget": self._forget,
             "/dismiss": self._dismiss,
+            "/needs/create": self._needs_create,
+            "/settings/cold": self._set_cold,
+            "/settings/cold-locations": self._set_cold_locations,
             "/retry": self._retry,
             "/consume-now": self._consume_now,
             "/dismiss-op": self._dismiss_op,
@@ -344,6 +347,30 @@ class WebUI:
         barcode = form.get("barcode", "")
         await self.hub.store.remove_needs_product(barcode)
         return f"Removed barcode {barcode}"
+
+    async def _needs_create(self, form: dict[str, str]) -> str:
+        """Create the product from the "New barcode" prompt; book its scans."""
+        raw = form.get("location_id", "").strip()
+        try:
+            location = int(raw) if raw else None
+        except ValueError as err:
+            raise ValueError("location_id must be a number") from err
+        return await self.hub.create_for_barcode(
+            form.get("barcode", ""), form.get("name", ""), location
+        )
+
+    async def _set_cold(self, form: dict[str, str]) -> str:
+        return await self.hub.set_cold(form.get("on", "") in ("1", "true", "on"))
+
+    async def _set_cold_locations(self, form: dict[str, str]) -> str:
+        raw = form.get("location_ids", "").replace(" ", "")
+        if raw == "auto":
+            return await self.hub.set_cold_locations(None)
+        try:
+            ids = [int(v) for v in raw.split(",") if v]
+        except ValueError as err:
+            raise ValueError("location_ids must be numbers") from err
+        return await self.hub.set_cold_locations(ids)
 
     async def _retry(self, form: dict[str, str]) -> str:
         op_id = int(form.get("op", "0") or 0)

@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.4.8
+
+**Unload the whole order without duplicates, name new barcodes on the spot,
+skip tags for fridge and freezer items.**
+
+- **Unload counts against Kroger deliveries.** Scanning an item that's
+  already in Just bought from a Kroger order (still to tag, or tagged /
+  booked with Not tagging in the last 24 hours) counts it against that
+  delivery: "on your Kroger order (2 of 4 scanned)". Before, each scan added
+  a second Just bought row, and booking both put the item in Grocy twice.
+  Only scans beyond the delivered quantity add a new row.
+- **New barcode prompt.** A scan that finds no product (station or phone)
+  pops up **New barcode** right away: type what it is, pick Pantry / Fridge
+  / Freezer, **Add to Grocy**. The product is created and the scans that
+  waited for it are booked. **Later** keeps it under Tags (now with **Name
+  it** instead of a link to Grocy); **Not food: ignore** drops it.
+- **Fridge and freezer** (Settings, off by default): items whose Grocy
+  location is a fridge or freezer, or that Kroger calls refrigerated or
+  frozen (Kroger Restock 0.18.4+), never wait for tags. Deliveries are added
+  to Grocy at once and Unload adds them as you scan, at their own fridge or
+  freezer location.
+- **`switch.pantry_hub_unload`**: Unload on/off from Home Assistant. The
+  Kroger Restock card (0.18.4) shows it next to the order progress.
+- "Waiting for tags" said "until today" for every product; it now shows the
+  real end date (tomorrow, a weekday or a date).
+- No reader, presence or firmware changes.
+
 ## 0.4.7
 
 **Scanner buttons: choose what each button gesture does** (linking station

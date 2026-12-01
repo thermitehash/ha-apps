@@ -33,7 +33,11 @@ const ui = {
   candError: null,
   door: null, // live /api/door on Settings
   check: { phase: "idle" },
+  prompted: new Set(), // "barcode@last_seen" already asked about (or put off)
+  promptFor: null, // barcode the "New barcode" prompt is open for
 };
+//: An unknown barcode scanned this recently pops the prompt by itself.
+const PROMPT_FRESH_S = 15 * 60;
 let state = null;
 let lastOk = null;
 let failures = 0;
@@ -92,6 +96,8 @@ const LAYOUTS = {
 <div class="card stack" id="s-buttons"></div>
 <div class="section-head"><h2>Tracking</h2></div>
 <div class="card stack" id="s-tracking"></div>
+<div class="section-head"><h2>Fridge and freezer</h2></div>
+<div class="card stack" id="s-cold"></div>
 <div class="section-head"><h2>Grocy</h2></div>
 <div class="card stack" id="s-resync"></div>
 <div class="section-head"><h2>Product pictures</h2></div>
@@ -130,6 +136,7 @@ function slotsFor(tab) {
     "s-reader": () => V.readerOptions(state),
     "s-buttons": () => V.scannerButtons(state),
     "s-tracking": () => V.trackingCard(state),
+    "s-cold": () => V.coldCard(state),
     "s-resync": () => V.resyncCard(state),
     "s-pictures": () => V.picturesCard(state),
   };
@@ -331,6 +338,7 @@ const poller = new Poller(() => api.get("/api/state"), {
     root.removeAttribute("aria-busy");
     render();
     updateFresh();
+    maybePrompt();
   },
   onError(n) {
     failures = n;
@@ -408,6 +416,85 @@ function startCheck() {
   render();
 }
 
+// "New barcode" prompt --------------------------------------------------------
+
+function promptKey(n) {
+  return `${n.barcode}@${n.last_seen}`;
+}
+
+/** Pop the prompt for the newest unknown barcode scanned in the last 15 min. */
+function maybePrompt() {
+  if (!state || ui.promptFor) return;
+  const fresh = (state.needs_product || []).find(
+    (n) => state.now - n.last_seen < PROMPT_FRESH_S && !ui.prompted.has(promptKey(n)),
+  );
+  if (fresh) openPrompt(fresh.barcode);
+}
+
+function openPrompt(barcode) {
+  const n = (state.needs_product || []).find((x) => x.barcode === barcode);
+  if (!n) return;
+  closePrompt();
+  ui.prompted.add(promptKey(n));
+  ui.promptFor = barcode;
+  const wrap = document.createElement("div");
+  wrap.id = "name-prompt";
+  wrap.className = "scanner prompt";
+  wrap.setAttribute("role", "dialog");
+  wrap.setAttribute("aria-modal", "true");
+  wrap.setAttribute("aria-labelledby", "name-h");
+  wrap.innerHTML = V.namePrompt(state, n);
+  document.body.append(wrap);
+  if (navigator.vibrate) navigator.vibrate(80);
+  wrap.querySelector("input[name='name']").focus();
+  wrap.addEventListener("click", onPromptClick);
+  wrap.addEventListener("submit", onPromptSubmit);
+  wrap.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closePrompt();
+  });
+}
+
+function closePrompt() {
+  document.getElementById("name-prompt")?.remove();
+  ui.promptFor = null;
+}
+
+async function onPromptClick(event) {
+  const el = event.target.closest("[data-action]");
+  if (!el) return;
+  const barcode = ui.promptFor;
+  if (el.dataset.action === "name-later") {
+    closePrompt();
+    toast({ ok: true, message: "Kept under Tags → Barcodes without a Grocy product" });
+    setTimeout(maybePrompt, 0);
+  } else if (el.dataset.action === "name-ignore") {
+    closePrompt();
+    await act("/dismiss", { barcode }, null);
+  }
+}
+
+async function onPromptSubmit(event) {
+  event.preventDefault();
+  const form = event.target;
+  const button = form.querySelector("button[type=submit]");
+  const loc = form.querySelector("input[name='location_id']:checked");
+  button.disabled = true;
+  try {
+    const res = await api.post("/needs/create", {
+      barcode: form.dataset.barcode,
+      name: form.elements.name.value,
+      location_id: loc ? loc.value : "",
+    });
+    toast(res);
+    if (res.ok) closePrompt();
+  } catch (err) {
+    toast({ ok: false, message: `Failed: ${err.message || err}` });
+  } finally {
+    button.disabled = false;
+    await poller.now();
+  }
+}
+
 // Actions ----------------------------------------------------------------------
 
 root.addEventListener("click", async (event) => {
@@ -434,10 +521,12 @@ root.addEventListener("click", async (event) => {
       ui.menu = null;
       await act("/unlink", { epc: el.dataset.epc }, el);
     }
+  } else if (action === "name-barcode") {
+    openPrompt(el.dataset.barcode);
   } else if (action === "post") {
     const fields = {};
     if (el.dataset.confirm && !window.confirm(el.dataset.confirm)) return;
-    for (const key of ["epc", "op", "barcode", "row", "product_id", "mode", "gesture"]) if (el.dataset[key]) fields[key] = el.dataset[key];
+    for (const key of ["epc", "op", "barcode", "row", "product_id", "mode", "gesture", "location_ids"]) if (el.dataset[key]) fields[key] = el.dataset[key];
     await act(el.dataset.path, fields, el);
   } else if (action === "scan-start") {
     await act("/scan/start", { mode: el.dataset.mode }, el);
@@ -587,6 +676,17 @@ root.addEventListener("submit", async (event) => {
 
 // Scanner buttons: a dropdown saves as soon as it changes.
 root.addEventListener("change", async (event) => {
+  const cold = event.target.closest("input[data-change='cold']");
+  if (cold) {
+    await act("/settings/cold", { on: cold.checked ? "1" : "" }, cold);
+    return;
+  }
+  const coldLoc = event.target.closest("input[data-change='cold-location']");
+  if (coldLoc) {
+    const ids = [...root.querySelectorAll("input[data-change='cold-location']:checked")].map((i) => i.value);
+    await act("/settings/cold-locations", { location_ids: ids.join(",") }, coldLoc);
+    return;
+  }
   const sel = event.target.closest("select[data-change='button-set']");
   if (!sel) return;
   await act("/buttons/set", { gesture: sel.dataset.gesture, action: sel.value }, sel);

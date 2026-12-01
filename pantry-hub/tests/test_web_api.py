@@ -77,6 +77,7 @@ async def test_refused_peer_is_no_store(rig: Rig) -> None:
 
 TOP_KEYS = {
     "version",
+    "cold",
     "now",
     "health",
     "reader",

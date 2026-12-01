@@ -23,7 +23,7 @@ from typing import Any, Literal
 
 import aiosqlite
 
-from .barcodes import from_kroger_upc
+from .barcodes import from_kroger_upc, variants
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -177,6 +177,9 @@ _MIGRATIONS: dict[str, list[tuple[str, str]]] = {
     # 0.4.4: 1 = linked, its first reader arrival not seen yet (NULL: seen,
     # or linked before 0.4.4).
     "links": [("skip_add_cycle", "INTEGER"), ("fresh", "INTEGER")],
+    # 0.4.8: the scan mode an unknown barcode came from, and the Unload /
+    # Stock-take units waiting for its product (booked once it's created).
+    "needs_product": [("mode", "TEXT"), ("pending", "INTEGER")],
 }
 
 OpKind = Literal["add", "consume"]
@@ -271,6 +274,10 @@ class NeedsProduct:
     first_seen: float
     last_seen: float
     scans: int
+    #: "unload" / "stocktake" / "link" (None: before 0.4.8).
+    mode: str | None = None
+    #: Unload / Stock-take units booked once the product exists (0.4.8).
+    pending: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -436,6 +443,18 @@ def _received(row: sqlite3.Row) -> Received:
         auto_tid=row["auto_tid"],
         auto_at=row["auto_at"],
         unload_matched=int(row["unload_matched"] or 0),
+    )
+
+
+def _needs(r: sqlite3.Row) -> NeedsProduct:
+    return NeedsProduct(
+        r["barcode"],
+        r["station"],
+        r["first_seen"],
+        r["last_seen"],
+        r["scans"],
+        r["mode"],
+        int(r["pending"] or 0),
     )
 
 
@@ -1258,30 +1277,44 @@ class Store:
             await cur.close()
         return deleted
 
-    async def add_needs_product(self, barcode: str, station: str, now: float) -> None:
-        """Remember a barcode Grocy does not know."""
+    async def add_needs_product(
+        self, barcode: str, station: str, now: float, mode: str | None = None
+    ) -> None:
+        """Remember a barcode Grocy does not know.
+
+        ``mode`` "unload" / "stocktake": one more unit to book for it once its
+        product is created (``pending``); another mode leaves ``pending`` as is.
+        """
+        add = 1 if mode in ("unload", "stocktake") else 0
         async with self._lock:
             await self._exec(
-                "INSERT INTO needs_product (barcode, station, first_seen, last_seen) "
-                "VALUES (?, ?, ?, ?) ON CONFLICT(barcode) DO UPDATE SET "
+                "INSERT INTO needs_product (barcode, station, first_seen, "
+                "last_seen, mode, pending) VALUES (?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(barcode) DO UPDATE SET "
                 "last_seen = excluded.last_seen, scans = scans + 1, "
-                "station = excluded.station",
-                (barcode, station, now, now),
+                "station = excluded.station, mode = excluded.mode, "
+                "pending = COALESCE(pending, 0) + excluded.pending",
+                (barcode, station, now, now, mode, add),
             )
+
+    async def get_needs_product(self, barcode: str) -> NeedsProduct | None:
+        """One barcode waiting for a Grocy product, or None."""
+        async with self._lock:
+            r = await self._one(
+                "SELECT barcode, station, first_seen, last_seen, scans, mode, "
+                "pending FROM needs_product WHERE barcode = ?",
+                (barcode,),
+            )
+        return None if r is None else _needs(r)
 
     async def needs_product(self) -> list[NeedsProduct]:
         """Return barcodes waiting for a Grocy product."""
         async with self._lock:
             rows = await self._all(
-                "SELECT barcode, station, first_seen, last_seen, scans "
-                "FROM needs_product ORDER BY last_seen DESC"
+                "SELECT barcode, station, first_seen, last_seen, scans, mode, "
+                "pending FROM needs_product ORDER BY last_seen DESC"
             )
-        return [
-            NeedsProduct(
-                r["barcode"], r["station"], r["first_seen"], r["last_seen"], r["scans"]
-            )
-            for r in rows
-        ]
+        return [_needs(r) for r in rows]
 
     async def remove_needs_product(self, barcode: str) -> bool:
         """Drop a barcode from the needs-product list."""
@@ -1560,6 +1593,62 @@ class Store:
                 await self._rollback()
                 raise
         return None if row is None else _received(row)
+
+    async def claim_delivery(
+        self,
+        product_id: int,
+        barcode: str,
+        *,
+        open_since: float,
+        closed_since: float,
+    ) -> Received | None:
+        """Count one Unload scan against a Kroger delivery of a tagged product.
+
+        The delivery is the same product (Grocy id, or the barcode in any of
+        its forms) with units not counted yet: open (still in Just bought)
+        and stored at or after ``open_since``, or already handled (tagged /
+        Not tagging) and stored at or after ``closed_since``. Shorted,
+        substituted and undone deliveries never match. The oldest first.
+        None: nothing to count against (the scan is a new unit).
+        """
+        forms = set(variants(barcode))
+        async with self._lock:
+            await self._begin()
+            try:
+                rows = await self._all(
+                    f"SELECT {_RECEIVED_COLS} FROM received "
+                    "WHERE COALESCE(source, 'kroger') = 'kroger' "
+                    "AND auto_state IS NULL AND stored_at >= ? "
+                    "AND COALESCE(unload_matched, 0) < quantity "
+                    "ORDER BY stored_at, id",
+                    (min(open_since, closed_since),),
+                )
+                found: Received | None = None
+                for raw in rows:
+                    row = _received(raw)
+                    since = open_since if row.done_at is None else closed_since
+                    if row.stored_at < since:
+                        continue
+                    same = row.grocy_product_id == product_id or bool(
+                        forms & set(variants(row.grocy_barcode))
+                    )
+                    if same:
+                        found = row
+                        break
+                if found is not None:
+                    await self._exec(
+                        "UPDATE received SET unload_matched = "
+                        "COALESCE(unload_matched, 0) + 1, "
+                        "grocy_product_id = COALESCE(grocy_product_id, ?) "
+                        "WHERE id = ?",
+                        (product_id, found.id),
+                    )
+                    found = replace(found, unload_matched=found.unload_matched + 1)
+                await self._commit()
+            except BaseException:
+                await self._rollback()
+                raise
+        return found
 
     async def reopen_received(self, row_id: int) -> None:
         """Undo :meth:`close_received` without credit (the Grocy booking failed)."""

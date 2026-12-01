@@ -26,6 +26,7 @@ from aiochainway import (
 )
 
 from . import buttons
+from .cold import ColdStorage
 from .config import DOOR_ENTITY_RE, MqttSettings, Options
 from .dead_ports import DeadPortMonitor, message as dead_port_message
 from .discovery import (
@@ -39,6 +40,7 @@ from .discovery import (
     RESYNC_RESULT_TOPIC,
     STATE_TOPIC,
     SWEEP_COMMAND_TOPIC,
+    UNLOAD_COMMAND_TOPIC,
     discovery_payload,
     linking_mode_topic,
     linking_result_topic,
@@ -74,7 +76,7 @@ from .reader import (
 )
 from .reader_config import ReaderConfig
 from .reading import Activity, Plan, ReadingConfig, ReadingPlanner
-from .scanning import ScanManager
+from .scanning import ScanManager, clean_barcode
 from .store import Link, Received, Store, iso
 from .untagged import GrocyUntagged
 from .worker import GrocyWorker
@@ -282,6 +284,7 @@ class Hub:
         self.ha_events: HomeAssistantEvents | None = None
         self.scans: ScanManager | None = None
         self.grocy_untagged: GrocyUntagged | None = None
+        self.cold: ColdStorage | None = None
         if isinstance(backend, GrocyClient):
             if ha_token:
                 self.ha_api = HomeAssistantApi(rest_url_from_ws(self.ha_url), ha_token)
@@ -306,6 +309,19 @@ class Hub:
                 clock=wall,
                 on_change=self.mark_dirty,
             )
+            self.cold = ColdStorage(
+                store,
+                backend,
+                pantry_id=options.grocy_location_id,
+                lookup=self.just_bought.resolver.kroger_info,
+                monotonic=monotonic,
+                clock=wall,
+            )
+            self.just_bought.cold_enabled = lambda: bool(
+                self.cold and self.cold.enabled
+            )
+            self.just_bought.learn = self.cold.learn
+            self.just_bought.location_for = self.cold.location_for
             if ha_token:
                 self.ha_events = HomeAssistantEvents(
                     self.ha_url,
@@ -332,9 +348,12 @@ class Hub:
                 on_unload=self.just_bought.note_unload,
                 unload_order=self.just_bought.unload_order,
                 claim_kroger=self.just_bought.claim_unload,
+                claim_delivery=self.just_bought.claim_delivery,
+                location_for=self.cold.location_for,
+                learn=self.cold.learn,
                 on_change=self.mark_dirty,
                 clock=wall,
-                is_no_tags=self.is_no_tags,
+                is_no_tags=self.skips_tags,
                 **scan_kwargs,
             )
             self.scans.default_station = self.tag_station
@@ -346,7 +365,7 @@ class Hub:
                 monotonic=monotonic,
                 no_tags=lambda: self.no_tag_ids,
             )
-            self.just_bought.no_tags = lambda: self.no_tag_ids
+            self.just_bought.no_tags = self.skip_tag_ids
         self.reader = ReaderHealth()
         self.listener: UR4UdpListener | None = None
         self.mqtt: MqttLink | None = None
@@ -357,6 +376,7 @@ class Hub:
                 RESYNC_COMMAND_TOPIC,
                 SWEEP_COMMAND_TOPIC,
                 PICTURES_COMMAND_TOPIC,
+                UNLOAD_COMMAND_TOPIC,
             ]
             self.mqtt = MqttLink(
                 mqtt_settings,
@@ -403,6 +423,10 @@ class Hub:
         if stored_id:
             self.reader_id, self.reader_id_source = stored_id, "stored"
         self.no_tag_ids = set(await self.store.product_modes())
+        if self.cold is not None:
+            await self.cold.load()
+            # Settings lists the locations even while the setting is off.
+            await self.cold.refresh(force=True)
         restored = await self.store.present_epcs()
         self.machine.restore(restored, self.monotonic())
         if restored:
@@ -1034,6 +1058,8 @@ class Hub:
             try:
                 if self.just_bought is not None:
                     await self.just_bought.housekeeping()
+                if self.cold is not None and self.cold.enabled:
+                    await self.cold.refresh()
                 if self.pictures is not None and self.pictures.available is None:
                     await self.pictures.refresh_available()
             except Exception:
@@ -1108,6 +1134,11 @@ class Hub:
                 "probe_error": self.reader.probe_error,
             },
             "present_tags": len(self.machine.in_pantry()),
+            "unload": bool(
+                self.scans is not None
+                and self.scans.session is not None
+                and self.scans.session.mode == "unload"
+            ),
             "unlinked_tags": self._unlinked_present,
             "grocy_queue": self._counts.get("pending", 0),
             "grocy": {
@@ -1233,6 +1264,9 @@ class Hub:
                 _LOGGER.info("Home Assistant came online; republishing discovery")
                 await self.publish_discovery()
             return
+        if topic == UNLOAD_COMMAND_TOPIC:
+            await self._unload_switch(payload)
+            return
         if topic == RESYNC_COMMAND_TOPIC:
             self._spawn(self.resync(), "pantry_hub.resync")
             return
@@ -1280,9 +1314,92 @@ class Hub:
 
     # Tracking mode: RFID tags / No tags (0.4.6) -----------------------------------
 
+    async def _unload_switch(self, payload: bytes) -> None:
+        """``switch.pantry_hub_unload``: start / stop Unload (station follows)."""
+        if self.scans is None:
+            return
+        want = payload.strip().upper()
+        session = self.scans.session
+        unloading = session is not None and session.mode == "unload"
+        if want == b"ON" and not unloading:
+            await self.scans.start("unload")
+            _LOGGER.info("Unload started from Home Assistant")
+        elif want == b"OFF" and unloading:
+            await self.scans.stop("stopped from Home Assistant")
+        self.mark_dirty()
+
     def is_no_tags(self, product_id: int) -> bool:
         """Whether a Grocy product is set to "No tags"."""
         return product_id in self.no_tag_ids
+
+    def skips_tags(self, product_id: int) -> bool:
+        """No tags by hand, or a fridge / freezer item while that setting is on."""
+        return product_id in self.no_tag_ids or (
+            self.cold is not None and self.cold.skips(product_id)
+        )
+
+    def skip_tag_ids(self) -> set[int]:
+        """Every product that never waits for tags (see :meth:`skips_tags`)."""
+        cold = self.cold.ids() if self.cold is not None else set()
+        return self.no_tag_ids | cold
+
+    async def set_cold(self, on: bool) -> str:
+        """Turn "Don't tag fridge and freezer items" on or off (Settings)."""
+        if self.cold is None:
+            raise ValueError("Needs Grocy")
+        await self.cold.set_enabled(on)
+        if on and self.just_bought is not None:
+            await self.just_bought.match_products()
+            await self.just_bought.auto_book()
+        self.mark_dirty()
+        if not on:
+            return "Fridge and freezer items are tagged like everything else"
+        n = len(self.cold.ids())
+        return (
+            "Fridge and freezer items won't be tagged "
+            f"({n} product{'s' if n != 1 else ''} so far)"
+        )
+
+    async def set_cold_locations(self, ids: list[int] | None) -> str:
+        """Choose which Grocy locations are the fridge / freezer (Settings)."""
+        if self.cold is None:
+            raise ValueError("Needs Grocy")
+        await self.cold.set_locations(ids)
+        await self.cold.refresh(force=True)
+        if self.cold.enabled and self.just_bought is not None:
+            await self.just_bought.auto_book()
+        self.mark_dirty()
+        names = [
+            loc["name"]
+            for loc in self.cold.locations
+            if loc["id"] in self.cold.cold_locations()
+        ]
+        return "Fridge and freezer: " + (", ".join(names) or "none")
+
+    async def create_for_barcode(
+        self, barcode: str, name: str, location_id: int | None = None
+    ) -> str:
+        """Create the product from the "New barcode" prompt, then book its scans."""
+        code = clean_barcode(barcode)
+        name = name.strip()[:200]
+        if code is None:
+            raise ValueError("That isn't a product barcode")
+        if not name:
+            raise ValueError("Type what it is")
+        if self.just_bought is None or self.scans is None:
+            raise ValueError("Needs Grocy")
+        resolver = self.just_bought.resolver
+        product = await resolver.find(code)
+        created = product is None
+        if product is None:
+            loc = location_id or self.options.grocy_location_id
+            product = await resolver.create(code, name=name, location_id=loc)
+            if self.cold is not None:
+                self.cold.note_product(product.id, loc)
+        result = await self.scans.book_pending(product, code)
+        self.mark_dirty()
+        head = f"Created {product.name}" if created else f"{product.name} is in Grocy"
+        return f"{head}. {result.message}" if result is not None else head
 
     async def set_tracking(self, product_id: int, mode: str) -> str:
         """Switch a product between "rfid" (default) and "none" (No tags)."""

@@ -29,6 +29,8 @@ class FakeProduct:
     description: str = ""
     #: picture_file_name; defaults to product-<id>.png when ``picture`` is set.
     picture_file_name: str | None = None
+    #: Default location (Grocy ``location_id``).
+    location_id: int = 1
 
 
 @dataclass
@@ -52,6 +54,8 @@ class FakeGrocy:
     def __init__(self) -> None:
         self.products: dict[int, FakeProduct] = {}
         self.locations: dict[int, str] = {1: "Pantry", 2: "Fridge"}
+        #: Locations flagged "is a freezer" in Grocy.
+        self.freezers: set[int] = set()
         self.entries: list[Entry] = []
         self.lookup: dict[str, str] = {}  # barcode → name the plugin finds
         self.faults: dict[str, deque[str]] = {}
@@ -97,6 +101,8 @@ class FakeGrocy:
         r = app.router
         r.add_get("/api/system/info", self.system_info)
         r.add_get("/api/objects/locations/{id}", self.location)
+        r.add_get("/api/objects/locations", self.list_locations)
+        r.add_get("/api/objects/products", self.list_products)
         r.add_get("/api/stock/products/by-barcode/{barcode}", self.by_barcode)
         r.add_get("/api/stock/barcodes/external-lookup/{barcode}", self.external)
         r.add_get("/api/stock/products/{id}", self.product)
@@ -191,6 +197,22 @@ class FakeGrocy:
             return web.json_response({"error_message": "not found"}, status=404)
         return web.json_response({"id": lid, "name": self.locations[lid]})
 
+    async def list_locations(self, request: web.Request) -> web.Response:
+        return web.json_response(
+            [
+                {"id": lid, "name": name, "is_freezer": int(lid in self.freezers)}
+                for lid, name in self.locations.items()
+            ]
+        )
+
+    async def list_products(self, request: web.Request) -> web.Response:
+        return web.json_response(
+            [
+                {"id": p.id, "name": p.name, "location_id": p.location_id}
+                for p in self.products.values()
+            ]
+        )
+
     async def by_barcode(self, request: web.Request) -> web.Response:
         code = request.match_info["barcode"]
         for p in self.products.values():
@@ -263,6 +285,7 @@ class FakeGrocy:
         assert body["qu_id_stock"] == self.quantity_units[0]["id"]
         p = self.add_product(str(body["name"]))
         p.description = str(body.get("description", ""))
+        p.location_id = int(body.get("location_id") or 1)
         return web.json_response({"created_object_id": p.id})
 
     async def create_barcode(self, request: web.Request) -> web.Response:

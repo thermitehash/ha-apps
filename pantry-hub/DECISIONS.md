@@ -3,6 +3,59 @@
 Decisions taken while building a release, one line of reason each, so they
 can be reviewed and reverted. Newest release first.
 
+## 0.4.8: Unload without duplicates, New barcode prompt, fridge and freezer
+
+1. **Root cause of the duplicates**: an Unload scan always added 1 to its own
+   `unload` row, even when the same product sat in Just bought from the
+   Kroger delivery. Booking both rows (Not tagging twice, or Tag + Not
+   tagging) put the units in Grocy twice. Scans now count against the
+   delivery first (`unload_matched`, the column No-tags deliveries already
+   use); only scans beyond its quantity are new.
+2. **Which deliveries count:** open rows up to 14 days old (they're still in
+   Just bought, so it's the same item), and rows already tagged / booked
+   within 24 hours. A Kroger row from two days ago doesn't swallow the same
+   product bought again in a store.
+3. **A delivery removed without adding stock** ("Not tagging" with "Add to
+   Grocy stock" unticked) still counts the scan; it's rare and the row can't
+   tell why it was closed. Listed under known gaps.
+4. **Shorted, substituted or undone deliveries never count** (`auto_state`
+   must be empty for tagged products).
+5. **Unknown barcodes wait with their scans** (`needs_product.mode` and
+   `pending`); creating the product books every waiting scan in the mode it
+   was scanned in (Unload / Stock-take). A link-mode scan only creates the
+   product (tag it again).
+6. **The prompt is in the page, not a phone notification**: it needs no
+   notify target and works on the phone already showing Pantry Hub. It pops
+   for barcodes scanned in the last 15 minutes, once per scan; **Later**
+   doesn't ask again until that barcode is scanned again.
+7. **The product is created from what you type**, with the first quantity
+   unit like products created from deliveries, at the location you pick
+   (default Pantry). Kroger and Grocy's lookup plugin were already tried
+   before the prompt.
+8. **"Not food: ignore"** is the old **Dismiss**; "Create in Grocy" (a link
+   to Grocy's form) is replaced by **Name it**, which opens the prompt.
+9. **Fridge and freezer is a setting, off by default**, not a per-product
+   mode: products aren't changed to No tags, so turning it off restores
+   tagging; the reader and linked tags are untouched.
+10. **Cold locations picked automatically**: Grocy's "is freezer" flag or a
+    name matching fridge / refrigerat / freez / cooler / chest / ice box;
+    the pantry location never counts. A manual choice is kept until **Pick
+    automatically**.
+11. **Kroger's temperature** comes from `kroger_restock.lookup_product`
+    (new `temperature` field in Kroger Restock 0.18.4), asked once per
+    product and only while the setting is on; "not found" is asked again
+    after 7 days. Older Kroger Restock: Grocy locations only.
+12. **Where cold items are booked**: their own Grocy location when it's a
+    cold one, else (Kroger says cold, Grocy says pantry) the first cold
+    location of the right kind (freezer for frozen). Never the pantry.
+13. **Grocy's product → location map** is read at start, when the setting
+    changes and every housekeeping pass while on (at most every 10 min).
+14. **`switch.pantry_hub_unload`** (MQTT, command `pantry_hub/unload/set`,
+    state `unload` in `pantry_hub/state`) behaves like **Start unloading**
+    on the page: the station used last follows.
+15. **"until today" fix**: `day()` treated every future date as today; future
+    dates now read tomorrow / weekday / date.
+
 ## 0.4.7 + firmware 0.5.0: Scanner buttons
 
 1. **Instructions are printed by Pantry Hub**, not by the firmware or a

@@ -239,6 +239,9 @@ class ScanManager:
         idle_s: float = IDLE_S,
         is_no_tags: Callable[[int], bool] | None = None,
         claim_kroger: Callable[[int, float], Awaitable[Any]] | None = None,
+        claim_delivery: Callable[[int, str, float], Awaitable[Any]] | None = None,
+        location_for: Callable[[int], int] | None = None,
+        learn: Callable[[int, str], Awaitable[None]] | None = None,
     ) -> None:
         """Create.
 
@@ -261,6 +264,13 @@ class ScanManager:
         self.is_no_tags = is_no_tags or (lambda _pid: False)
         #: A No-tags unit from a Kroger delivery booked automatically (0.4.6).
         self.claim_kroger = claim_kroger
+        #: A unit of a tagged product already in a Kroger delivery (0.4.8).
+        self.claim_delivery = claim_delivery
+        #: Where a product's untagged units are booked (0.4.8: its fridge or
+        #: freezer when it skips tags for that reason; else the pantry).
+        self.location_for = location_for or (lambda _pid: location_id)
+        #: Ask Kroger whether a product is kept cold before deciding (0.4.8).
+        self.learn = learn
         self.session: Session | None = None
         self.stocktake = StockTakeState()
         #: Station a web-started session is sent to (the station used last).
@@ -387,10 +397,11 @@ class ScanManager:
                 mode=mode,
             )
         elif product is None:
-            await self.store.add_needs_product(barcode, source, self.clock())
+            await self.store.add_needs_product(barcode, source, self.clock(), mode)
+            verb = "added" if mode == "unload" else "counted"
             result = ScanResult(
                 "unknown_barcode",
-                f"No product found for {barcode}; added to “needs a product”",
+                f"New barcode {barcode}: say what it is and it's {verb}",
                 barcode=barcode,
                 mode=mode,
             )
@@ -476,7 +487,7 @@ class ScanManager:
             await self.grocy.purchase(
                 product.id,
                 1,
-                location_id=self.location_id,
+                location_id=self.location_for(product.id),
                 price=None,
                 note="Pantry Hub: unloaded groceries (No tags)",
             )
@@ -503,9 +514,35 @@ class ScanManager:
         )
 
     async def _unload(self, product: Product, barcode: str) -> ScanResult:
+        if self.learn is not None:
+            await self.learn(product.id, barcode)
         if self.is_no_tags(product.id):
             return await self._unload_no_tags(product, barcode)
         now = self.clock()
+        delivery = (
+            await self.claim_delivery(product.id, barcode, now)
+            if self.claim_delivery is not None
+            else None
+        )
+        if delivery is not None:
+            # A unit of a Kroger delivery already in Just bought (or already
+            # tagged / booked with Not tagging): no second row, no second
+            # purchase. Only scans beyond the delivered quantity are new.
+            await self._changed_unload(now)
+            where = (
+                "already in Just bought"
+                if delivery.done_at is None
+                else "already handled in Just bought"
+            )
+            return ScanResult(
+                "added",
+                f"{product.name}: on your Kroger order, {where} "
+                f"({delivery.unload_matched} of {delivery.quantity} scanned)",
+                product=product.name,
+                barcode=barcode,
+                mode="unload",
+                quantity=delivery.unload_matched,
+            )
         order = (
             await self.unload_order(now, barcode)
             if self.unload_order is not None
@@ -528,6 +565,44 @@ class ScanManager:
             mode="unload",
             quantity=row.quantity,
         )
+
+    async def _changed_unload(self, now: float) -> None:
+        if self.on_unload is not None:
+            await self.on_unload(now)
+
+    async def book_pending(self, product: Product, barcode: str) -> ScanResult | None:
+        """Book the Unload / Stock-take scans of a barcode that had no product.
+
+        Called once the product exists (created from the "New barcode"
+        prompt or found in Grocy): every scan waiting for it is handled as if
+        the product had been known when it was scanned. None: nothing waited.
+        """
+        waiting = await self.store.get_needs_product(barcode)
+        await self.store.remove_needs_product(barcode)
+        if (
+            waiting is None
+            or waiting.pending < 1
+            or waiting.mode
+            not in (
+                "unload",
+                "stocktake",
+            )
+        ):
+            self._changed()
+            return None
+        result: ScanResult | None = None
+        for _ in range(min(waiting.pending, 99)):
+            if waiting.mode == "unload":
+                result = await self._unload(product, barcode)
+            else:
+                result = await self._count(product, barcode)
+            if result.status == "error":
+                break
+        if result is not None and waiting.pending > 1 and result.status != "error":
+            result.message = f"{waiting.pending} scans: {result.message}"
+        self.last_result = result
+        self._changed()
+        return result
 
     async def _count(self, product: Product, barcode: str) -> ScanResult:
         if self.stocktake.phase != "counting":

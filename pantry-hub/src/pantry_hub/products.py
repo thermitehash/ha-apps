@@ -64,6 +64,7 @@ class ProductResolver:
         brand: str | None = None,
         size: str | None = None,
         info: dict[str, Any] | None = None,
+        location_id: int | None = None,
     ) -> Product:
         """Create a Grocy product with the printed ``barcode``.
 
@@ -78,7 +79,7 @@ class ProductResolver:
         product: Product = await self.grocy.create_product(
             name or barcode,
             barcode=barcode,
-            location_id=self.location_id,
+            location_id=location_id or self.location_id,
             description=description,
         )
         _LOGGER.info("Created Grocy product %r (%s)", product.name, barcode)

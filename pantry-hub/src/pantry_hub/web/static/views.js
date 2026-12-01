@@ -62,7 +62,13 @@ export function day(ts, now) {
   const n = new Date(now * 1000);
   const startOf = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const days = Math.round((startOf(n) - startOf(d)) / 86400000);
-  if (days <= 0) return "today";
+  if (days < 0) {
+    // A date ahead (an "until"): tomorrow, a weekday within the week, else the date.
+    if (days === -1) return "tomorrow";
+    if (days > -7) return d.toLocaleDateString(undefined, { weekday: "short" });
+    return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  }
+  if (days === 0) return "today";
   if (days === 1) return "yesterday";
   if (days < 7) return d.toLocaleDateString(undefined, { weekday: "short" });
   return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
@@ -193,7 +199,8 @@ function autoRow(r, state, ui) {
 
 function boughtRow(r, state, ui) {
   if (r.auto) return autoRow(r, state, ui);
-  const size = r.size ? `<span class="sub">${esc(r.size)}</span>` : "";
+  const subs = [r.size, r.unloaded ? `${Math.min(r.unloaded, r.quantity)} of ${r.quantity} unloaded` : ""].filter(Boolean);
+  const size = subs.length ? `<span class="sub">${esc(subs.join(" · "))}</span>` : "";
   const skipOpen = ui.skipOpen.has(String(r.id));
   const skip = skipOpen
     ? `<form class="inline-form" data-form="skip" data-epc="${r.id}">
@@ -515,19 +522,64 @@ export function failedOps(state) {
   return `<div class="section-head"><h2>Failed Grocy updates · ${ops.length}</h2></div><ul class="list" role="list">${rows}</ul>`;
 }
 
+function waitingText(n) {
+  if (!n.pending) return "";
+  const verb = n.mode === "stocktake" ? "count" : "add";
+  return ` · ${n.pending} to ${verb} once named`;
+}
+
 export function needsProduct(state) {
   const list = state.needs_product;
   if (!list.length) return "";
-  const grocy = state.grocy.ui_url;
   const rows = list
     .map(
-      (n) => `<li class="item stack"><span class="grow"><span class="title">${esc(n.barcode)}</span><span class="sub">Scanned ${plural(n.scans, "time")} · ${esc(ago(n.last_seen, state.now))}</span></span><div class="actions"><a class="btn primary" href="${esc(grocy)}/product/new" target="_blank" rel="noopener">Create in Grocy</a><button class="btn" type="button" data-action="post" data-path="/dismiss" data-barcode="${esc(n.barcode)}">Dismiss</button></div></li>`,
+      (n) => `<li class="item stack"><span class="grow"><span class="title">${esc(n.barcode)}</span><span class="sub">Scanned ${plural(n.scans, "time")} · ${esc(ago(n.last_seen, state.now))}${esc(waitingText(n))}</span></span><div class="actions"><button class="btn primary" type="button" data-action="name-barcode" data-barcode="${esc(n.barcode)}">Name it</button><button class="btn" type="button" data-action="post" data-path="/dismiss" data-barcode="${esc(n.barcode)}">Dismiss</button></div></li>`,
     )
     .join("");
   return `<div class="section-head"><h2>Barcodes without a Grocy product · ${list.length}</h2></div><ul class="list" role="list">${rows}</ul>`;
 }
 
+/** "New barcode" prompt: shown as soon as a scan finds no product. */
+export function namePrompt(state, n) {
+  const cold = state.cold;
+  const locs = cold && cold.locations.length ? cold.locations : [];
+  const pantry = locs.find((l) => l.pantry);
+  const options = locs
+    .map(
+      (l) => `<label class="choice"><input type="radio" name="location_id" value="${l.id}"${(pantry ? l.pantry : l === locs[0]) ? " checked" : ""}><span>${esc(l.name)}</span></label>`,
+    )
+    .join("");
+  const where = options ? `<fieldset class="choices"><legend>Where does it go?</legend>${options}</fieldset>` : "";
+  const what = n.mode === "stocktake" ? "stock-take" : n.mode === "unload" ? "unloading" : "scanning";
+  const waiting = n.pending
+    ? `${plural(n.pending, "scan")} while ${what} will be ${n.mode === "stocktake" ? "counted" : "added"} once you name it.`
+    : "Grocy and Kroger don’t know this barcode yet.";
+  return `<form class="scanner-box stack" data-form="name-barcode" data-barcode="${esc(n.barcode)}">
+<h2 id="name-h">New barcode</h2>
+<p class="sub"><strong>${esc(n.barcode)}</strong> · ${esc(waiting)}</p>
+<label class="field"><span>What is it?</span><input class="input" name="name" autocomplete="off" required maxlength="200" placeholder="e.g. Kroger Pepper Jack Cheese, 8 oz" enterkeyhint="done"></label>
+${where}
+<div class="actions"><button class="btn primary" type="submit">Add to Grocy</button><button class="btn" type="button" data-action="name-later">Later</button><button class="btn" type="button" data-action="name-ignore">Not food: ignore</button></div>
+</form>`;
+}
+
 // Settings -----------------------------------------------------------------
+
+export function coldCard(state) {
+  const c = state.cold;
+  if (!c) return `<p class="sub">Needs Grocy.</p>`;
+  const sw = `<label class="switch"><span>Don’t tag fridge and freezer items</span><input type="checkbox" role="switch" data-change="cold"${c.enabled ? " checked" : ""}></label>`;
+  const how = `<p class="sub">When on, items kept in the fridge or freezer never wait for tags: Kroger deliveries of them are added to Grocy straight away, and Unload adds them as you scan, booked at their own fridge or freezer location. An item counts as cold when its Grocy location is one of the places below, or when Kroger says it’s refrigerated or frozen.</p>`;
+  const locs = c.locations.filter((l) => !l.pantry);
+  const list = locs.length
+    ? `<fieldset class="choices"><legend>Fridge and freezer locations${c.auto ? " (picked automatically)" : ""}</legend>${locs
+        .map((l) => `<label class="check"><input type="checkbox" data-change="cold-location" value="${l.id}"${l.cold ? " checked" : ""}> ${esc(l.name)}${l.freezer ? ' <span class="sub">· freezer</span>' : ""}</label>`)
+        .join("")}</fieldset>${c.auto ? "" : `<div class="actions"><button class="btn" type="button" data-action="post" data-path="/settings/cold-locations" data-location_ids="auto">Pick automatically</button></div>`}`
+    : `<p class="sub">Grocy has no location besides the pantry. Add “Fridge” and “Freezer” locations in Grocy to use this.</p>`;
+  const count = c.enabled && c.products != null ? `<p class="sub">${plural(c.products, "product")} kept cold so far.</p>` : "";
+  const err = c.error ? `<p class="error-text">Couldn’t read Grocy locations: ${esc(c.error)}</p>` : "";
+  return sw + how + list + count + err;
+}
 
 export function doorSource(state) {
   const d = state.door;

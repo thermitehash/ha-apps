@@ -230,6 +230,38 @@ class GrocyClient:
             raise GrocyRequestError(404, f"location {location_id} not found")
         return str(body["name"])
 
+    async def locations(self) -> list[dict[str, Any]]:
+        """Every Grocy location: ``{id, name, is_freezer}``."""
+        body = await self._request("GET", "/objects/locations")
+        if not isinstance(body, list):
+            raise GrocyError(f"unexpected locations payload: {body!r}")
+        out: list[dict[str, Any]] = []
+        for row in body:
+            if isinstance(row, dict) and row.get("id") is not None:
+                out.append(
+                    {
+                        "id": int(row["id"]),
+                        "name": str(row.get("name") or f"Location {row['id']}"),
+                        "is_freezer": str(row.get("is_freezer") or "0") == "1",
+                    }
+                )
+        return out
+
+    async def product_locations(self) -> dict[int, int]:
+        """Default location of every Grocy product: ``{product_id: location_id}``."""
+        body = await self._request("GET", "/objects/products")
+        if not isinstance(body, list):
+            raise GrocyError(f"unexpected products payload: {body!r}")
+        out: dict[int, int] = {}
+        for row in body:
+            if not isinstance(row, dict):
+                continue
+            try:
+                out[int(row["id"])] = int(row["location_id"])
+            except KeyError, TypeError, ValueError:
+                continue
+        return out
+
     # Products ------------------------------------------------------------------
 
     @staticmethod
