@@ -376,6 +376,7 @@ async def test_best_by_leaves_older_stock_alone(
     beans.default_best_before_days = -1
     FakeKroger(ha)
     await start(rig, ha)
+    assert rig.client is not None
     await rig.client.add(beans.id, location_id=1, best_before="2026-03-01", note="old")
     grocy.entries[-1].purchased_date = "2020-01-01"
     async with WebClient(rig.h) as c:
