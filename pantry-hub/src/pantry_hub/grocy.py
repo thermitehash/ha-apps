@@ -75,6 +75,12 @@ class StockEntry:
     amount: float
     location_id: int | None
     note: str
+    #: Grocy's row id (``PUT /stock/entry/{id}``), the dates and the price.
+    entry_id: int | None = None
+    best_before: str | None = None
+    purchased: str | None = None
+    price: float | None = None
+    opened: bool = False
 
 
 class StockBackend(Protocol):
@@ -423,6 +429,7 @@ class GrocyClient:
         location_id: int,
         price: float | None,
         note: str,
+        best_before: str | None = None,
     ) -> str | None:
         """Book a purchase of ``amount`` units; return Grocy's transaction id."""
         body: dict[str, Any] = {
@@ -433,6 +440,8 @@ class GrocyClient:
         }
         if price is not None:
             body["price"] = price
+        if best_before:
+            body["best_before_date"] = best_before
         return _transaction_id(
             await self._request("POST", f"/stock/products/{product_id}/add", json=body)
         )
@@ -545,6 +554,22 @@ class GrocyClient:
         )
         return _transaction_id(body)
 
+    async def set_best_before(self, entry: StockEntry, best_before: str) -> None:
+        """Change one stock entry's best-before date (everything else kept)."""
+        if entry.entry_id is None:
+            raise GrocyError(f"stock entry {entry.stock_id} has no id")
+        body: dict[str, Any] = {
+            "amount": entry.amount,
+            "best_before_date": best_before,
+            "location_id": entry.location_id,
+            "open": entry.opened,
+        }
+        if entry.purchased:
+            body["purchased_date"] = entry.purchased
+        if entry.price is not None:
+            body["price"] = entry.price
+        await self._request("PUT", f"/stock/entry/{entry.entry_id}", json=body)
+
     async def undo_transaction(self, transaction_id: str) -> None:
         """Undo a whole Grocy stock transaction (all its booking rows)."""
         await self._request("POST", f"/stock/transactions/{transaction_id}/undo")
@@ -572,6 +597,8 @@ class GrocyClient:
             if not isinstance(item, dict):
                 continue
             loc = item.get("location_id")
+            row_id = item.get("id")
+            price = item.get("price")
             out.append(
                 StockEntry(
                     stock_id=str(item.get("stock_id", "")),
@@ -579,6 +606,11 @@ class GrocyClient:
                     amount=float(item.get("amount", 0)),
                     location_id=None if loc is None else int(loc),
                     note=str(item.get("note") or ""),
+                    entry_id=None if row_id is None else int(row_id),
+                    best_before=item.get("best_before_date") or None,
+                    purchased=item.get("purchased_date") or None,
+                    price=None if price in (None, "") else float(price),
+                    opened=str(item.get("open", "0")) in ("1", "true", "True"),
                 )
             )
         return out

@@ -223,7 +223,38 @@ function lastScan(state, mode) {
   const last = state.scan && state.scan.last;
   if (!last || last.mode !== mode) return "";
   const cls = last.status === "error" || last.status === "unknown_barcode" ? "error-text" : "sub";
-  return `<p class="${cls}" role="status" aria-live="polite">${esc(last.message)}</p>`;
+  const picker = mode === "unload" && last.product_id && last.status === "added"
+    ? bestByPicker(last.product_id, (state.scan.best_by || {})[String(last.product_id)])
+    : "";
+  return `<p class="${cls}" role="status" aria-live="polite">${esc(last.message)}</p>${picker}`;
+}
+
+// 0.4.8: optional best-by date for the item just unloaded.
+const BEST_BY = [["1 week", 7], ["2 weeks", 14], ["1 month", 30], ["3 months", 91], ["1 year", 365]];
+
+function isoIn(days) {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function shortDate(iso) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+export function bestByPicker(productId, chosen) {
+  const pid = esc(productId);
+  const chips = BEST_BY.map(([label, days]) => {
+    const iso = isoIn(days);
+    return `<button class="chip" type="button" data-action="best-by" data-product_id="${pid}" data-date="${iso}" aria-pressed="${chosen === iso}">${label}</button>`;
+  }).join("");
+  const clear = chosen
+    ? `<button class="chip" type="button" data-action="best-by" data-product_id="${pid}" data-date="">Clear</button>`
+    : "";
+  const head = chosen ? `Best by ${esc(shortDate(chosen))}` : "Best by (optional)";
+  return `<div class="best-by stack" role="group" aria-label="Best-by date"><span class="label">${head}</span><div class="chips">${chips}${clear}</div><label class="field best-by-date"><span>Or pick a date</span><input class="input" type="date" data-change="best-by" data-product_id="${pid}" value="${esc(chosen || "")}" min="${isoIn(0)}"></label></div>`;
 }
 
 function untrackedDetail(u) {

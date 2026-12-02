@@ -504,6 +504,7 @@ def _scan(hub: Hub) -> dict[str, Any]:
         "session": scans.session.as_dict() if scans.session else None,
         "last": last.payload() if last else None,
         "station": hub.tag_station(),
+        "best_by": hub.best_by.state() if hub.best_by else {},
     }
 
 

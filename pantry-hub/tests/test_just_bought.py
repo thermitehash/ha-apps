@@ -387,6 +387,7 @@ async def test_not_tagging_books_purchase_and_later_tag_does_not_double_count(
             "location_id": 1,
             "note": "Pantry Hub: Kroger delivery ORD-1",
             "price": 0.89,
+            "best_before_date": "2999-12-31",  # no default: never (0.4.8)
         }
     ]
     assert grocy.amount(beans.id) == 3

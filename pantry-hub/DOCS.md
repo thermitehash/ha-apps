@@ -363,6 +363,17 @@ at the station while the page is closed waits on the Tags page.
 
 ![New barcode prompt over the phone scanner](https://raw.githubusercontent.com/thermitehash/ha-apps/main/docs/screenshots/pantry-hub-new-barcode-light.png)
 
+**Best-by dates (0.4.8, optional).** Under the item you just scanned (in
+the Unloading card and under the phone camera), tap **1 week**, **2
+weeks**, **1 month**, **3 months** or **1 year**, or pick a date. Units of
+that product put in Grocy in the last 2 days get that best-by date right
+away, and units booked in the next 24 hours (Not tagging, a tag linked at
+the station) get it too. **Clear** forgets it. Skip it and nothing changes:
+the product's default best-before days from Grocy are used, and a product
+without one is booked as "never expires" (not as expiring today).
+
+![Best-by chips under the last Unload scan](https://raw.githubusercontent.com/thermitehash/ha-apps/main/docs/screenshots/pantry-hub-best-by-light.png)
+
 With Kroger Restock 0.17.3 or later, a pickup with items it couldn't match
 (bought in the Kroger app or substituted, not on its list) shows "About 12
 more items from your Kroger order — start unloading" on the Just bought card,

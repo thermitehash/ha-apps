@@ -294,3 +294,92 @@ async def test_unload_switch_from_home_assistant(
     await observer.publish("pantry_hub/unload/set", b"OFF")
     await eventually(lambda: rig.h.scans is not None and rig.h.scans.session is None)
     assert rig.h.state()["unload"] is False
+
+
+# Best-by dates while unloading ---------------------------------------------------
+
+
+async def test_best_by_changes_booked_units_and_later_bookings(
+    rig: Rig, ha: FakeHomeAssistant, grocy: FakeGrocy, clock: FakeClock
+) -> None:
+    """Heather: "Let me set best if used by dates optionally on Intake scan"."""
+    milk = grocy.add_product("Milk", ["041900076641"])
+    milk.location_id = 2  # Fridge: booked straight away with the cold setting
+    beans = grocy.add_product("Beans", [BEANS])
+    kroger = FakeKroger(ha)
+    kroger.recent = [
+        item(
+            item_id="m", barcode="041900076641", name="Milk", received_at=iso(clock())
+        ),
+    ]
+    await start(rig, ha)
+    await eventually(lambda: _count(rig, 1))
+    async with WebClient(rig.h) as c:
+        await c.post("/settings/cold", on="1")
+        assert grocy.amount(milk.id, 2) == 3
+        # Booked without a date and no default days: never expires, not today.
+        assert {e.best_before_date for e in grocy.entries} == {"2999-12-31"}
+        scan = await c.post("/scan", barcode="041900076641", mode="unload")
+        assert scan["product_id"] == milk.id and scan["status"] == "added"
+        state = await c.state()
+        assert state["scan"]["last"]["product_id"] == milk.id
+        # No product id: the item just scanned.
+        reply = await c.post("/unload/best-by", date="2027-01-20")
+        assert reply["ok"], reply
+        assert reply["message"] == "Milk: best by Jan 20 (3 units in Grocy updated)"
+        assert {e.best_before_date for e in grocy.entries} == {"2027-01-20"}
+        # A tagged product: the date waits for the booking (Not tagging here).
+        await c.post("/scan", barcode=BEANS, mode="unload")
+        reply = await c.post("/unload/best-by", product_id=beans.id, date="2027-06-01")
+        assert reply["message"] == "Beans: best by Jun 1 (0 units in Grocy updated)"
+        state = await c.state()
+        assert state["scan"]["best_by"] == {
+            str(milk.id): "2027-01-20",
+            str(beans.id): "2027-06-01",
+        }
+        (row,) = [r for r in await rows(rig) if r["auto"] is None]
+        await c.post("/bought/skip", row=row["id"], add_stock="on")
+    assert purchases(grocy)[-1]["best_before_date"] == "2027-06-01"
+
+
+async def test_best_by_is_optional_validated_and_forgotten_after_a_day(
+    rig: Rig, ha: FakeHomeAssistant, grocy: FakeGrocy, clock: FakeClock
+) -> None:
+    beans = grocy.add_product("Beans", [BEANS])
+    beans.default_best_before_days = 10
+    FakeKroger(ha)
+    await start(rig, ha)
+    assert rig.h.best_by is not None
+    async with WebClient(rig.h) as c:
+        none = await c.post("/unload/best-by", date="2027-01-20")
+        assert none["ok"] is False and "Scan an item first" in none["message"]
+        await c.post("/scan", barcode=BEANS, mode="unload")
+        bad = await c.post("/unload/best-by", date="next week")
+        assert bad["ok"] is False
+        await c.post("/unload/best-by", product_id=beans.id, date="2027-01-20")
+        assert await rig.h.best_by.date_for(beans.id) == "2027-01-20"
+        cleared = await c.post("/unload/best-by", product_id=beans.id, date="")
+        assert cleared["message"] == "Beans: best-by date cleared for the next units"
+        # Back to the product's default best-before days.
+        expected = datetime.fromtimestamp(clock() + 10 * 86400, UTC).date().isoformat()
+        assert await rig.h.best_by.date_for(beans.id) == expected
+        await c.post("/unload/best-by", product_id=beans.id, date="2027-01-20")
+        clock.advance(86400 + 1)
+        assert rig.h.best_by.remembered(beans.id) is None
+        assert (await c.state())["scan"]["best_by"] == {}
+
+
+async def test_best_by_leaves_older_stock_alone(
+    rig: Rig, ha: FakeHomeAssistant, grocy: FakeGrocy, clock: FakeClock
+) -> None:
+    beans = grocy.add_product("Beans", [BEANS])
+    beans.default_best_before_days = -1
+    FakeKroger(ha)
+    await start(rig, ha)
+    await rig.client.add(beans.id, location_id=1, best_before="2026-03-01", note="old")
+    grocy.entries[-1].purchased_date = "2020-01-01"
+    async with WebClient(rig.h) as c:
+        await c.post("/scan", barcode=BEANS, mode="unload")
+        reply = await c.post("/unload/best-by", product_id=beans.id, date="2027-01-20")
+        assert reply["message"].endswith("(0 units in Grocy updated)")
+    assert grocy.entries[-1].best_before_date == "2026-03-01"

@@ -55,6 +55,21 @@ can be reviewed and reverted. Newest release first.
     on the page: the station used last follows.
 15. **"until today" fix**: `day()` treated every future date as today; future
     dates now read tomorrow / weekday / date.
+16. **Best-by is optional and offered per scan, in the page only**: chips
+    (1 week, 2 weeks, 1 month, 3 months, 1 year: today + 7/14/30/91/365
+    days, the phone's local date) and a date field, under the last Unload
+    scan and under the phone camera. The station has no screen, so a
+    station scan gets its date from the page or not at all.
+17. **What a chosen date changes**: that product's Grocy stock entries bought
+    in the last 2 days (`purchased_date`; entries Grocy reports without one
+    count too), via `PUT /stock/entry/{id}`, keeping amount, location, price
+    and opened. Older stock is never touched. The date is remembered in
+    memory for 24 hours for units booked later (Not tagging, Kroger
+    auto-booking, a tag linked at the station, stock-take purchases); a
+    restart forgets it. A link's own best-before still wins.
+18. **No date and no product default = never expires (2999-12-31)**, not
+    Grocy's fallback of today, which marked the whole 2026-12-01 order as
+    expired. Products with default best-before days keep them.
 
 ## 0.4.7 + firmware 0.5.0: Scanner buttons
 

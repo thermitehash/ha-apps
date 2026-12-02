@@ -12,6 +12,7 @@ from collections import deque
 from collections.abc import Callable, Coroutine
 import contextlib
 from dataclasses import dataclass, field
+from datetime import date
 import json
 import logging
 import secrets
@@ -26,6 +27,7 @@ from aiochainway import (
 )
 
 from . import buttons
+from .best_by import BestBy
 from .cold import ColdStorage
 from .config import DOOR_ENTITY_RE, MqttSettings, Options
 from .dead_ports import DeadPortMonitor, message as dead_port_message
@@ -285,6 +287,7 @@ class Hub:
         self.scans: ScanManager | None = None
         self.grocy_untagged: GrocyUntagged | None = None
         self.cold: ColdStorage | None = None
+        self.best_by: BestBy | None = None
         if isinstance(backend, GrocyClient):
             if ha_token:
                 self.ha_api = HomeAssistantApi(rest_url_from_ws(self.ha_url), ha_token)
@@ -322,6 +325,8 @@ class Hub:
             )
             self.just_bought.learn = self.cold.learn
             self.just_bought.location_for = self.cold.location_for
+            self.best_by = BestBy(backend, clock=wall)
+            self.just_bought.best_before = self.best_by.date_for
             if ha_token:
                 self.ha_events = HomeAssistantEvents(
                     self.ha_url,
@@ -351,6 +356,7 @@ class Hub:
                 claim_delivery=self.just_bought.claim_delivery,
                 location_for=self.cold.location_for,
                 learn=self.cold.learn,
+                best_before=self.best_by.date_for,
                 on_change=self.mark_dirty,
                 clock=wall,
                 is_no_tags=self.skips_tags,
@@ -969,7 +975,11 @@ class Hub:
         now = self.wall()
         if event.kind == "arrived":
             link = await self.store.get_link(event.epc)
-            best_before = best_before_for(link, now) if link else None
+            best_before = (
+                best_before_for(link, now, self._chosen_best_by(link.product_id))
+                if link
+                else None
+            )
             res = await self.store.apply_arrival(
                 event.epc,
                 now,
@@ -1342,6 +1352,30 @@ class Hub:
         """Every product that never waits for tags (see :meth:`skips_tags`)."""
         cold = self.cold.ids() if self.cold is not None else set()
         return self.no_tag_ids | cold
+
+    def _chosen_best_by(self, product_id: int) -> str | None:
+        return self.best_by.remembered(product_id) if self.best_by else None
+
+    async def choose_best_by(self, product_id: int | None, best_by: str | None) -> str:
+        """Best-by date for an unloaded product (web UI, 0.4.8).
+
+        ``product_id`` None: the product of the last Unload scan.
+        """
+        if self.best_by is None:
+            raise ValueError("Needs Grocy")
+        if product_id is None:
+            last = self.scans.last_result if self.scans else None
+            if last is None or last.mode != "unload" or last.product_id is None:
+                raise ValueError("Scan an item first")
+            product_id = last.product_id
+        changed = await self.best_by.choose(product_id, best_by)
+        name = (await self.backend.product(product_id)).name
+        self.mark_dirty()
+        if best_by is None:
+            return f"{name}: best-by date cleared for the next units"
+        when = date.fromisoformat(self.best_by.remembered(product_id) or best_by)
+        units = f"{changed} unit{'s' if changed != 1 else ''} in Grocy updated"
+        return f"{name}: best by {when:%b} {when.day} ({units})"
 
     async def set_cold(self, on: bool) -> str:
         """Turn "Don't tag fridge and freezer items" on or off (Settings)."""
@@ -1881,7 +1915,9 @@ class Hub:
         op_id = await self.store.replace_link(
             link,
             location_id=self.options.grocy_location_id,
-            best_before=best_before_for(link, self.wall()),
+            best_before=best_before_for(
+                link, self.wall(), self._chosen_best_by(product.id)
+            ),
             in_stock=in_stock,
         )
         self.linking.last_link = link

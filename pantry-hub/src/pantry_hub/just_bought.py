@@ -185,6 +185,8 @@ class JustBought:
         self.learn: Callable[[int, str], Awaitable[None]] | None = None
         #: Where an untagged unit of a product is booked (0.4.8).
         self.location_for: Callable[[int], int] = lambda _pid: location_id
+        #: Best-before date for units booked now (0.4.8; None: Grocy decides).
+        self.best_before: Callable[[int], Awaitable[str | None]] | None = None
         #: Whether ``kroger_restock.recent_received`` exists (None: not asked).
         self.available: bool | None = None
 
@@ -300,6 +302,7 @@ class JustBought:
                         "Pantry Hub: Kroger delivery "
                         f"{row.order_ref or row.item_id} (No tags)"
                     ),
+                    best_before=await self._best_before(row.grocy_product_id),
                 )
             except GrocyError as err:
                 await self.store.reopen_received(row.id)
@@ -695,6 +698,11 @@ class JustBought:
         await self.store.add_received_tagged(row_id, self.clock())
         self._changed()
 
+    async def _best_before(self, product_id: int) -> str | None:
+        if self.best_before is None:
+            return None
+        return await self.best_before(product_id)
+
     async def not_tagging(self, row_id: int, *, add_stock: bool) -> str:
         """Not tagging: remove the row; optionally book the units in Grocy."""
         row = await self._row(row_id)
@@ -719,6 +727,7 @@ class JustBought:
                     if row.source == "unload"
                     else f"Pantry Hub: Kroger delivery {row.order_ref or row.item_id}"
                 ),
+                best_before=await self._best_before(product.id),
             )
         except GrocyError as err:
             await self.store.reopen_received(row.id)

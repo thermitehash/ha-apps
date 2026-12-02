@@ -128,6 +128,7 @@ class WebUI:
             "/scan/start": self._scan_start,
             "/scan/stop": self._scan_stop,
             "/scan": self._scan,
+            "/unload/best-by": self._best_by,
             "/stocktake/count": self._stocktake_count,
             "/stocktake/finish": self._stocktake_finish,
             "/stocktake/apply": self._stocktake_apply,
@@ -519,11 +520,22 @@ class WebUI:
         await self._scans().stop()
         return "Stopped"
 
-    async def _scan(self, form: dict[str, str]) -> str:
+    async def _scan(self, form: dict[str, str]) -> dict[str, Any]:
         result = await self._scans().scan(form.get("barcode"), form.get("mode") or None)
         if result.status == "error":
             raise ScanError(result.message)
-        return result.message
+        return {
+            "message": result.message,
+            "product_id": result.product_id,
+            "mode": result.mode,
+            "status": result.status,
+        }
+
+    async def _best_by(self, form: dict[str, str]) -> str:
+        raw = (form.get("product_id") or "").strip()
+        product_id = self._int(form, "product_id") if raw else None
+        best_by = (form.get("date") or "").strip() or None
+        return await self.hub.choose_best_by(product_id, best_by)
 
     async def _stocktake_count(self, form: dict[str, str]) -> str:
         counted = self._int(form, "counted")

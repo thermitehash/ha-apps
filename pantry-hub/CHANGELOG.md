@@ -23,6 +23,16 @@ skip tags for fridge and freezer items.**
   freezer location.
 - **`switch.pantry_hub_unload`**: Unload on/off from Home Assistant. The
   Kroger Restock card (0.18.4) shows it next to the order progress.
+- **Best-by dates while unloading (optional).** Under each item you scan
+  (in the Unloading card and under the phone camera) pick **1 week**, **2
+  weeks**, **1 month**, **3 months**, **1 year** or a date. Units of that
+  product already in Grocy from the last 2 days get the date at once; units
+  booked in the next 24 hours (Not tagging, a tag linked at the station)
+  get it too.
+- **No more "expired" groceries the morning after.** Without a chosen date
+  and with no default best-before days on the product, units were booked by
+  Grocy as expiring *today*. They are now booked as "never expires"
+  (2999-12-31), like Grocy's own "-1" default.
 - "Waiting for tags" said "until today" for every product; it now shows the
   real end date (tomorrow, a weekday or a date).
 - No reader, presence or firmware changes.

@@ -534,6 +534,8 @@ root.addEventListener("click", async (event) => {
     await act("/scan/stop", {}, el);
   } else if (action === "scan-open") {
     openCamera(el.dataset.mode);
+  } else if (action === "best-by") {
+    await act("/unload/best-by", { product_id: el.dataset.product_id, date: el.dataset.date }, el);
   } else if (action === "adjust") {
     await act("/product/adjust", { product_id: el.dataset.product_id, op: el.dataset.op }, el);
   } else if (action === "filter") {
@@ -594,6 +596,25 @@ async function act(path, fields, el) {
   }
 }
 
+function bestByChosen(productId) {
+  return ((state && state.scan && state.scan.best_by) || {})[String(productId)];
+}
+
+async function chooseBestBy(productId, date, el) {
+  if (el) el.disabled = true;
+  try {
+    const res = await api.post("/unload/best-by", { product_id: productId, date });
+    toast(res);
+    return res;
+  } catch (err) {
+    toast({ ok: false, message: `Failed: ${err.message || err}` });
+    return null;
+  } finally {
+    if (el) el.disabled = false;
+    poller.now();
+  }
+}
+
 function openCamera(mode) {
   const title = mode === "stocktake"
     ? "Stock-take: scan each item"
@@ -607,6 +628,19 @@ function openCamera(mode) {
       const res = await api.post("/scan", { barcode: code, mode });
       poller.now();
       return res;
+    },
+    // 0.4.8: best-by chips under the answer for an unloaded item.
+    extra: (res) => (mode === "unload" && res.product_id && res.status === "added"
+      ? V.bestByPicker(res.product_id, bestByChosen(res.product_id))
+      : ""),
+    async onExtra(event) {
+      const chip = event.type === "click" && event.target.closest("[data-action='best-by']");
+      const input = event.type === "change" && event.target.closest("input[data-change='best-by']");
+      const el = chip || input;
+      if (!el) return undefined;
+      const date = chip ? chip.dataset.date : input.value;
+      const res = await chooseBestBy(el.dataset.product_id, date, el);
+      return res && res.ok ? V.bestByPicker(el.dataset.product_id, date) : undefined;
     },
     onClose: () => poller.now(),
   });
@@ -679,6 +713,11 @@ root.addEventListener("change", async (event) => {
   const cold = event.target.closest("input[data-change='cold']");
   if (cold) {
     await act("/settings/cold", { on: cold.checked ? "1" : "" }, cold);
+    return;
+  }
+  const bestBy = event.target.closest("input[data-change='best-by']");
+  if (bestBy) {
+    await chooseBestBy(bestBy.dataset.product_id, bestBy.value, bestBy);
     return;
   }
   const coldLoc = event.target.closest("input[data-change='cold-location']");

@@ -150,6 +150,7 @@ async def test_unload_rows_not_tagging_books_without_price(
             "transaction_type": "purchase",
             "location_id": 1,
             "note": "Pantry Hub: unloaded groceries",
+            "best_before_date": "2999-12-31",  # no default: never (0.4.8)
         }
     ]
     assert grocy.amount(coke.id) == 3
@@ -475,6 +476,7 @@ async def test_stocktake_purchase_and_gone(
                 "transaction_type": "purchase",
                 "location_id": 1,
                 "note": "Pantry Hub stock-take",
+                "best_before_date": "2999-12-31",  # no default: never (0.4.8)
             },
         )
     ]

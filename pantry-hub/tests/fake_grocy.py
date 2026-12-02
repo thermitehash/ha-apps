@@ -41,6 +41,7 @@ class Entry:
     location_id: int
     note: str
     best_before_date: str | None
+    purchased_date: str | None = None
 
 
 class FakeGrocy:
@@ -120,6 +121,7 @@ class FakeGrocy:
         r.add_post("/api/stock/products/{id}/inventory", self.inventory)
         r.add_post("/api/stock/transactions/{tid}/undo", self.undo)
         r.add_get("/api/stock/locations/{id}/entries", self.location_entries)
+        r.add_put("/api/stock/entry/{id}", self.edit_entry)
         self._runner = web.AppRunner(app, access_log=None)
         await self._runner.setup()
         site = web.TCPSite(self._runner, "127.0.0.1", 0)
@@ -317,11 +319,23 @@ class FakeGrocy:
                     "location_id": e.location_id,
                     "note": e.note,
                     "best_before_date": e.best_before_date,
+                    "purchased_date": e.purchased_date,
                 }
                 for i, e in enumerate(self.entries)
                 if e.product_id == p.id
             ]
         )
+
+    async def edit_entry(self, request: web.Request) -> web.Response:
+        """``PUT /stock/entry/{id}``: the fake's ids are list positions."""
+        body: Any = request[BODY]
+        try:
+            entry = self.entries[int(request.match_info["id"])]
+        except ValueError, IndexError:
+            return web.json_response({"error_message": "No such entry"}, status=400)
+        entry.best_before_date = body.get("best_before_date")
+        entry.amount = float(body.get("amount", entry.amount))
+        return web.json_response([])
 
     async def add(self, request: web.Request) -> web.Response:
         p = self._pid(request)

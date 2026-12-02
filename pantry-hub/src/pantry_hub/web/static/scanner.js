@@ -39,8 +39,11 @@ async function nativeDetector() {
 /**
  * Open the scanner overlay. `onCode(code)` is called for each barcode read
  * or typed (it returns a promise with {ok, message}, shown under the video).
+ * `extra(res)` (optional) returns HTML shown under the answer, such as the
+ * best-by chips; clicks and changes inside it go to `onExtra(event)`, which
+ * may return new HTML for that area.
  */
-export function openScanner({ title, zxingUrl, onCode, onClose }) {
+export function openScanner({ title, zxingUrl, onCode, onClose, extra, onExtra }) {
   const root = document.createElement("div");
   root.className = "scanner";
   root.setAttribute("role", "dialog");
@@ -51,6 +54,7 @@ export function openScanner({ title, zxingUrl, onCode, onClose }) {
 <div class="row"><h2 class="grow">${title}</h2><button class="btn" type="button" data-scan="close">Done</button></div>
 <video class="scanner-video" playsinline muted></video>
 <p class="sub scanner-status" role="status" aria-live="polite">Starting the camera…</p>
+<div class="scanner-extra"></div>
 <form class="inline-form" data-scan="manual">
 <label class="field"><span>Or type the barcode</span><input class="input" name="code" inputmode="numeric" autocomplete="off" enterkeyhint="send"></label>
 <div class="actions"><button class="btn primary" type="submit">Add</button></div>
@@ -59,6 +63,14 @@ export function openScanner({ title, zxingUrl, onCode, onClose }) {
   document.body.append(root);
   const video = root.querySelector("video");
   const status = root.querySelector(".scanner-status");
+  const extraEl = root.querySelector(".scanner-extra");
+  const forward = async (e) => {
+    if (!onExtra || !extraEl.contains(e.target)) return;
+    const html = await onExtra(e);
+    if (typeof html === "string") extraEl.innerHTML = html;
+  };
+  extraEl.addEventListener("click", forward);
+  extraEl.addEventListener("change", forward);
   let stream = null;
   let stopped = false;
   let zxingControls = null;
@@ -79,6 +91,7 @@ export function openScanner({ title, zxingUrl, onCode, onClose }) {
     try {
       const res = await onCode(code);
       say(res.message || (res.ok ? "Added" : "Didn't work"), !res.ok);
+      extraEl.innerHTML = extra && res.ok ? extra(res) || "" : "";
     } catch (err) {
       say(`Failed: ${err.message || err}`, true);
     }

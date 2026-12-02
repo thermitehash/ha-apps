@@ -34,13 +34,13 @@ import asyncio
 from collections.abc import Awaitable, Callable
 import contextlib
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
 import json
 import logging
 import re
 import time
 from typing import Any, Literal
 
+from .best_by import default_best_before
 from .grocy import GrocyAuthError, GrocyError, Product, StockBackend
 from .store import Link, Store
 
@@ -628,17 +628,16 @@ class LinkingManager:
             await self.on_linked(link, op_id)
 
 
-def best_before_for(link: Link, now: float) -> str | None:
-    """Best-before date to send with an add, or None to leave it to Grocy.
+def best_before_for(link: Link, now: float, chosen: str | None = None) -> str:
+    """Best-before date to send with an add.
 
-    Uses the link's own date if set, else the product's default best-before
-    days (Grocy's ``-1`` means "never expires": 2999-12-31, as Grocy's UI does).
+    Uses the link's own date if set, else a date chosen while unloading
+    (``chosen``, 0.4.8), else the product's default best-before days. No
+    default (0 days) or Grocy's ``-1`` both mean "never expires" (2999-12-31):
+    left to Grocy, 0 days would book the unit as expiring today.
     """
     if link.best_before:
         return link.best_before
-    days = link.default_best_before_days
-    if days is None or days == 0:
-        return None
-    if days < 0:
-        return "2999-12-31"
-    return (datetime.fromtimestamp(now, UTC) + timedelta(days=days)).date().isoformat()
+    if chosen:
+        return chosen
+    return default_best_before(link.default_best_before_days, now)
