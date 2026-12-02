@@ -820,7 +820,9 @@ async def test_fridge_and_freezer_setting(
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
-async def test_best_by_while_unloading(stack: Stack, scheme: str, tmp_path: Path) -> None:
+async def test_best_by_while_unloading(
+    stack: Stack, scheme: str, tmp_path: Path
+) -> None:
     """0.4.8: an optional best-by date for each unloaded item (camera and card)."""
     hub = stack.rig.h
     assert hub.scans is not None and hub.best_by is not None
