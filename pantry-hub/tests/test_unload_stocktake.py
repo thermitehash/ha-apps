@@ -150,6 +150,7 @@ async def test_unload_rows_not_tagging_books_without_price(
             "transaction_type": "purchase",
             "location_id": 1,
             "note": "Pantry Hub: unloaded groceries",
+            "best_before_date": "2999-12-31",  # no default: never (0.4.8)
         }
     ]
     assert grocy.amount(coke.id) == 3
@@ -211,8 +212,11 @@ async def test_untracked_event_countdown_with_order_link(
         await c.post("/scan", barcode=COKE, mode="unload")
         await c.post("/scan", barcode=COKE, mode="unload")
         assert (await c.state())["just_bought"]["untracked"]["remaining"] == 1
-        # A product Kroger Restock tracked in this order isn't untracked.
-        await c.post("/scan", barcode="011110428509", mode="unload")
+        # A product Kroger Restock tracked in this order isn't untracked,
+        # and its delivery row counts the scan (0.4.8: no second row).
+        reply = await c.post("/scan", barcode="011110428509", mode="unload")
+        assert "on your Kroger order" in reply["message"]
+        assert "(1 of 3 scanned)" in reply["message"]
         assert (await c.state())["just_bought"]["untracked"]["remaining"] == 1
         # Stock-take scans don't count down.
         await c.post("/scan", barcode=COKE, mode="stocktake")
@@ -223,7 +227,7 @@ async def test_untracked_event_countdown_with_order_link(
         reply = await c.post("/scan", barcode=COKE, mode="unload")
         assert reply["ok"] and reply["message"] == "Just bought: Coke ×4"
     rows = {(r["name"], r["quantity"]) for r in await unload_rows(rig)}
-    assert rows == {("Coke", 4), ("Beans", 1)}
+    assert rows == {("Coke", 4)}
     assert rig.store is not None
     assert await rig.store.unload_scans("ORD-9") == 4  # Coke rows tied to it
     # The event repeated (or reported again by the catch-up): counted once.
@@ -472,6 +476,7 @@ async def test_stocktake_purchase_and_gone(
                 "transaction_type": "purchase",
                 "location_id": 1,
                 "note": "Pantry Hub stock-take",
+                "best_before_date": "2999-12-31",  # no default: never (0.4.8)
             },
         )
     ]

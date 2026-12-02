@@ -351,9 +351,12 @@ async def build_state(hub: Hub) -> dict[str, Any]:
                 "station": n.station,
                 "last_seen": n.last_seen,
                 "scans": n.scans,
+                "mode": n.mode,
+                "pending": n.pending,
             }
             for n in needs
         ],
+        "cold": hub.cold.state() if hub.cold is not None else None,
         "events": list(reversed(hub.recent_events)),
         "pictures": _pictures(hub),
         "just_bought": await _just_bought(hub),
@@ -501,6 +504,7 @@ def _scan(hub: Hub) -> dict[str, Any]:
         "session": scans.session.as_dict() if scans.session else None,
         "last": last.payload() if last else None,
         "station": hub.tag_station(),
+        "best_by": hub.best_by.state() if hub.best_by else {},
     }
 
 

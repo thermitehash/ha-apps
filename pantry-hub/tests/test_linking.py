@@ -284,7 +284,16 @@ def test_normalize_epc() -> None:
 def test_best_before() -> None:
     now = 1_800_000_000.0  # 2027-01-15
     base = Link("A", 1, "x", now)
-    assert best_before_for(base, now) is None
+    # No default: never expires (Grocy would book it as expiring today).
+    assert best_before_for(base, now) == "2999-12-31"
+    # A date chosen while unloading beats the default, not the link's own.
+    assert best_before_for(base, now, "2027-03-01") == "2027-03-01"
+    assert (
+        best_before_for(
+            Link("A", 1, "x", now, best_before="2027-02-01"), now, "2027-03-01"
+        )
+        == "2027-02-01"
+    )
     assert (
         best_before_for(Link("A", 1, "x", now, best_before="2027-02-01"), now)
         == "2027-02-01"

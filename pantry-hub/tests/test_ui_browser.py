@@ -732,3 +732,133 @@ async def test_scanner_buttons_page(stack: Stack, scheme: str, tmp_path: Path) -
     await page.close()
     stack.errors[:] = [e for e in stack.errors if "NotFoundError" not in e]
     assert stack.errors == []
+
+
+# 0.4.8 ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+async def test_new_barcode_prompt_pops_on_scan(
+    stack: Stack, grocy: FakeGrocy, scheme: str, tmp_path: Path
+) -> None:
+    """0.4.8: an unknown barcode asks what it is at once, above the camera."""
+    hub = stack.rig.h
+    assert hub.scans is not None
+    page = await stack.page("phone", scheme=scheme)
+    await page.click("#s-bought button:has-text('Start unloading')")
+    await page.click("#s-bought button:has-text('Scan barcode')")
+    await page.wait_for_function("() => !!window.ZXing", timeout=5000)
+    await page.fill(".scanner input[name='code']", "011110639271")
+    await page.click(".scanner button:has-text('Add')")
+    prompt = page.locator("#name-prompt")
+    await prompt.wait_for()
+    assert await prompt.locator("text=1 scan while unloading").count() == 1
+    assert (
+        await page.evaluate(
+            "() => document.activeElement && document.activeElement.name"
+        )
+        == "name"
+    )
+    await no_horizontal_scroll(page)
+    await page.screenshot(
+        path=str(shots_dir(tmp_path) / f"phone-new-barcode-{scheme}.png")
+    )
+    await prompt.locator("input[name='name']").fill("Pepper jack")
+    await prompt.locator("label.choice:has-text('Fridge')").click()
+    await prompt.locator("button:has-text('Add to Grocy')").click()
+    await page.wait_for_selector("#toast >> text=Created Pepper jack")
+    assert not await page.locator("#name-prompt").count()
+    created = next(p for p in grocy.products.values() if p.name == "Pepper jack")
+    assert created.location_id == 2
+    # The scan that waited is booked: a Just bought row of 1.
+    await page.click(".scanner button:has-text('Done')")
+    await page.wait_for_selector("#s-bought >> text=Pepper jack")
+    # "Later" keeps it on the Tags page without asking again.
+    await page.evaluate("() => window.__pantryHub.ui.prompted.clear()")
+    await hub.scans.scan("0099887766", "unload")
+    await prompt.wait_for()
+    await prompt.locator("button:has-text('Later')").click()
+    await page.click("nav.tabs >> text=Tags")
+    await page.wait_for_selector("#s-needs >> text=1 to add once named")
+    await page.wait_for_timeout(3500)  # a poll later: still not asked again
+    assert not await page.locator("#name-prompt").count()
+    await page.click("#s-needs button:has-text('Name it')")
+    await prompt.wait_for()
+    await page.keyboard.press("Escape")
+    await page.close()
+    stack.errors[:] = [e for e in stack.errors if "NotFoundError" not in e]
+    assert stack.errors == []
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+async def test_fridge_and_freezer_setting(
+    stack: Stack, grocy: FakeGrocy, scheme: str, tmp_path: Path
+) -> None:
+    """0.4.8: Settings → Fridge and freezer at 390 px, light and dark."""
+    grocy.locations[3] = "Chest freezer"
+    assert stack.rig.h.cold is not None
+    await stack.rig.h.cold.refresh(force=True)
+    page = await stack.page("phone", scheme=scheme, tab="settings")
+    card = page.locator("#s-cold")
+    sw = card.locator("input[data-change='cold']")
+    await sw.wait_for()
+    assert not await sw.is_checked()
+    await sw.click()
+    await page.wait_for_selector("#toast >> text=won't be tagged")
+    await card.locator("text=kept cold so far").wait_for()
+    await card.locator("input[value='3']").uncheck()
+    await page.wait_for_selector("#toast >> text=Fridge and freezer: Fridge")
+    await card.locator("button:has-text('Pick automatically')").wait_for()
+    await no_horizontal_scroll(page)
+    await card.scroll_into_view_if_needed()
+    await card.screenshot(
+        path=str(shots_dir(tmp_path) / f"phone-fridge-freezer-{scheme}.png")
+    )
+    await page.close()
+    stack.errors[:] = [e for e in stack.errors if "NotFoundError" not in e]
+    assert stack.errors == []
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+async def test_best_by_while_unloading(
+    stack: Stack, scheme: str, tmp_path: Path
+) -> None:
+    """0.4.8: an optional best-by date for each unloaded item (camera and card)."""
+    hub = stack.rig.h
+    assert hub.scans is not None and hub.best_by is not None
+    page = await stack.page("phone", scheme=scheme)
+    await page.click("#s-bought button:has-text('Start unloading')")
+    await page.click("#s-bought button:has-text('Scan barcode')")
+    await page.wait_for_function("() => !!window.ZXing", timeout=5000)
+    await page.fill(".scanner input[name='code']", "0001")
+    await page.click(".scanner button:has-text('Add')")
+    extra = page.locator(".scanner-extra .best-by")
+    await extra.locator("text=Best by (optional)").wait_for()
+    await extra.locator("button:has-text('2 weeks')").click()
+    await extra.locator("button[aria-pressed='true']:has-text('2 weeks')").wait_for()
+    await extra.locator(".label >> text=Best by ").wait_for()
+    (pid,) = list(hub.best_by.state())
+    await no_horizontal_scroll(page)
+    await page.screenshot(
+        path=str(shots_dir(tmp_path) / f"phone-best-by-scanner-{scheme}.png")
+    )
+    await page.click(".scanner button:has-text('Done')")
+    card = page.locator("#s-bought .unloading")
+    await card.locator(".best-by button[aria-pressed='true']").wait_for()
+    # A typed date works too and replaces the chip.
+    await card.locator("input[data-change='best-by']").fill("2030-05-04")
+    await card.locator("input[data-change='best-by']").dispatch_event("change")
+    await page.wait_for_selector("#toast >> text=best by May 4")
+    assert hub.best_by.state() == {pid: "2030-05-04"}
+    await page.evaluate("() => document.activeElement && document.activeElement.blur()")
+    await card.locator(".best-by .label >> text=Best by May 4").wait_for()
+    await page.wait_for_selector("#toast", state="hidden", timeout=6000)
+    await no_horizontal_scroll(page)
+    await card.screenshot(path=str(shots_dir(tmp_path) / f"phone-best-by-{scheme}.png"))
+    await card.locator("button:has-text('Clear')").click()
+    await page.wait_for_selector("#toast >> text=best-by date cleared")
+    assert hub.best_by.state() == {}
+    await page.click("#s-bought button:has-text('Stop unloading')")
+    await page.close()
+    stack.errors[:] = [e for e in stack.errors if "NotFoundError" not in e]
+    assert stack.errors == []

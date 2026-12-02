@@ -333,12 +333,46 @@ opens the camera (or type the barcode).
 For each barcode Pantry Hub finds the Grocy product (printed code, UPC-A /
 EAN-13 and Kroger's 13-digit form all match). If Grocy doesn't have it, it
 creates it from Kroger Restock's lookup (name, brand, size, picture), then
-from Grocy's barcode lookup plugin; if neither knows it, the barcode goes to
-"Barcodes without a Grocy product". Unloaded items appear in **Just bought**
-and work like Kroger deliveries: **Tag them**, or **Not tagging** (booked in
-Grocy without a price). Nothing is ever added to the Kroger cart. Unload
-ends after 3 minutes without a scan, with a single click on the station, or
-**Stop unloading**.
+from Grocy's barcode lookup plugin. If neither knows it, Pantry Hub asks
+right away (see **New barcode** below). Unloaded items appear in **Just
+bought** and work like Kroger deliveries: **Tag them**, or **Not tagging**
+(booked in Grocy without a price). Nothing is ever added to the Kroger cart.
+Unload ends after 3 minutes without a scan, with a single click on the
+station, **Stop unloading**, or the `switch.pantry_hub_unload` entity (the
+Kroger Restock card's **Unload** switch).
+
+**Scan everything, including what Kroger already reported (0.4.8).** You
+don't need to sort the bags: scan your whole order. A scan of a product
+that's already in **Just bought** from a Kroger delivery (still to tag, or
+already tagged / booked with **Not tagging** in the last 24 hours) counts
+against that delivery instead of adding a second row: "Swanson Chicken
+Broth: on your Kroger order, already in Just bought (2 of 4 scanned)", and
+the row shows "2 of 4 unloaded". Only scans beyond the delivered quantity
+are new. (Before 0.4.8 each of those scans added a second row, and booking
+both put the item in Grocy twice.)
+
+**New barcode (0.4.8).** When a scan finds no product anywhere, the page
+pops up **New barcode** at once (on any tab, above the camera): type what
+it is, pick where it goes (Pantry, Fridge, Freezer: your Grocy locations)
+and tap **Add to Grocy**. Pantry Hub creates the product and then books the
+scans that waited for it, so nothing is lost if you kept scanning.
+**Later** keeps it under Tags → "Barcodes without a Grocy product" (with
+**Name it**); **Not food: ignore** drops it. The prompt pops up by itself
+for barcodes scanned in the last 15 minutes while the page is open; a scan
+at the station while the page is closed waits on the Tags page.
+
+![New barcode prompt over the phone scanner](https://raw.githubusercontent.com/thermitehash/ha-apps/main/docs/screenshots/pantry-hub-new-barcode-light.png)
+
+**Best-by dates (0.4.8, optional).** Under the item you just scanned (in
+the Unloading card and under the phone camera), tap **1 week**, **2
+weeks**, **1 month**, **3 months** or **1 year**, or pick a date. Units of
+that product put in Grocy in the last 2 days get that best-by date right
+away, and units booked in the next 24 hours (Not tagging, a tag linked at
+the station) get it too. **Clear** forgets it. Skip it and nothing changes:
+the product's default best-before days from Grocy are used, and a product
+without one is booked as "never expires" (not as expiring today).
+
+![Best-by chips under the last Unload scan](https://raw.githubusercontent.com/thermitehash/ha-apps/main/docs/screenshots/pantry-hub-best-by-light.png)
 
 With Kroger Restock 0.17.3 or later, a pickup with items it couldn't match
 (bought in the Kroger app or substituted, not on its list) shows "About 12
@@ -431,6 +465,26 @@ for tags" or "In Grocy, not tagged", and never book a tag allowance.
 - **Switch back** in Settings → Tracking → **Use RFID tags**. Its current
   stock shows under "In Grocy, not tagged" with **Tag them**, so tagging it
   never adds it twice.
+
+### Fridge and freezer items (0.4.8)
+
+Settings → **Fridge and freezer** → **Don't tag fridge and freezer items**
+(off by default). When on, a product counts as a fridge or freezer item when
+
+- its Grocy default location is one of the fridge / freezer locations
+  listed there (picked automatically: locations Grocy marks as a freezer or
+  named like fridge, refrigerator, freezer, cooler or chest; untick or tick
+  to choose, **Pick automatically** to go back), or
+- Kroger says it's refrigerated or frozen (Kroger Restock 0.18.4 or later;
+  asked once per product, only while the setting is on).
+
+Such items are treated like No-tags products without being set to No tags:
+Kroger deliveries are added to Grocy straight away, **Unload** adds them as
+you scan, and they never wait for tags. They're booked at their own fridge
+or freezer location (an item Kroger calls frozen but that Grocy keeps in the
+pantry goes to the first freezer location), never the pantry, so they don't
+appear on the Pantry page. You can still tag one by hand. Turning the
+setting off changes nothing already booked.
 
 ### Product pictures
 
@@ -532,6 +586,7 @@ station's README.
 | `button.pantry_hub_sweep_now` | Sweep now (door mode). During a continuous window it sweeps, then continuous reading resumes. |
 | `button.pantry_hub_resync` | Compare and report. Resync never changes Grocy; fix differences there. |
 | `button.pantry_hub_fetch_pictures` | Fetch missing product pictures from Kroger Restock. |
+| `switch.pantry_hub_unload` | Unload on/off (0.4.8). On puts the station you used last into Unload, like **Start unloading**; off stops it. The Kroger Restock card (0.18.4+) shows it next to the order progress. |
 
 Stock levels come from the Grocy integration (HACS). Pantry Hub doesn't
 duplicate them.
@@ -560,10 +615,11 @@ a wide screen):
   tags on No-tags products, "In Grocy, not tagged" (select products to
   **Set to No tags**), failed Grocy updates (**Retry**,
   or **Consume now** / **Dismiss** for one waiting for review), and barcodes
-  that need a Grocy product.
+  that need a Grocy product (**Name it** opens the New barcode prompt).
 - **Settings**: the door sensor picker and check (above), the reader options
   that matter (change them in the app's Configuration tab), **Tracking**
-  (products per mode; No-tags products with **Use RFID tags**), **Compare
+  (products per mode; No-tags products with **Use RFID tags**), **Fridge
+  and freezer** (0.4.8), **Compare
   with Grocy** (the resync report) and **Fetch missing pictures**.
 
 It follows the phone's light or dark mode, and is only reachable through Home

@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.4.8
+
+**Unload the whole order without duplicates, name new barcodes on the spot,
+skip tags for fridge and freezer items.**
+
+- **Unload counts against Kroger deliveries.** Scanning an item that's
+  already in Just bought from a Kroger order (still to tag, or tagged /
+  booked with Not tagging in the last 24 hours) counts it against that
+  delivery: "on your Kroger order (2 of 4 scanned)". Before, each scan added
+  a second Just bought row, and booking both put the item in Grocy twice.
+  Only scans beyond the delivered quantity add a new row.
+- **New barcode prompt.** A scan that finds no product (station or phone)
+  pops up **New barcode** right away: type what it is, pick Pantry / Fridge
+  / Freezer, **Add to Grocy**. The product is created and the scans that
+  waited for it are booked. **Later** keeps it under Tags (now with **Name
+  it** instead of a link to Grocy); **Not food: ignore** drops it.
+- **Fridge and freezer** (Settings, off by default): items whose Grocy
+  location is a fridge or freezer, or that Kroger calls refrigerated or
+  frozen (Kroger Restock 0.18.4+), never wait for tags. Deliveries are added
+  to Grocy at once and Unload adds them as you scan, at their own fridge or
+  freezer location.
+- **`switch.pantry_hub_unload`**: Unload on/off from Home Assistant. The
+  Kroger Restock card (0.18.4) shows it next to the order progress.
+- **Best-by dates while unloading (optional).** Under each item you scan
+  (in the Unloading card and under the phone camera) pick **1 week**, **2
+  weeks**, **1 month**, **3 months**, **1 year** or a date. Units of that
+  product already in Grocy from the last 2 days get the date at once; units
+  booked in the next 24 hours (Not tagging, a tag linked at the station)
+  get it too.
+- **No more "expired" groceries the morning after.** Without a chosen date
+  and with no default best-before days on the product, units were booked by
+  Grocy as expiring *today*. They are now booked as "never expires"
+  (2999-12-31), like Grocy's own "-1" default.
+- "Waiting for tags" said "until today" for every product; it now shows the
+  real end date (tomorrow, a weekday or a date).
+- No reader, presence or firmware changes.
+
 ## 0.4.7
 
 **Scanner buttons: choose what each button gesture does** (linking station

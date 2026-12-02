@@ -13,6 +13,8 @@ RESYNC_COMMAND_TOPIC = f"{PREFIX}/resync/press"
 RESYNC_RESULT_TOPIC = f"{PREFIX}/resync/result"
 SWEEP_COMMAND_TOPIC = f"{PREFIX}/sweep/press"
 PICTURES_COMMAND_TOPIC = f"{PREFIX}/pictures/press"
+#: Unload on/off from Home Assistant (0.4.8; the Kroger Restock card's toggle).
+UNLOAD_COMMAND_TOPIC = f"{PREFIX}/unload/set"
 LINKING_SUB = f"{PREFIX}/linking/+/+"
 HA_STATUS_TOPIC = "homeassistant/status"
 DISCOVERY_TOPIC = "homeassistant/device/pantry_hub/config"
@@ -158,6 +160,18 @@ def discovery_payload(version: str, reader_id: str | None = None) -> dict[str, A
                 "command_topic": SWEEP_COMMAND_TOPIC,
                 "payload_press": "PRESS",
                 "icon": "mdi:radar",
+            },
+            "unload": {
+                "p": "switch",
+                "name": "Unload",
+                "unique_id": "pantry_hub_unload",
+                "default_entity_id": "switch.pantry_hub_unload",
+                "state_topic": STATE_TOPIC,
+                "value_template": "{{ 'ON' if value_json.unload else 'OFF' }}",
+                "command_topic": UNLOAD_COMMAND_TOPIC,
+                "payload_on": "ON",
+                "payload_off": "OFF",
+                "icon": "mdi:basket-unfill",
             },
             "item": {
                 "p": "event",

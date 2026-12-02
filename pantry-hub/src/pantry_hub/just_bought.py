@@ -52,6 +52,11 @@ AUTO_TEXT = {
     "shorted": "Not added: shorted",
     "substituted": "Not added: substituted",
 }
+#: An Unload scan of a tagged product counts against a delivery still in
+#: Just bought this long after it arrived (the Just bought rows' own age)…
+DELIVERY_OPEN_MATCH_S = 14 * 86400.0
+#: …and against one already tagged / booked with Not tagging this long after.
+DELIVERY_CLOSED_MATCH_S = 24 * 3600.0
 #: Unload scans this long after pickup count down the untracked items.
 UNTRACKED_WINDOW_S = 6 * 3600.0
 RECENT_SERVICE = "recent_received"
@@ -174,6 +179,14 @@ class JustBought:
         self.on_change = on_change
         #: Products set to "No tags": their rows never wait for tags (0.4.6).
         self.no_tags: Callable[[], Collection[int]] = lambda: ()
+        #: "Don't tag fridge and freezer items" is on (0.4.8).
+        self.cold_enabled: Callable[[], bool] = lambda: False
+        #: Learn whether a product is kept cold (Kroger's temperature; 0.4.8).
+        self.learn: Callable[[int, str], Awaitable[None]] | None = None
+        #: Where an untagged unit of a product is booked (0.4.8).
+        self.location_for: Callable[[int], int] = lambda _pid: location_id
+        #: Best-before date for units booked now (0.4.8; None: Grocy decides).
+        self.best_before: Callable[[int], Awaitable[str | None]] | None = None
         #: Whether ``kroger_restock.recent_received`` exists (None: not asked).
         self.available: bool | None = None
 
@@ -217,7 +230,7 @@ class JustBought:
         )
         if row_id is not None:
             _LOGGER.info("Just bought: %s ×%d", item.name, item.quantity)
-            if self.no_tags():
+            if self.no_tags() or self.cold_enabled():
                 await self.match_products()
                 await self.auto_book()
         return row_id is not None
@@ -252,6 +265,14 @@ class JustBought:
         Shorted or substituted items (when Kroger Restock reported them) are
         held back instead. Returns how many rows were booked.
         """
+        if self.learn is not None:
+            for row in await self.store.received():
+                if (
+                    row.source == "kroger"
+                    and row.grocy_product_id is not None
+                    and row.auto_state is None
+                ):
+                    await self.learn(row.grocy_product_id, row.grocy_barcode)
         skip = set(self.no_tags())
         booked = 0
         for row in await self.store.received():
@@ -275,12 +296,13 @@ class JustBought:
                 tid = await self.grocy.purchase(
                     row.grocy_product_id,
                     units,
-                    location_id=self.location_id,
+                    location_id=self.location_for(row.grocy_product_id),
                     price=row.price,
                     note=(
                         "Pantry Hub: Kroger delivery "
                         f"{row.order_ref or row.item_id} (No tags)"
                     ),
+                    best_before=await self._best_before(row.grocy_product_id),
                 )
             except GrocyError as err:
                 await self.store.reopen_received(row.id)
@@ -357,6 +379,17 @@ class JustBought:
     async def claim_unload(self, product_id: int, now: float) -> Received | None:
         """Count an Unload scan against a No-tags delivery (no second purchase)."""
         return await self.store.claim_unload(product_id, now - UNLOAD_MATCH_S)
+
+    async def claim_delivery(
+        self, product_id: int, barcode: str, now: float
+    ) -> Received | None:
+        """Count an Unload scan of a tagged product against its Kroger delivery."""
+        return await self.store.claim_delivery(
+            product_id,
+            barcode,
+            open_since=now - DELIVERY_OPEN_MATCH_S,
+            closed_since=now - DELIVERY_CLOSED_MATCH_S,
+        )
 
     async def match_products(self) -> int:
         """Find the Grocy product of open rows that don't know it yet (no create).
@@ -610,6 +643,7 @@ class JustBought:
                     "received_at": r.received_at,
                     "product_id": r.grocy_product_id,
                     "source": r.source,
+                    "unloaded": r.unload_matched,
                     "older": now - r.stored_at >= OLDER_AFTER_S,
                     "auto": None,
                 }
@@ -664,6 +698,11 @@ class JustBought:
         await self.store.add_received_tagged(row_id, self.clock())
         self._changed()
 
+    async def _best_before(self, product_id: int) -> str | None:
+        if self.best_before is None:
+            return None
+        return await self.best_before(product_id)
+
     async def not_tagging(self, row_id: int, *, add_stock: bool) -> str:
         """Not tagging: remove the row; optionally book the units in Grocy."""
         row = await self._row(row_id)
@@ -681,13 +720,14 @@ class JustBought:
             await self.grocy.purchase(
                 product.id,
                 units,
-                location_id=self.location_id,
+                location_id=self.location_for(product.id),
                 price=row.price,
                 note=(
                     "Pantry Hub: unloaded groceries"
                     if row.source == "unload"
                     else f"Pantry Hub: Kroger delivery {row.order_ref or row.item_id}"
                 ),
+                best_before=await self._best_before(product.id),
             )
         except GrocyError as err:
             await self.store.reopen_received(row.id)

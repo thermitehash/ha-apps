@@ -111,6 +111,9 @@ class WebUI:
             "/relink": self._relink,
             "/forget": self._forget,
             "/dismiss": self._dismiss,
+            "/needs/create": self._needs_create,
+            "/settings/cold": self._set_cold,
+            "/settings/cold-locations": self._set_cold_locations,
             "/retry": self._retry,
             "/consume-now": self._consume_now,
             "/dismiss-op": self._dismiss_op,
@@ -125,6 +128,7 @@ class WebUI:
             "/scan/start": self._scan_start,
             "/scan/stop": self._scan_stop,
             "/scan": self._scan,
+            "/unload/best-by": self._best_by,
             "/stocktake/count": self._stocktake_count,
             "/stocktake/finish": self._stocktake_finish,
             "/stocktake/apply": self._stocktake_apply,
@@ -345,6 +349,30 @@ class WebUI:
         await self.hub.store.remove_needs_product(barcode)
         return f"Removed barcode {barcode}"
 
+    async def _needs_create(self, form: dict[str, str]) -> str:
+        """Create the product from the "New barcode" prompt; book its scans."""
+        raw = form.get("location_id", "").strip()
+        try:
+            location = int(raw) if raw else None
+        except ValueError as err:
+            raise ValueError("location_id must be a number") from err
+        return await self.hub.create_for_barcode(
+            form.get("barcode", ""), form.get("name", ""), location
+        )
+
+    async def _set_cold(self, form: dict[str, str]) -> str:
+        return await self.hub.set_cold(form.get("on", "") in ("1", "true", "on"))
+
+    async def _set_cold_locations(self, form: dict[str, str]) -> str:
+        raw = form.get("location_ids", "").replace(" ", "")
+        if raw == "auto":
+            return await self.hub.set_cold_locations(None)
+        try:
+            ids = [int(v) for v in raw.split(",") if v]
+        except ValueError as err:
+            raise ValueError("location_ids must be numbers") from err
+        return await self.hub.set_cold_locations(ids)
+
     async def _retry(self, form: dict[str, str]) -> str:
         op_id = int(form.get("op", "0") or 0)
         if await self.hub.store.retry_failed(op_id):
@@ -492,11 +520,22 @@ class WebUI:
         await self._scans().stop()
         return "Stopped"
 
-    async def _scan(self, form: dict[str, str]) -> str:
+    async def _scan(self, form: dict[str, str]) -> dict[str, Any]:
         result = await self._scans().scan(form.get("barcode"), form.get("mode") or None)
         if result.status == "error":
             raise ScanError(result.message)
-        return result.message
+        return {
+            "message": result.message,
+            "product_id": result.product_id,
+            "mode": result.mode,
+            "status": result.status,
+        }
+
+    async def _best_by(self, form: dict[str, str]) -> str:
+        raw = (form.get("product_id") or "").strip()
+        product_id = self._int(form, "product_id") if raw else None
+        best_by = (form.get("date") or "").strip() or None
+        return await self.hub.choose_best_by(product_id, best_by)
 
     async def _stocktake_count(self, form: dict[str, str]) -> str:
         counted = self._int(form, "counted")
