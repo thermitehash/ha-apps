@@ -65,13 +65,17 @@
   <div id="new"><p class="empty">Loading…</p></div>
   <h2>Tracked</h2>
   <div id="named"></div>
+  <div id="stations-box" hidden>
+    <h2>Pairing station</h2>
+    <div id="stations"></div>
+  </div>
   <footer>Phone Pairing __VERSION__</footer>
 </main>
 <script id="boot" type="application/json" data-boot="__BOOT__"></script>
 <script>
 "use strict";
 const BOOT = JSON.parse(document.getElementById("boot").dataset.boot);
-let view = { phones: [], people: [] };
+let view = { phones: [], people: [], stations: [] };
 let editing = new Set();
 
 async function api(path, body) {
@@ -177,7 +181,46 @@ function card(phone) {
       el("button", { type: "button", onclick: () => { editing.add(phone.device_id); render(); } }, "Edit")));
 }
 
+function stationCard(st) {
+  const msg = el("div", { class: "msg" });
+  const act = async (body, button) => {
+    button.disabled = true; msg.className = "msg"; msg.textContent = "Working…";
+    try {
+      view = await api("/api/stations/" + st.device_id, body);
+      render();
+    } catch (e) {
+      msg.className = "msg err"; msg.textContent = e.message; button.disabled = false;
+    }
+  };
+  const advertising = st.advertising === "on";
+  const pill = !st.online ? "Offline" : (st.status || (advertising ? "advertising" : "idle"));
+  const nameInput = el("input", { id: "st-" + st.device_id + "-name", maxlength: "12",
+    autocomplete: "off", value: st.ble_name || "" });
+  const rename = el("button", { type: "submit" }, "Rename");
+  const toggle = el("button", { type: "button" }, advertising ? "Stop advertising" : "Start advertising");
+  toggle.addEventListener("click", () =>
+    act({ action: advertising ? "advertising_off" : "advertising_on" }, toggle));
+  const fresh = el("button", { type: "button" }, "New address");
+  fresh.addEventListener("click", () => act({ action: "refresh" }, fresh));
+  return el("div", { class: "card", "data-station": st.device_id },
+    el("div", { class: "row" },
+      el("span", { class: "title" }, st.name),
+      el("span", { class: "pill" + (st.online && advertising ? " home" : "") }, pill)),
+    el("div", { class: "sub" }, advertising
+      ? "Phones see it as " + (st.ble_name || "?") + " in Settings → Bluetooth."
+      : "Not advertising: phones can't see it until you start advertising."),
+    el("form", { onsubmit: (ev) => { ev.preventDefault();
+        act({ action: "rename", name: nameInput.value }, rename); } },
+      el("label", { for: nameInput.id }, "Bluetooth name (up to 12 letters, numbers, spaces, - or _)"),
+      nameInput,
+      msg,
+      el("div", { class: "actions" }, fresh, toggle, rename)));
+}
+
 function render() {
+  const stations = view.stations || [];
+  document.getElementById("stations-box").hidden = stations.length === 0;
+  document.getElementById("stations").replaceChildren(...stations.map(stationCard));
   const fresh = view.phones.filter(p => !p.named);
   const named = view.phones.filter(p => p.named);
   const newBox = document.getElementById("new");
@@ -196,6 +239,7 @@ function render() {
 
 function busy() {
   return [...document.querySelectorAll("#new form input")].some(i => i.value.trim() !== "")
+    || [...document.querySelectorAll("#stations input")].some(i => i.value !== i.defaultValue)
     || document.querySelector("form input:focus, form select:focus") !== null;
 }
 

@@ -15,6 +15,12 @@ def sample() -> dict[str, Any]:
     return {
         "devices": [
             {
+                "id": "dev_station",
+                "name": "IRK Capture",
+                "name_by_user": None,
+                "config_entries": ["entry_esphome"],
+            },
+            {
                 "id": "dev_new",
                 "name": "Private BLE Device fabf11",
                 "name_by_user": None,
@@ -66,6 +72,16 @@ def sample() -> dict[str, Any]:
                 "platform": "esphome",
                 "device_id": "dev_station",
             },
+            {
+                "entity_id": "switch.irk_capture_ble_advertising",
+                "platform": "esphome",
+                "device_id": "dev_station",
+            },
+            {
+                "entity_id": "sensor.irk_capture_status",
+                "platform": "esphome",
+                "device_id": "dev_station",
+            },
         ],
         "persons": [
             {
@@ -86,6 +102,12 @@ def sample() -> dict[str, Any]:
                 "state": "not_home",
             },
             {"entity_id": "text.irk_capture_ble_device_name", "state": "WoodbinePair"},
+            {"entity_id": "switch.irk_capture_ble_advertising", "state": "on"},
+            {"entity_id": "sensor.irk_capture_status", "state": "advertising"},
+            {
+                "entity_id": "button.irk_capture_refresh_ble_identity",
+                "state": "unknown",
+            },
         ],
     }
 
@@ -182,7 +204,7 @@ class FakeHA:
         ]
         return web.json_response({"require_restart": False})
 
-    def handle(self, msg: dict[str, Any]) -> Any:  # noqa: PLR0911
+    def handle(self, msg: dict[str, Any]) -> Any:  # noqa: PLR0911, PLR0912
         kind = msg["type"]
         fields = {k: v for k, v in msg.items() if k not in ("id", "type")}
         self.calls.append((kind, fields))
@@ -204,6 +226,16 @@ class FakeHA:
                     return dev
             raise ValueError("device not found")
         if kind == "call_service":
+            target = (fields.get("target") or {}).get("entity_id")
+            new = {
+                ("switch", "turn_on"): "on",
+                ("switch", "turn_off"): "off",
+            }.get((fields["domain"], fields["service"]))
+            if fields["service"] == "set_value":
+                new = fields["service_data"]["value"]
+            for state in d["states"]:
+                if new is not None and state["entity_id"] == target:
+                    state["state"] = new
             return {"context": {}}
         if kind == "person/update":
             for person in d["persons"]:

@@ -16,7 +16,13 @@
    `mode: queued`.
 5. **A flow that never succeeds is deleted** after the last retry, so no
    half-finished setup lingers in Home Assistant.
-6. The "Name the new phone" reminder stays an automation: it re-creates its
+6. **Station card controls the ESPHome entities** (switch, text, button) the
+   component already exposes; no firmware change. Stations are found by their
+   `refresh_ble_identity` button, so a second station shows up on its own.
+7. **Advertising is turned back on after a capture** when the component
+   switched it off (its `max_captures: 10` per boot); for a permanent station
+   that limit is only in the way.
+8. The "Name the new phone" reminder stays an automation: it re-creates its
    notifications after every restart, which an app can't see happen.
 
 ## 0.1.0

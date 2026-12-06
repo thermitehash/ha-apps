@@ -89,3 +89,26 @@ async def test_two_phones_warning_and_validation(rig: Rig) -> None:
             await card.get_by_text("Give the device a name.").wait_for()
         finally:
             await browser.close()
+
+
+async def test_station_controls(rig: Rig) -> None:
+    url = str(rig.client.make_url("/"))
+    async with playwright_api.async_playwright() as pw:
+        browser = await pw.chromium.launch()
+        try:
+            page = await browser.new_page(viewport={"width": 390, "height": 844})
+            await page.goto(url)
+            card = page.locator('[data-station="dev_station"]')
+            await card.wait_for()
+            assert "Phones see it as WoodbinePair" in await card.inner_text()
+            await card.get_by_role("button", name="Stop advertising").click()
+            await card.get_by_text("Not advertising").wait_for()
+            await card.locator("input").fill("Bad!")
+            await card.get_by_role("button", name="Rename").click()
+            await card.get_by_text("1 to 12").wait_for()
+            await card.locator("input").fill("Woodbine 2")
+            await card.get_by_role("button", name="Rename").click()
+            await card.get_by_role("button", name="Start advertising").click()
+            await card.get_by_text("Phones see it as Woodbine 2").wait_for()
+        finally:
+            await browser.close()

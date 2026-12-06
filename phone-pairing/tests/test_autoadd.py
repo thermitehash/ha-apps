@@ -144,3 +144,16 @@ async def test_listener_survives_bad_token(rig: Rig) -> None:
     assert not auto.connected.is_set()
     await auto.stop()
     assert TOKEN != "nope"
+
+
+async def test_turns_advertising_back_on_after_capture_limit(rig: Rig) -> None:
+    for state in rig.fake.data["states"]:
+        if state["entity_id"] == "switch.irk_capture_ble_advertising":
+            state["state"] = "off"
+    assert await run(rig, EVENT) == "added"
+    assert ("switch", "turn_on", "switch.irk_capture_ble_advertising") in services(rig)
+
+
+async def test_leaves_advertising_alone_when_on(rig: Rig) -> None:
+    assert await run(rig, EVENT) == "added"
+    assert not any(s[0] == "switch" for s in services(rig))

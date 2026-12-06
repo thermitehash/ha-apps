@@ -13,6 +13,11 @@ auto-add automation.**
 - Notifications only when something needs you: "Phone already tracked",
   "Phone not added" (with the reason) or "Phone capture not verified". The
   key is never logged or shown.
+- **Pairing station card**: online / advertising status, Bluetooth name
+  (rename), **Start / Stop advertising** and **New address**, so the station
+  never needs its ESPHome device page. After each capture the app also turns
+  advertising back on if the station switched it off (it does after 10
+  phones since boot).
 - New option **Add captured phones automatically** (`auto_add`, on by
   default).
 - Replaces the `irk_flow_start` / `irk_flow_submit` REST commands, the

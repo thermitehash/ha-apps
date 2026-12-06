@@ -24,6 +24,7 @@ import re
 from typing import Any, Protocol
 
 from .ha import HomeAssistant, HomeAssistantError
+from .service import station_entities
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -89,23 +90,11 @@ async def dismiss(conn: Session, notification_id: str) -> None:
     )
 
 
-async def station_entities(
-    conn: Session, device_id: str
-) -> tuple[str | None, str | None]:
-    """Find the station's Refresh BLE Identity button and BLE Device Name text."""
+async def station_roles(conn: Session, device_id: str) -> dict[str, str]:
+    """Return the station's entities by role (refresh, name, advertising, status)."""
     entities = await conn.command("config/entity_registry/list")
-    button = text = None
-    for ent in entities or []:
-        if not isinstance(ent, dict) or ent.get("device_id") != device_id:
-            continue
-        entity_id = str(ent.get("entity_id", ""))
-        if entity_id.startswith("button.") and entity_id.endswith(
-            "refresh_ble_identity"
-        ):
-            button = entity_id
-        elif entity_id.startswith("text.") and entity_id.endswith("ble_device_name"):
-            text = entity_id
-    return button, text
+    found = station_entities([e for e in entities or [] if isinstance(e, dict)])
+    return found.get(device_id, {})
 
 
 async def rotate_station(
@@ -114,26 +103,32 @@ async def rotate_station(
     timing: Timing,
     sleep: Callable[[float], Awaitable[None]],
 ) -> None:
-    """Give the station a new address and keep its advertised name."""
-    button, text = await station_entities(conn, device_id)
+    """Give the station a new address, keep its name, keep it advertising.
+
+    The component stops advertising by itself after ``max_captures`` (10)
+    phones since boot; a permanent station turns it straight back on.
+    """
+    roles = await station_roles(conn, device_id)
+    button, text, switch = (
+        roles.get("refresh"),
+        roles.get("name"),
+        roles.get("advertising"),
+    )
     if button is None:
         _LOGGER.warning("Station %s has no Refresh BLE Identity button", device_id)
         return
-    name = None
-    if text is not None:
-        states = await conn.command("get_states")
-        name = next(
-            (
-                s.get("state")
-                for s in states or []
-                if isinstance(s, dict) and s.get("entity_id") == text
-            ),
-            None,
-        )
+    states = {
+        s.get("entity_id"): s.get("state")
+        for s in await conn.command("get_states") or []
+        if isinstance(s, dict)
+    }
+    name = states.get(text) if text else None
     await _service(conn, "button", "press", button)
     if text is not None and name and name not in ("unknown", "unavailable"):
         await sleep(timing.after_refresh)
         await _service(conn, "text", "set_value", text, value=name)
+    if switch is not None and states.get(switch) == "off":
+        await _service(conn, "switch", "turn_on", switch)
 
 
 async def add_irk(

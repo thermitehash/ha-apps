@@ -18,6 +18,8 @@ person, or to nobody.
   either, **Remove** stops tracking a replaced phone (unlinks it and deletes
   its Private BLE Device entry; pairing again brings it back).
 - A person linked to more than one tracked device gets a warning on the page.
+- **Pairing station** card: status, Bluetooth name, start/stop advertising
+  and a new address, without opening ESPHome.
 - **Adds captured phones automatically**: when the station captures a phone,
   the app adds it to Private BLE Device and gives the station a new address
   for the next one. No token or YAML needed.

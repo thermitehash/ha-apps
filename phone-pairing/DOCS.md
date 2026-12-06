@@ -58,6 +58,18 @@ already tracked and nothing changes.
 | `auto_add` | `true` | Add each phone the station captures to Private BLE Device (see below). |
 | `log_level` | `info` | `debug`, `info`, `warning` or `error`. |
 
+## Pairing station card
+
+At the bottom of the page, one card per station (any ESPHome device with the
+IRK capture component): whether it's online and advertising, its Bluetooth
+name (**Rename**: 1–12 letters, numbers, spaces, `-` or `_`), **Start / Stop
+advertising** and **New address** (use it if a phone can't see the station).
+Flashing, firmware updates and the "Allow the device to perform Home Assistant
+actions" checkbox stay in ESPHome Builder and the ESPHome integration.
+
+A name set here lasts until the station restarts; the `ble_name` in its YAML
+is what it comes back with.
+
 ## Adding captured phones
 
 With **Add captured phones automatically** on, the app listens for the
