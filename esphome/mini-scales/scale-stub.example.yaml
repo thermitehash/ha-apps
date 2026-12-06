@@ -23,5 +23,5 @@ packages:
     ref: main
     files:
       - esphome/ble-presence/atom-lite-ble-proxy.yaml
-      - esphome/ble-presence/mini-scales.yaml
+      - esphome/mini-scales/mini-scales.yaml
     refresh: 0s
