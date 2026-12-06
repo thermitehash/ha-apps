@@ -1,8 +1,9 @@
 # Room Bluetooth proxy for Bermuda (BLE room presence): M5Stack ATOM Lite (C008).
 #
 # Used as a remote package from ESPHome Builder. Each room gets a small stub
-# that sets name, friendly_name, its HA area and its own API key, then includes this
-# file (see README.md). One ATOM Lite per room you want Bermuda to tell apart.
+# that sets name, friendly_name and its own API key, then includes this
+# file (see README.md). The room is picked when the device is added in HA.
+# One ATOM Lite per room you want Bermuda to tell apart.
 #
 # Settings follow the Bermuda wiki "ESPHome Configurations" page:
 # esp-idf framework, active scan, interval/window 320/300 ms (never 1:1 on
