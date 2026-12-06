@@ -1,0 +1,20 @@
+# Per-room stub for ESPHome Builder. Copy once per ATOM Lite, change the
+# two substitutions, the area and the API key (Builder generates one when you create
+# the device: keep that key here).
+substitutions:
+  name: ble-proxy-kitchen
+  friendly_name: BLE Proxy Kitchen
+
+esphome:
+  area: Kitchen
+
+api:
+  encryption:
+    key: !secret ble_proxy_kitchen_api_key
+
+packages:
+  ble_proxy:
+    url: https://github.com/thermitehash/ha-apps
+    ref: main
+    files: [esphome/ble-presence/atom-lite-ble-proxy.yaml]
+    refresh: 0s

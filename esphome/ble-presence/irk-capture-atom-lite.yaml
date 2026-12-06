@@ -1,0 +1,49 @@
+# iPhone identity-key (IRK) capture helper on an M5Stack ATOM Lite (C008).
+#
+# Paste this whole file into ESPHome Builder as a new device, flash it to ONE
+# ATOM Lite over USB, pair each iPhone / Apple Watch with it, copy the IRK
+# into Home Assistant's Private BLE Device integration, then reflash the same
+# ATOM Lite as a room proxy (atom-lite-ble-proxy.yaml). The helper cannot be
+# a Bluetooth proxy at the same time.
+#
+# Uses Derek Seaman's irk-capture package (needs esp-idf and ESPHome 2026.7+):
+# https://github.com/DerekSeaman/irk-capture
+
+substitutions:
+  name: irk-capture
+  friendly_name: IRK Capture
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+
+esp32:
+  board: m5stack-atom
+  variant: esp32
+  framework:
+    type: esp-idf
+
+logger:
+
+api:
+  encryption:
+    key: !secret irk_capture_api_key
+
+ota:
+  - platform: esphome
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: ${name}
+    password: !secret ble_proxy_fallback_password
+
+captive_portal:
+
+packages:
+  irk_capture:
+    url: https://github.com/DerekSeaman/irk-capture
+    ref: main
+    files: ["ESPHome Devices/irk-capture-base.yaml"]
+    refresh: always

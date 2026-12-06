@@ -1,0 +1,66 @@
+# BLE room presence (Bermuda)
+
+Room-level presence for phones in Home Assistant: one M5Stack ATOM Lite
+(Mouser 170-C008) per room runs as an ESPHome Bluetooth proxy, the
+[Bermuda](https://github.com/agittins/bermuda) integration (Marketplace/HACS)
+turns their signal readings into an area per device, and Home Assistant's
+built-in **Private BLE Device** integration lets Bermuda follow iPhones,
+whose Bluetooth address changes every few minutes.
+
+No soldering: each ATOM Lite only needs a USB-C cable and a USB charger.
+
+| File | What it is |
+|---|---|
+| `atom-lite-ble-proxy.yaml` | Shared room-proxy config, used as a remote package |
+| `room-stub.example.yaml` | Per-room device config to paste into ESPHome Builder |
+| `irk-capture-atom-lite.yaml` | One-off helper that captures an iPhone's identity key (IRK) |
+| `secrets.yaml.example` | Secrets the files above expect |
+
+## 1. Capture each iPhone's identity key (one ATOM Lite, once)
+
+1. In ESPHome Builder: **New device** → skip the wizard → paste
+   `irk-capture-atom-lite.yaml`. Add `irk_capture_api_key` and
+   `ble_proxy_fallback_password` to secrets (Builder's **Secrets** button).
+2. Plug the ATOM Lite into the computer and **Install → Plug into this
+   computer** (the first flash must be over USB).
+3. Adopt it in HA (Settings → Devices & services → ESPHome).
+4. On the device page select the **Heart Sensor** profile. On the iPhone:
+   Settings → Bluetooth → tap **IRK Capture** → Pair.
+5. Copy the value of the **IRK** sensor. Repeat for each phone / Apple Watch
+   (forget the earlier pairing first).
+6. For each key: Settings → Devices & services → **Add integration →
+   Private BLE Device** → paste the IRK. It finishes once a proxy has seen
+   that phone, so do this after step 2 below if it reports "not found".
+
+Treat IRKs like passwords: they let anything near the house recognise that
+phone. Paste them only into the HA UI.
+
+## 2. Turn every ATOM Lite into a room proxy
+
+For each ATOM Lite (including the helper once you are done with it):
+
+1. ESPHome Builder → **New device** named `ble-proxy-<room>` → replace its YAML
+   with `room-stub.example.yaml`, changing `name`, `friendly_name`, `area`
+   and the API-key secret name. Keep the API key Builder generated.
+2. Install over USB the first time, OTA after that.
+3. Adopt it in HA. The proxy appears under Settings → Bluetooth.
+
+Place proxies in the rooms you most want to tell apart, roughly in the middle
+of each, not all along one hallway. Avoid metal cabinets and the back of TVs.
+
+## 3. Bermuda
+
+Bermuda is installed from the Marketplace. Add it under Settings → Devices &
+services → **Add integration → Bermuda BLE Trilateration**, then in its
+**Configure** options select the Private BLE Devices to track. Each tracked
+phone gets an **Area** sensor and per-proxy distance sensors.
+
+Tuning: if a phone flips between neighbouring rooms, raise Bermuda's
+smoothing samples or add a proxy in the room it should resolve to.
+
+## Notes
+
+- The ATOM Echo noise meters must **not** run `bluetooth_proxy`: ESPHome
+  warns that audio and Bluetooth on the same chip are unstable.
+- Remote package `refresh: 0s` means Builder fetches `main` on every
+  install, the same as the linking station.
