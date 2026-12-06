@@ -1,6 +1,6 @@
 # https://developers.home-assistant.io/docs/apps/configuration
 name: Phone Pairing
-version: "0.2.0"
+version: "0.2.1"
 slug: phone_pairing
 description: >-
   One page to name phones and iPads captured by the IRK pairing station and

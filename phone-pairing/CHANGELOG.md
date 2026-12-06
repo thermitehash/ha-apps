@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+
+- **Fix: the page showed "Connection closed (ERROR)" on a real Home
+  Assistant.** Its list of states and registry entries is larger than the
+  4 MiB the websocket client accepted by default; the limit is lifted.
+
 ## 0.2.0
 
 **The app adds captured phones itself: no token, no REST commands, no

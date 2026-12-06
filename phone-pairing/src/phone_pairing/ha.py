@@ -47,8 +47,12 @@ class Connection:
         """Connect and authenticate."""
         self._session = aiohttp.ClientSession()
         try:
+            # max_msg_size=0: a real install's get_states / registry lists are
+            # far above aiohttp's 4 MiB default.
             self._ws = await self._session.ws_connect(
-                self.url, timeout=aiohttp.ClientWSTimeout(ws_close=self._timeout)
+                self.url,
+                timeout=aiohttp.ClientWSTimeout(ws_close=self._timeout),
+                max_msg_size=0,
             )
             hello = await self._receive()
             if hello.get("type") != "auth_required":

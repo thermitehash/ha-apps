@@ -247,7 +247,7 @@ class FakeHA:
         raise ValueError(f"unknown command {kind}")
 
     async def websocket(self, request: web.Request) -> web.WebSocketResponse:
-        ws = web.WebSocketResponse()
+        ws = web.WebSocketResponse(max_msg_size=0)
         await ws.prepare(request)
         await ws.send_json({"type": "auth_required"})
         auth = await ws.receive_json()

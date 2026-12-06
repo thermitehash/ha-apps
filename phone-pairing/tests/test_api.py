@@ -281,3 +281,13 @@ async def test_station_rejects(
     assert resp.status == 400
     assert error in (await resp.json())["error"]
     assert not any(k == "call_service" for k, _ in rig.fake.calls)
+
+
+async def test_large_home_assistant_answers(rig: Rig) -> None:
+    # A real install's get_states is well over aiohttp's 4 MiB default.
+    rig.fake.data["states"] += [
+        {"entity_id": f"sensor.filler_{i}", "state": "x" * 1000} for i in range(6000)
+    ]
+    resp = await rig.client.get("/api/phones")
+    assert resp.status == 200
+    assert len((await resp.json())["phones"]) == 2
