@@ -1,7 +1,7 @@
 # BLE room presence (Bermuda)
 
 Room-level presence for phones in Home Assistant: one M5Stack ATOM Lite
-(Mouser 170-C008) per room runs as an ESPHome Bluetooth proxy, the
+(Mouser 170-C008) or AtomS3 Lite (C124) per room runs as an ESPHome Bluetooth proxy, the
 [Bermuda](https://github.com/agittins/bermuda) integration (Marketplace/HACS)
 turns their signal readings into an area per device, and Home Assistant's
 built-in **Private BLE Device** integration lets Bermuda follow iPhones,

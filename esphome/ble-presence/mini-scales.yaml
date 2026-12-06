@@ -17,7 +17,7 @@
 #   platform → Tare → put a known weight on it → set "Calibration weight" to
 #   that weight in grams → press Calibrate.
 #
-# Grove (PORT.A) on the ATOM Lite: G26 = SDA (yellow), G32 = SCL (white).
+# Grove (PORT.A): ATOM Lite G26 = SDA, G32 = SCL; AtomS3 Lite G2 = SDA, G1 = SCL.
 
 substitutions:
   scale_name: Scale

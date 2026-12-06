@@ -5,6 +5,12 @@
 substitutions:
   name: ble-proxy-kitchen
   friendly_name: BLE Proxy Kitchen
+  # AtomS3 Lite (C124) instead of ATOM Lite: uncomment these five.
+  # board: m5stack-atoms3
+  # variant: esp32s3
+  # led_pin: GPIO35
+  # led_chipset: WS2812
+  # button_pin: GPIO41
 
 api:
   encryption:
