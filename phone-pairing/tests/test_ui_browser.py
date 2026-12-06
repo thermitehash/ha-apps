@@ -31,7 +31,10 @@ async def test_page(rig: Rig, scheme: str, size: tuple[int, int]) -> None:
                 viewport={"width": size[0], "height": size[1]}, color_scheme=scheme
             )
             errors: list[str] = []
-            page.on("console", lambda m: m.type == "error" and errors.append(m.text))
+            page.on(
+                "console",
+                lambda m: errors.append(m.text) if m.type == "error" else None,
+            )
             page.on("pageerror", lambda e: errors.append(str(e)))
             await page.goto(url)
             card = page.locator('[data-device="dev_new"]')
