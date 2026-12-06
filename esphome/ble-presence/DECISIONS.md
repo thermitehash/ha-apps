@@ -10,11 +10,6 @@
   than buying a dedicated board.
 - 2026-12-06: Room is not set in YAML; it is picked when the device is added
   in HA (Heather's preference), so one stub fits every room.
-- 2026-12-06: Mini Scales read through ESPHome `i2c_device` lambdas (no
-  native component). Calibrate scales the unit's stored gap by
-  measured/known, so it needs no raw-ADC bookkeeping and survives reboots.
-- 2026-12-06: Scale weight publishes on a 1 g change or every 5 min, to keep
-  history small while still catching items taken out.
 - 2026-12-06: One proxy config for both ATOM Lite and AtomS3 Lite (board and
   pins as substitutions), so the spare AtomS3 Lites from the Nov 21 DigiKey
   order can be used as proxies too.

@@ -15,7 +15,8 @@ Home Assistant apps by thermitehash.
 | Device | What it does |
 |---|---|
 | [Linking station](esphome/linking-station/) | Kroger wall scanner + RFID linking for Pantry Hub. |
-| [BLE room presence](esphome/ble-presence/) | M5Stack ATOM Lite Bluetooth proxies for Bermuda, plus an iPhone identity-key capture helper. |
+| [BLE room presence](esphome/ble-presence/) | M5Stack ATOM Lite / AtomS3 Lite Bluetooth proxies for Bermuda, plus an iPhone identity-key capture helper. |
+| [Mini Scales](esphome/mini-scales/) | M5Stack Mini Scales (U177) weight sensor package for an ATOM's Grove port. |
 
 ## What it does
 

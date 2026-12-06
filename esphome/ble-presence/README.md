@@ -13,8 +13,6 @@ No soldering: each ATOM Lite only needs a USB-C cable and a USB charger.
 |---|---|
 | `atom-lite-ble-proxy.yaml` | Shared room-proxy config, used as a remote package |
 | `room-stub.example.yaml` | Per-room device config to paste into ESPHome Builder |
-| `mini-scales.yaml` | Optional package: M5Stack Mini Scales (U177) on the Grove port |
-| `scale-stub.example.yaml` | Room proxy + scale in one ATOM Lite |
 | `irk-capture-atom-lite.yaml` | One-off helper that captures an iPhone's identity key (IRK) |
 | `secrets.yaml.example` | Secrets the files above expect |
 
@@ -63,16 +61,8 @@ phone gets an **Area** sensor and per-proxy distance sensors.
 Tuning: if a phone flips between neighbouring rooms, raise Bermuda's
 smoothing samples or add a proxy in the room it should resolve to.
 
-## 4. Mini Scales (optional)
-
-Plug the scale into the ATOM Lite's Grove port and use
-`scale-stub.example.yaml` instead of the room stub: the ATOM Lite stays a
-room proxy and also reports `<name> weight` in grams. Entities: weight,
-Tare, Calibrate, Calibration weight, calibration factor, firmware, raw ADC
-(disabled). Calibrate once: empty → **Tare** → known weight on → set
-**Calibration weight** → **Calibrate**. The calibration is stored in the
-scale itself; the tare is not, so the scale zeros at power-up (re-tare
-with the platform empty after a power cut).
+A room proxy can also host a Mini Scales unit on its Grove port: see
+[`../mini-scales/`](../mini-scales/).
 
 ## Notes
 

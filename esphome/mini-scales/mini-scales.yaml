@@ -1,6 +1,6 @@
 # M5Stack Unit Mini Scales (U177, 5 kg) on an ATOM Lite's Grove port.
 #
-# Add as a second package next to the room proxy (see README.md). The unit
+# Add as a package to any ESPHome device with a Grove port (see README.md). The unit
 # has its own STM32 + HX711 and answers on I2C 0x26; ESPHome has no built-in
 # component for it, so this reads its registers directly (register map from
 # m5stack/M5Unit-Miniscale and its internal firmware):
