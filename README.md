@@ -9,6 +9,7 @@ Home Assistant apps by thermitehash.
 | App | What it does |
 |---|---|
 | [Pantry Hub](pantry-hub/) | RFID pantry inventory: Chainway UR4 reads become Grocy stock, with a barcode + RFID linking station. |
+| [Phone Pairing](phone-pairing/) | One page to name phones captured by the IRK pairing station and link each to a person (or nobody). |
 
 ## ESPHome devices
 

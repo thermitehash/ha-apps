@@ -1,0 +1,7 @@
+#!/usr/bin/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Start Phone Pairing (ingress web page on port 8099).
+# ==============================================================================
+bashio::log.info "Starting Phone Pairing"
+exec python3 -m phone_pairing

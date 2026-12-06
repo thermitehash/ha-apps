@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Phone Pairing</title>
+<style>
+  :root {
+    --bg: #fafafa; --card: #fff; --text: #212121; --muted: #616161;
+    --line: #e0e0e0; --accent: #03a9f4; --accent-text: #fff;
+    --warn-bg: #fff4e5; --warn: #8a4b00; --danger: #c62828; --ok: #2e7d32;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111; --card: #1c1c1c; --text: #e1e1e1; --muted: #9e9e9e;
+      --line: #333; --accent: #4fc3f7; --accent-text: #00121a;
+      --warn-bg: #3a2a10; --warn: #ffcc80; --danger: #ef9a9a; --ok: #a5d6a7;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 22px; margin: 4px 0 4px; }
+  h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .04em;
+       color: var(--muted); margin: 24px 0 8px; }
+  p.lead { color: var(--muted); margin: 0 0 8px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+          padding: 14px; margin: 0 0 12px; }
+  .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .title { font-weight: 600; flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .pill { font-size: 13px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line);
+          color: var(--muted); white-space: nowrap; }
+  .pill.home { color: var(--ok); border-color: currentColor; }
+  .sub { color: var(--muted); font-size: 14px; margin-top: 4px; }
+  label { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 4px; }
+  input, select { width: 100%; font: inherit; color: var(--text); background: var(--bg);
+                  border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+  button { font: inherit; border-radius: 8px; padding: 10px 16px; cursor: pointer;
+           border: 1px solid var(--line); background: transparent; color: var(--text); }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent);
+                   font-weight: 600; }
+  button.danger { color: var(--danger); }
+  button:disabled { opacity: .5; cursor: default; }
+  .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; flex-wrap: wrap; }
+  .warn { background: var(--warn-bg); color: var(--warn); border-radius: 12px; padding: 12px 14px;
+          margin: 0 0 12px; }
+  .msg { font-size: 14px; margin-top: 8px; }
+  .msg:empty { display: none; }
+  .msg.err { color: var(--danger); }
+  .empty { color: var(--muted); }
+  footer { color: var(--muted); font-size: 12px; text-align: center; margin: 24px 0 8px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Phone Pairing</h1>
+  <p class="lead">Name each phone or iPad paired at <strong>WoodbinePair</strong>. Link it to a
+    person only if it is the device they always carry. Leave work phones and iPads with
+    <em>Nobody</em>: they still show which room they're in, but never mark anyone home.</p>
+  <div id="error" class="msg err" role="alert"></div>
+  <div id="warnings"></div>
+  <h2>New</h2>
+  <div id="new"><p class="empty">Loading…</p></div>
+  <h2>Tracked</h2>
+  <div id="named"></div>
+  <footer>Phone Pairing __VERSION__</footer>
+</main>
+<script id="boot" type="application/json" data-boot="__BOOT__"></script>
+<script>
+"use strict";
+const BOOT = JSON.parse(document.getElementById("boot").dataset.boot);
+let view = { phones: [], people: [] };
+let editing = new Set();
+
+async function api(path, body) {
+  const opts = body === undefined ? {} : {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-CSRF": BOOT.csrf },
+    body: JSON.stringify(body),
+  };
+  const resp = await fetch(BOOT.base + path, opts);
+  let data = null;
+  try { data = await resp.json(); } catch (e) { /* not JSON */ }
+  if (!resp.ok) throw new Error((data && data.error) || ("HTTP " + resp.status));
+  return data;
+}
+
+function el(tag, attrs, ...kids) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") node.className = v;
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else if (v !== false && v !== null && v !== undefined) node.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids) if (kid !== null && kid !== undefined)
+    node.append(kid instanceof Node ? kid : String(kid));
+  return node;
+}
+
+function personName(id) {
+  const p = view.people.find(x => x.id === id);
+  return p ? p.name : "?";
+}
+
+function pairedLabel(ts) {
+  if (!ts) return "Just paired";
+  const when = new Date(ts * 1000);
+  const time = when.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const today = new Date();
+  const yesterday = new Date(today); yesterday.setDate(today.getDate() - 1);
+  const day = when.toDateString() === today.toDateString() ? "today"
+    : when.toDateString() === yesterday.toDateString() ? "yesterday"
+    : when.toLocaleDateString([], { month: "short", day: "numeric" });
+  return "Paired " + time + " " + day;
+}
+
+function stateLabel(s) {
+  return s === "home" ? "Home" : s === "not_home" ? "Away" : s;
+}
+
+function form(phone) {
+  const id = "p-" + phone.device_id;
+  const name = el("input", { id: id + "-name", maxlength: "80", autocomplete: "off",
+    placeholder: "e.g. Grandma's iPhone", value: phone.named ? phone.name : "" });
+  const select = el("select", { id: id + "-person" },
+    el("option", { value: "" }, "Nobody (work phone, iPad, shared)"),
+    ...view.people.map(p => el("option",
+      { value: p.id, selected: phone.person_ids[0] === p.id }, p.name)));
+  const msg = el("div", { class: "msg" });
+  const save = el("button", { class: "primary", type: "submit" }, "Save");
+  const f = el("form", { onsubmit: async (ev) => {
+      ev.preventDefault();
+      save.disabled = true; msg.className = "msg"; msg.textContent = "Saving…";
+      try {
+        view = await api("/api/phones/" + phone.device_id,
+          { name: name.value, person_id: select.value || null });
+        editing.delete(phone.device_id);
+        render();
+      } catch (e) {
+        msg.className = "msg err"; msg.textContent = e.message; save.disabled = false;
+      }
+    } },
+    el("label", { for: name.id }, "Name"), name,
+    el("label", { for: select.id }, "Person who always carries it"), select,
+    msg,
+    el("div", { class: "actions" },
+      phone.named ? el("button", { type: "button", onclick: () => {
+        editing.delete(phone.device_id); render(); } }, "Cancel") : null,
+      save));
+  return f;
+}
+
+async function removePhone(phone, msg) {
+  if (!confirm("Stop tracking " + phone.name + "? Use this for a replaced phone. " +
+               "Pairing it again at WoodbinePair brings it back.")) return;
+  msg.className = "msg"; msg.textContent = "Removing…";
+  try { view = await api("/api/phones/" + phone.device_id + "/remove", {}); render(); }
+  catch (e) { msg.className = "msg err"; msg.textContent = e.message; }
+}
+
+function card(phone) {
+  const head = el("div", { class: "row" },
+    el("span", { class: "title" }, phone.name),
+    el("span", { class: "pill" + (phone.state === "home" ? " home" : "") }, stateLabel(phone.state)));
+  if (!phone.named || editing.has(phone.device_id)) {
+    return el("div", { class: "card", "data-device": phone.device_id }, head,
+      phone.named ? null : el("div", { class: "sub" }, pairedLabel(phone.paired_at)), form(phone));
+  }
+  const msg = el("div", { class: "msg" });
+  const who = phone.person_ids.length ? phone.person_ids.map(personName).join(", ") : "Nobody";
+  return el("div", { class: "card", "data-device": phone.device_id }, head,
+    el("div", { class: "sub" }, "Carried by: " + who), msg,
+    el("div", { class: "actions" },
+      el("button", { type: "button", class: "danger", onclick: () => removePhone(phone, msg) }, "Remove"),
+      el("button", { type: "button", onclick: () => { editing.add(phone.device_id); render(); } }, "Edit")));
+}
+
+function render() {
+  const fresh = view.phones.filter(p => !p.named);
+  const named = view.phones.filter(p => p.named);
+  const newBox = document.getElementById("new");
+  newBox.replaceChildren(...(fresh.length ? fresh.map(card)
+    : [el("p", { class: "empty" }, "Nothing waiting. Pair a phone at WoodbinePair and it shows up here.")]));
+  document.getElementById("named").replaceChildren(...(named.length ? named.map(card)
+    : [el("p", { class: "empty" }, "No named devices yet.")]));
+  const warnings = view.people.filter(p => p.phones.length > 1).map(p => {
+    const names = p.phones.map(t => (view.phones.find(x => x.tracker === t) || { name: t }).name);
+    return el("div", { class: "warn", role: "status" },
+      p.name + " is linked to " + names.join(" and ") + ". Only the device they always carry " +
+      "should be linked: edit the other one and set it to Nobody, or remove it if it was replaced.");
+  });
+  document.getElementById("warnings").replaceChildren(...warnings);
+}
+
+function busy() {
+  return [...document.querySelectorAll("#new form input")].some(i => i.value.trim() !== "")
+    || document.querySelector("form input:focus, form select:focus") !== null;
+}
+
+async function load(force) {
+  if (!force && busy()) return;
+  try {
+    view = await api("/api/phones");
+    document.getElementById("error").textContent = "";
+    render();
+  } catch (e) {
+    document.getElementById("error").textContent = "Couldn't load devices: " + e.message;
+  }
+}
+
+load(true);
+setInterval(() => { if (!document.hidden && editing.size === 0) load(); }, 10000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
+</script>
+</body>
+</html>

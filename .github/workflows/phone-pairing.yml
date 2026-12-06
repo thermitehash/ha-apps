@@ -1,0 +1,89 @@
+name: Phone Pairing
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "phone-pairing/**"
+      - ".github/workflows/phone-pairing.yml"
+  pull_request:
+    paths:
+      - "phone-pairing/**"
+      - ".github/workflows/phone-pairing.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: phone-pairing
+
+jobs:
+  test:
+    name: Lint, types, tests, UI smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: phone-pairing/pyproject.toml
+      - run: pip install -e ".[dev,ui]"
+      - run: ruff format --check .
+      - run: ruff check .
+      - run: mypy
+      - run: python -m playwright install --with-deps chromium
+      - name: Tests (API + browser at 390x844 / 1280x800, light and dark)
+        env:
+          PHONE_PAIRING_SCREENSHOTS: ${{ github.workspace }}/ui-screenshots
+        run: python -m pytest -q
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phone-pairing-screenshots
+          path: ui-screenshots/
+          if-no-files-found: warn
+
+  app-linter:
+    name: HA app linter
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v5
+      - uses: frenck/action-addon-linter@v2.21
+        with:
+          path: "./phone-pairing"
+
+  image:
+    name: Image builds and serves the page (${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            os: ubuntu-24.04
+          - arch: aarch64
+            os: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker build -t phone-pairing:test .
+      - name: Starts, answers on 8099, stops on SIGTERM
+        run: |
+          set -euo pipefail
+          docker run -d --name pp -e SUPERVISOR_TOKEN=smoke \
+            -e PHONE_PAIRING_ALLOW='*' -p 8099:8099 phone-pairing:test
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8099/ | grep -q "Phone Pairing"; then ok=1; break; fi
+            sleep 1
+          done
+          docker logs pp
+          test "${ok:-0}" = 1
+          docker stop -t 10 pp
+          docker logs pp 2>&1 | tail -5
+          docker logs pp 2>&1 | grep -q "Phone Pairing stopped"

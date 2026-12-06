@@ -1,0 +1,61 @@
+"""Entry point: read options, serve the ingress page until stopped."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+from importlib.metadata import PackageNotFoundError, version
+import json
+import logging
+import os
+from pathlib import Path
+import signal
+
+from .ha import SUPERVISOR_WS, HomeAssistant
+from .web import INGRESS_PROXY, PairingWeb
+
+OPTIONS = Path("/data/options.json")
+PORT = 8099
+
+
+def _version() -> str:
+    try:
+        return version("phone-pairing")
+    except PackageNotFoundError:
+        return "dev"
+
+
+async def run() -> None:
+    """Serve until SIGTERM/SIGINT."""
+    env = os.environ
+    token = env.get("PHONE_PAIRING_HA_TOKEN") or env.get("SUPERVISOR_TOKEN")
+    if not token:
+        raise SystemExit("No SUPERVISOR_TOKEN: enable homeassistant_api")
+    url = env.get("PHONE_PAIRING_HA_WS", SUPERVISOR_WS)
+    allow = frozenset(
+        filter(None, env.get("PHONE_PAIRING_ALLOW", INGRESS_PROXY).split(","))
+    )
+    page = PairingWeb(HomeAssistant(url, token), _version(), allow=allow)
+    await page.start("0.0.0.0", int(env.get("PHONE_PAIRING_PORT", PORT)))
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(sig, stop.set)
+    await stop.wait()
+    await page.stop()
+
+
+def main() -> None:
+    """Configure logging from the app options and run."""
+    level = "info"
+    if OPTIONS.is_file():
+        with contextlib.suppress(ValueError):
+            level = str(json.loads(OPTIONS.read_text()).get("log_level", level))
+    logging.basicConfig(
+        level=level.upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+    )
+    asyncio.run(run())
+
+
+if __name__ == "__main__":
+    main()

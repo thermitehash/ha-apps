@@ -1,0 +1,140 @@
+"""Home Assistant websocket client (one short connection per operation).
+
+Inside the app the Supervisor proxies Core at ``ws://supervisor/core/websocket``
+and accepts ``SUPERVISOR_TOKEN``. Renaming a device, editing a person and
+removing a config entry are websocket-only, so the app can't use REST here.
+"""
+
+from __future__ import annotations
+
+import itertools
+from types import TracebackType
+from typing import Any, Self
+
+import aiohttp
+
+SUPERVISOR_WS = "ws://supervisor/core/websocket"
+
+
+def rest_base(ws_url: str) -> str:
+    """Websocket URL -> REST API base (``.../core/websocket`` -> ``.../core/api``)."""
+    head, _, tail = ws_url.rstrip("/").rpartition("/")
+    scheme_fixed = head.replace("wss://", "https://", 1).replace("ws://", "http://", 1)
+    if tail != "websocket":
+        raise ValueError(f"Not a websocket URL: {ws_url}")
+    return scheme_fixed + ("/api" if scheme_fixed.endswith("/core") else "")
+
+
+class HomeAssistantError(Exception):
+    """Home Assistant could not be reached or answered with an error."""
+
+
+class Connection:
+    """An authenticated websocket session; use ``async with``."""
+
+    def __init__(self, url: str, token: str, *, timeout: float = 15.0) -> None:
+        """Create; connects on enter."""
+        self.url = url
+        self._token = token
+        self._timeout = timeout
+        self._session: aiohttp.ClientSession | None = None
+        self._ws: aiohttp.ClientWebSocketResponse | None = None
+        self._ids = itertools.count(1)
+
+    async def __aenter__(self) -> Self:
+        """Connect and authenticate."""
+        self._session = aiohttp.ClientSession()
+        try:
+            self._ws = await self._session.ws_connect(
+                self.url, timeout=aiohttp.ClientWSTimeout(ws_close=self._timeout)
+            )
+            hello = await self._receive()
+            if hello.get("type") != "auth_required":
+                raise HomeAssistantError(f"Unexpected greeting: {hello.get('type')}")
+            await self._ws.send_json({"type": "auth", "access_token": self._token})
+            answer = await self._receive()
+            if answer.get("type") != "auth_ok":
+                raise HomeAssistantError("Home Assistant refused the token")
+        except (aiohttp.ClientError, TimeoutError) as err:
+            await self._close()
+            raise HomeAssistantError(f"Could not connect: {err!r}") from err
+        except HomeAssistantError:
+            await self._close()
+            raise
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        """Close the connection."""
+        await self._close()
+
+    async def _close(self) -> None:
+        if self._ws is not None:
+            await self._ws.close()
+            self._ws = None
+        if self._session is not None:
+            await self._session.close()
+            self._session = None
+
+    async def _receive(self) -> dict[str, Any]:
+        assert self._ws is not None
+        msg = await self._ws.receive(timeout=self._timeout)
+        if msg.type != aiohttp.WSMsgType.TEXT:
+            raise HomeAssistantError(f"Connection closed ({msg.type.name})")
+        data = msg.json()
+        if not isinstance(data, dict):
+            raise HomeAssistantError("Malformed message")
+        return data
+
+    async def command(self, type_: str, **fields: Any) -> Any:
+        """Send one command and return its result."""
+        assert self._ws is not None
+        msg_id = next(self._ids)
+        try:
+            await self._ws.send_json({"id": msg_id, "type": type_, **fields})
+            while True:
+                answer = await self._receive()
+                if answer.get("id") == msg_id and answer.get("type") == "result":
+                    break
+        except (aiohttp.ClientError, TimeoutError) as err:
+            raise HomeAssistantError(f"{type_} failed: {err!r}") from err
+        if not answer.get("success"):
+            error = answer.get("error") or {}
+            raise HomeAssistantError(
+                f"{type_}: {error.get('message') or error.get('code') or 'failed'}"
+            )
+        return answer.get("result")
+
+    async def delete_entry(self, entry_id: str) -> None:
+        """Delete a config entry through Core's REST API."""
+        assert self._session is not None
+        url = f"{rest_base(self.url)}/config/config_entries/entry/{entry_id}"
+        try:
+            async with self._session.delete(
+                url,
+                headers={"Authorization": f"Bearer {self._token}"},
+                timeout=aiohttp.ClientTimeout(total=self._timeout),
+            ) as resp:
+                if resp.status >= 400:
+                    raise HomeAssistantError(
+                        f"Removing the device failed (HTTP {resp.status})"
+                    )
+        except (aiohttp.ClientError, TimeoutError) as err:
+            raise HomeAssistantError(f"Removing the device failed: {err!r}") from err
+
+
+class HomeAssistant:
+    """Opens a :class:`Connection` per operation."""
+
+    def __init__(self, url: str, token: str) -> None:
+        """Remember where Core is."""
+        self.url = url
+        self._token = token
+
+    def connect(self) -> Connection:
+        """Return an unopened connection (``async with ha.connect() as c``)."""
+        return Connection(self.url, self._token)
