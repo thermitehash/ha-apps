@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.2.0
+
+**The app adds captured phones itself: no token, no REST commands, no
+auto-add automation.**
+
+- Listens for the pairing station's `esphome.irk_captured` events. For a
+  verified capture it gives the station a new Bluetooth address (keeping its
+  name, so phones that paired before still see it) and adds the phone to
+  Private BLE Device, retrying for up to 10 minutes until a Bluetooth scanner
+  has heard it.
+- Notifications only when something needs you: "Phone already tracked",
+  "Phone not added" (with the reason) or "Phone capture not verified". The
+  key is never logged or shown.
+- New option **Add captured phones automatically** (`auto_add`, on by
+  default).
+- Replaces the `irk_flow_start` / `irk_flow_submit` REST commands, the
+  `ha_api_auth` secret and its long-lived token, and the "auto-add captured
+  phones" automation. Remove those after installing 0.2.0 (DOCS.md, "Moving
+  from the automation").
+
 ## 0.1.0
 
 **First release: name captured phones and link them to people on one page.**

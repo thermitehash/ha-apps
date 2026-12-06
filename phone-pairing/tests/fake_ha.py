@@ -56,6 +56,16 @@ def sample() -> dict[str, Any]:
                 "platform": "zwave_js",
                 "device_id": "dev_other",
             },
+            {
+                "entity_id": "button.irk_capture_refresh_ble_identity",
+                "platform": "esphome",
+                "device_id": "dev_station",
+            },
+            {
+                "entity_id": "text.irk_capture_ble_device_name",
+                "platform": "esphome",
+                "device_id": "dev_station",
+            },
         ],
         "persons": [
             {
@@ -75,6 +85,7 @@ def sample() -> dict[str, Any]:
                 "entity_id": "device_tracker.private_ble_device_0a1b2c",
                 "state": "not_home",
             },
+            {"entity_id": "text.irk_capture_ble_device_name", "state": "WoodbinePair"},
         ],
     }
 
@@ -91,6 +102,71 @@ class FakeHA:
         self.app.router.add_delete(
             "/api/config/config_entries/entry/{entry_id}", self.delete_entry
         )
+        self.app.router.add_post("/api/config/config_entries/flow", self.flow_start)
+        self.app.router.add_post(
+            "/api/config/config_entries/flow/{flow_id}", self.flow_submit
+        )
+        self.app.router.add_delete(
+            "/api/config/config_entries/flow/{flow_id}", self.flow_delete
+        )
+        #: Private BLE Device behaviour: IRKs already configured, and how many
+        #: submits answer irk_not_found before the phone is "heard".
+        self.known_irks: set[str] = set()
+        self.not_found_before_heard = 0
+        self.subscribers: list[web.WebSocketResponse] = []
+        self.subscribed = 0
+
+    def _authed(self, request: web.Request) -> bool:
+        return request.headers.get("Authorization") == f"Bearer {TOKEN}"
+
+    async def flow_start(self, request: web.Request) -> web.Response:
+        if not self._authed(request):
+            return web.Response(status=401)
+        body = await request.json()
+        self.calls.append(("flow start", body))
+        return web.json_response(
+            {
+                "type": "form",
+                "flow_id": "flow1",
+                "handler": body["handler"],
+                "step_id": "user",
+                "errors": {},
+            }
+        )
+
+    async def flow_submit(self, request: web.Request) -> web.Response:
+        if not self._authed(request):
+            return web.Response(status=401)
+        body = await request.json()
+        self.calls.append(("flow submit", {"flow_id": request.match_info["flow_id"]}))
+        irk = body["irk"]
+        if irk in self.known_irks:
+            return web.json_response({"type": "abort", "reason": "already_configured"})
+        if self.not_found_before_heard > 0:
+            self.not_found_before_heard -= 1
+            return web.json_response(
+                {
+                    "type": "form",
+                    "flow_id": "flow1",
+                    "errors": {"base": "irk_not_found"},
+                }
+            )
+        self.known_irks.add(irk)
+        return web.json_response({"type": "create_entry", "title": "AA:BB"})
+
+    async def flow_delete(self, request: web.Request) -> web.Response:
+        self.calls.append(("flow delete", {"flow_id": request.match_info["flow_id"]}))
+        return web.json_response({})
+
+    async def fire(self, event_type: str, data: dict[str, Any]) -> None:
+        for ws in list(self.subscribers):
+            await ws.send_json(
+                {
+                    "id": 1,
+                    "type": "event",
+                    "event": {"event_type": event_type, "data": data},
+                }
+            )
 
     async def delete_entry(self, request: web.Request) -> web.Response:
         if request.headers.get("Authorization") != f"Bearer {TOKEN}":
@@ -106,7 +182,7 @@ class FakeHA:
         ]
         return web.json_response({"require_restart": False})
 
-    def handle(self, msg: dict[str, Any]) -> Any:
+    def handle(self, msg: dict[str, Any]) -> Any:  # noqa: PLR0911
         kind = msg["type"]
         fields = {k: v for k, v in msg.items() if k not in ("id", "type")}
         self.calls.append((kind, fields))
@@ -127,6 +203,8 @@ class FakeHA:
                     dev["name_by_user"] = fields["name_by_user"]
                     return dev
             raise ValueError("device not found")
+        if kind == "call_service":
+            return {"context": {}}
         if kind == "person/update":
             for person in d["persons"]:
                 if person["id"] == fields["person_id"]:
@@ -148,6 +226,16 @@ class FakeHA:
         await ws.send_json({"type": "auth_ok"})
         async for raw in ws:
             msg = raw.json()
+            if msg["type"] == "subscribe_events":
+                self.calls.append(
+                    ("subscribe_events", {"event_type": msg["event_type"]})
+                )
+                self.subscribers.append(ws)
+                self.subscribed += 1
+                await ws.send_json(
+                    {"id": msg["id"], "type": "result", "success": True, "result": None}
+                )
+                continue
             try:
                 result = self.handle(msg)
             except ValueError as err:

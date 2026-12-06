@@ -146,7 +146,9 @@ The **Phone Pairing** app (`phone-pairing/`) stores nothing of its own and
 sends nothing anywhere. Through the Supervisor it reads your Home Assistant's
 device and entity registries, people and states, and changes only a device's
 name, a person's tracked devices, and (when you press Remove) deletes a
-Private BLE Device entry. It never reads Bluetooth identity keys.
+Private BLE Device entry. When the pairing station captures a phone's
+Bluetooth identity key, the app hands it straight to Private BLE Device; it
+never logs, stores or displays it.
 
 ## Children
 

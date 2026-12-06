@@ -7,7 +7,9 @@ removing a config entry are websocket-only, so the app can't use REST here.
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 import itertools
+import json
 from types import TracebackType
 from typing import Any, Self
 
@@ -108,6 +110,44 @@ class Connection:
                 f"{type_}: {error.get('message') or error.get('code') or 'failed'}"
             )
         return answer.get("result")
+
+    async def events(self, event_type: str) -> AsyncIterator[dict[str, Any]]:
+        """Subscribe to ``event_type`` and yield each event's ``data``.
+
+        Use a dedicated connection: commands can't share it while iterating.
+        """
+        await self.command("subscribe_events", event_type=event_type)
+        while True:
+            assert self._ws is not None
+            msg = await self._ws.receive()
+            if msg.type != aiohttp.WSMsgType.TEXT:
+                raise HomeAssistantError(f"Connection closed ({msg.type.name})")
+            body = msg.json()
+            if isinstance(body, dict) and body.get("type") == "event":
+                data = (body.get("event") or {}).get("data")
+                if isinstance(data, dict):
+                    yield data
+
+    async def rest(self, method: str, path: str, body: Any = None) -> Any:
+        """Call Core's REST API (``path`` below ``/api``); return the JSON."""
+        assert self._session is not None
+        try:
+            async with self._session.request(
+                method,
+                rest_base(self.url) + path,
+                json=body,
+                headers={"Authorization": f"Bearer {self._token}"},
+                timeout=aiohttp.ClientTimeout(total=self._timeout),
+            ) as resp:
+                text = await resp.text()
+                if resp.status >= 400:
+                    raise HomeAssistantError(f"{method} {path}: HTTP {resp.status}")
+        except (aiohttp.ClientError, TimeoutError) as err:
+            raise HomeAssistantError(f"{method} {path} failed: {err!r}") from err
+        try:
+            return json.loads(text) if text else None
+        except ValueError as err:
+            raise HomeAssistantError(f"{method} {path}: not JSON") from err
 
     async def delete_entry(self, entry_id: str) -> None:
         """Delete a config entry through Core's REST API."""

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 from importlib.metadata import PackageNotFoundError, version
 import json
 import logging
@@ -11,6 +10,7 @@ import os
 from pathlib import Path
 import signal
 
+from .autoadd import AutoAdd
 from .ha import SUPERVISOR_WS, HomeAssistant
 from .web import INGRESS_PROXY, PairingWeb
 
@@ -25,6 +25,16 @@ def _version() -> str:
         return "dev"
 
 
+def _options() -> dict[str, object]:
+    if OPTIONS.is_file():
+        try:
+            data = json.loads(OPTIONS.read_text())
+        except ValueError:
+            return {}
+        return data if isinstance(data, dict) else {}
+    return {}
+
+
 async def run() -> None:
     """Serve until SIGTERM/SIGINT."""
     env = os.environ
@@ -35,22 +45,25 @@ async def run() -> None:
     allow = frozenset(
         filter(None, env.get("PHONE_PAIRING_ALLOW", INGRESS_PROXY).split(","))
     )
-    page = PairingWeb(HomeAssistant(url, token), _version(), allow=allow)
+    ha = HomeAssistant(url, token)
+    page = PairingWeb(ha, _version(), allow=allow)
+    auto = AutoAdd(ha) if _options().get("auto_add", True) else None
+    if auto is not None:
+        auto.start()
     await page.start("0.0.0.0", int(env.get("PHONE_PAIRING_PORT", PORT)))
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
     await stop.wait()
+    if auto is not None:
+        await auto.stop()
     await page.stop()
 
 
 def main() -> None:
     """Configure logging from the app options and run."""
-    level = "info"
-    if OPTIONS.is_file():
-        with contextlib.suppress(ValueError):
-            level = str(json.loads(OPTIONS.read_text()).get("log_level", level))
+    level = str(_options().get("log_level", "info"))
     logging.basicConfig(
         level=level.upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
