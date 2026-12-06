@@ -10,6 +10,13 @@ Home Assistant apps by thermitehash.
 |---|---|
 | [Pantry Hub](pantry-hub/) | RFID pantry inventory: Chainway UR4 reads become Grocy stock, with a barcode + RFID linking station. |
 
+## ESPHome devices
+
+| Device | What it does |
+|---|---|
+| [Linking station](esphome/linking-station/) | Kroger wall scanner + RFID linking for Pantry Hub. |
+| [BLE room presence](esphome/ble-presence/) | M5Stack ATOM Lite Bluetooth proxies for Bermuda, plus an iPhone identity-key capture helper. |
+
 ## What it does
 
 Pantry Hub keeps your Grocy stock in step with what's actually in the pantry.

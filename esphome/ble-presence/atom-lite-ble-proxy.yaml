@@ -1,0 +1,96 @@
+# Room Bluetooth proxy for Bermuda (BLE room presence): M5Stack ATOM Lite (C008)
+# by default, or AtomS3 Lite (C124) with the substitutions in
+# room-stub.example.yaml.
+#
+# Used as a remote package from ESPHome Builder. Each room gets a small stub
+# that sets name, friendly_name and its own API key, then includes this
+# file (see README.md). The room is picked when the device is added in HA.
+# One ATOM Lite per room you want Bermuda to tell apart.
+#
+# Settings follow the Bermuda wiki "ESPHome Configurations" page:
+# esp-idf framework, active scan, interval/window 320/300 ms (never 1:1 on
+# Wi-Fi: the radio is shared and the API connection drops).
+#
+# The RGB LED (ATOM Lite SK6812 G27 / AtomS3 Lite WS2812 G35) stays off so a bedroom proxy doesn't glow at night.
+# The button (ATOM Lite G39 / AtomS3 Lite G41) is exposed in HA as a binary sensor; nothing uses it yet.
+
+substitutions:
+  name: ble-proxy-room
+  friendly_name: BLE Proxy Room
+  board: m5stack-atom
+  variant: esp32
+  led_pin: GPIO27
+  led_chipset: SK6812
+  button_pin: GPIO39
+  scan_interval: 320ms
+  scan_window: 300ms
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+  name_add_mac_suffix: false
+  project:
+    name: thermitehash.ble-proxy
+    version: "1.0.0"
+
+esp32:
+  board: ${board}
+  variant: ${variant}
+  framework:
+    type: esp-idf
+
+logger:
+  level: INFO
+
+ota:
+  - platform: esphome
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: ${name}
+    password: !secret ble_proxy_fallback_password
+
+captive_portal:
+
+esp32_ble_tracker:
+  scan_parameters:
+    active: true
+    interval: ${scan_interval}
+    window: ${scan_window}
+
+bluetooth_proxy:
+  active: true
+
+light:
+  - platform: esp32_rmt_led_strip
+    id: status_led
+    name: Status LED
+    pin: ${led_pin}
+    num_leds: 1
+    rgb_order: GRB
+    chipset: ${led_chipset}
+    restore_mode: ALWAYS_OFF
+    entity_category: config
+
+binary_sensor:
+  - platform: gpio
+    name: Button
+    pin:
+      number: ${button_pin}
+      inverted: true
+
+sensor:
+  - platform: wifi_signal
+    name: Wi-Fi signal
+    update_interval: 60s
+    entity_category: diagnostic
+  - platform: uptime
+    name: Uptime
+    entity_category: diagnostic
+
+button:
+  - platform: restart
+    name: Restart
+    entity_category: config
