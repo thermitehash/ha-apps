@@ -140,6 +140,14 @@ to fix problems.
 - **Us**: we hold no data about you, so there is nothing for us to delete.
   If you open a GitHub issue, you can edit or delete what you wrote there.
 
+## Phone Pairing
+
+The **Phone Pairing** app (`phone-pairing/`) stores nothing of its own and
+sends nothing anywhere. Through the Supervisor it reads your Home Assistant's
+device and entity registries, people and states, and changes only a device's
+name, a person's tracked devices, and (when you press Remove) deletes a
+Private BLE Device entry. It never reads Bluetooth identity keys.
+
 ## Children
 
 Pantry Hub and the iOS app are not directed at children under 13, and we

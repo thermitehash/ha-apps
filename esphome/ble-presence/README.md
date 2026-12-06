@@ -35,6 +35,57 @@ No soldering: each ATOM Lite only needs a USB-C cable and a USB charger.
 Treat IRKs like passwords: they let anything near the house recognise that
 phone. Paste them only into the HA UI.
 
+## 1b. Permanent pairing station (automatic adding)
+
+Instead of copying keys by hand, the capture helper can stay plugged in as a
+pairing station that guests and family pair with once:
+
+1. In the helper's YAML, give it a friendly Bluetooth name (12 characters at
+   most; the IRK capture component cuts longer ones) and keep it across
+   restarts:
+
+   ```yaml
+   irk_capture:
+     ble_name: "WoodbinePair"
+   ```
+
+2. ESPHome integration → helper → **Configure** → tick **Allow the device to
+   perform Home Assistant actions** (the capture fires `esphome.irk_captured`).
+3. A long-lived token in `secrets.yaml` as `ha_api_auth: "Bearer <token>"`, and
+   two REST commands under `rest_command:` in `configuration.yaml` (Private BLE
+   Device can only be added through its config flow):
+
+   ```yaml
+   rest_command:
+     irk_flow_start:
+       url: http://localhost:8123/api/config/config_entries/flow
+       method: POST
+       headers:
+         Authorization: !secret ha_api_auth
+       content_type: application/json
+       payload: '{"handler": "private_ble_device"}'
+     irk_flow_submit:
+       url: "http://localhost:8123/api/config/config_entries/flow/{{ flow_id }}"
+       method: POST
+       headers:
+         Authorization: !secret ha_api_auth
+       content_type: application/json
+       payload: '{"irk": "{{ irk }}"}'
+   ```
+
+4. Two automations (created in the HA UI):
+   - **IRK Capture: auto-add captured phones to Private BLE Device** — on a
+     verified capture: rotate the station's address and restore its name (so
+     re-pairing phones still see it), start the flow, submit the key, retry
+     up to 10 minutes while no proxy has heard the phone yet. Notifies on
+     failure and on "already tracked". Never puts the key in a notification.
+   - **IRK Capture: remind to name tracked phones** — a persistent
+     notification per unnamed Private BLE device (linking to the
+     [Phone Pairing](../../phone-pairing/) app), re-created after restarts, and
+     one per person linked to more than one tracked device.
+
+Name the device and pick who carries it in the **Phone Pairing** app.
+
 ## 2. Turn every ATOM Lite into a room proxy
 
 For each ATOM Lite (including the helper once you are done with it):
