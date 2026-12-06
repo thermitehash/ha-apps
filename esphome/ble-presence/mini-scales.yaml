@@ -1,0 +1,157 @@
+# M5Stack Unit Mini Scales (U177, 5 kg) on an ATOM Lite's Grove port.
+#
+# Add as a second package next to the room proxy (see README.md). The unit
+# has its own STM32 + HX711 and answers on I2C 0x26; ESPHome has no built-in
+# component for it, so this reads its registers directly (register map from
+# m5stack/M5Unit-Miniscale and its internal firmware):
+#   0x00 raw ADC (int32 LE)      0x10 weight in grams (float LE)
+#   0x30 RGB LED (r, g, b)       0x40 gap = ADC counts per gram (float LE,
+#   0x50 write 1 = tare               saved in the unit's flash; default 400)
+#   0xFE firmware version
+#
+# Behaviour worth knowing:
+# - The unit tares itself at power-up and does not remember the tare, so after
+#   a power cut it reads 0 with whatever is on it. Re-tare with the Tare button
+#   (in HA) or the button on the unit with the platform empty.
+# - Calibration (gap) does survive power cuts. To calibrate: empty the
+#   platform → Tare → put a known weight on it → set "Calibration weight" to
+#   that weight in grams → press Calibrate.
+#
+# Grove (PORT.A) on the ATOM Lite: G26 = SDA (yellow), G32 = SCL (white).
+
+substitutions:
+  scale_name: Scale
+  scale_sda: GPIO26
+  scale_scl: GPIO32
+
+i2c:
+  - id: scale_bus
+    sda: ${scale_sda}
+    scl: ${scale_scl}
+    frequency: 100kHz
+    scan: true
+
+i2c_device:
+  id: mini_scale
+  i2c_id: scale_bus
+  address: 0x26
+
+esphome:
+  on_boot:
+    priority: -100
+    then:
+      # The unit runs a rainbow at power-up; turn its LED off.
+      - lambda: |-
+          uint8_t off[3] = {0, 0, 0};
+          id(mini_scale).write_bytes(0x30, off, 3);
+
+sensor:
+  - platform: template
+    id: scale_weight
+    name: ${scale_name} weight
+    unit_of_measurement: g
+    device_class: weight
+    state_class: measurement
+    accuracy_decimals: 1
+    update_interval: 1s
+    lambda: |-
+      uint8_t b[4];
+      if (!id(mini_scale).read_bytes(0x10, b, 4)) return NAN;
+      float grams;
+      memcpy(&grams, b, 4);
+      return grams;
+    filters:
+      - or:
+          - delta: 1.0
+          - throttle: 300s
+  - platform: template
+    id: scale_gap
+    name: ${scale_name} calibration factor
+    entity_category: diagnostic
+    accuracy_decimals: 3
+    update_interval: 300s
+    lambda: |-
+      uint8_t b[4];
+      if (!id(mini_scale).read_bytes(0x40, b, 4)) return NAN;
+      float gap;
+      memcpy(&gap, b, 4);
+      return gap;
+  - platform: template
+    name: ${scale_name} raw ADC
+    entity_category: diagnostic
+    disabled_by_default: true
+    accuracy_decimals: 0
+    update_interval: 10s
+    lambda: |-
+      uint8_t b[4];
+      if (!id(mini_scale).read_bytes(0x00, b, 4)) return NAN;
+      int32_t raw = (int32_t) ((uint32_t) b[0] | ((uint32_t) b[1] << 8) |
+                               ((uint32_t) b[2] << 16) | ((uint32_t) b[3] << 24));
+      return (float) raw;
+  - platform: template
+    name: ${scale_name} firmware
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: 3600s
+    lambda: |-
+      uint8_t v;
+      if (!id(mini_scale).read_bytes(0xFE, &v, 1)) return NAN;
+      return (float) v;
+
+number:
+  - platform: template
+    id: scale_cal_weight
+    name: ${scale_name} calibration weight
+    entity_category: config
+    unit_of_measurement: g
+    min_value: 10
+    max_value: 5000
+    step: 0.1
+    initial_value: 100
+    restore_value: true
+    optimistic: true
+    mode: box
+
+button:
+  - platform: template
+    name: ${scale_name} tare
+    icon: mdi:scale-balance
+    on_press:
+      - lambda: |-
+          uint8_t one = 1;
+          id(mini_scale).write_bytes(0x50, &one, 1);
+      - delay: 500ms
+      - component.update: scale_weight
+  - platform: template
+    name: ${scale_name} calibrate
+    entity_category: config
+    icon: mdi:tune-variant
+    on_press:
+      - lambda: |-
+          uint8_t b[4];
+          float measured, gap;
+          if (!id(mini_scale).read_bytes(0x10, b, 4)) {
+            ESP_LOGW("scale", "Calibrate: weight read failed");
+            return;
+          }
+          memcpy(&measured, b, 4);
+          if (!id(mini_scale).read_bytes(0x40, b, 4)) {
+            ESP_LOGW("scale", "Calibrate: gap read failed");
+            return;
+          }
+          memcpy(&gap, b, 4);
+          const float known = id(scale_cal_weight).state;
+          if (!(measured > 5.0f) || !(known > 0.0f)) {
+            ESP_LOGW("scale", "Calibrate: put the known weight on first (reads %.1f g)", measured);
+            return;
+          }
+          // weight = counts / gap, so the gap scales with measured / known.
+          const float new_gap = gap * measured / known;
+          memcpy(b, &new_gap, 4);
+          if (id(mini_scale).write_bytes(0x40, b, 4)) {
+            ESP_LOGI("scale", "Calibrated: gap %.3f -> %.3f (read %.1f g, known %.1f g)",
+                     gap, new_gap, measured, known);
+          }
+      - delay: 300ms
+      - component.update: scale_weight
+      - component.update: scale_gap

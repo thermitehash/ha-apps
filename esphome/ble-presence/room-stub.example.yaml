@@ -1,12 +1,10 @@
 # Per-room stub for ESPHome Builder. Copy once per ATOM Lite, change the
-# two substitutions, the area and the API key (Builder generates one when you create
-# the device: keep that key here).
+# two substitutions and the API key (Builder generates one when you create
+# the device: keep that key here). Pick the room when you add the device
+# in Home Assistant; nothing here sets it.
 substitutions:
   name: ble-proxy-kitchen
   friendly_name: BLE Proxy Kitchen
-
-esphome:
-  area: Kitchen
 
 api:
   encryption:

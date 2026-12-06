@@ -1,0 +1,19 @@
+# ATOM Lite that is a room proxy AND has a Mini Scales unit on its Grove port.
+# Same as room-stub.example.yaml plus the mini_scales package.
+substitutions:
+  name: ble-proxy-pantry
+  friendly_name: Pantry Scale
+  scale_name: Pantry scale
+
+api:
+  encryption:
+    key: !secret ble_proxy_pantry_api_key
+
+packages:
+  ble_proxy:
+    url: https://github.com/thermitehash/ha-apps
+    ref: main
+    files:
+      - esphome/ble-presence/atom-lite-ble-proxy.yaml
+      - esphome/ble-presence/mini-scales.yaml
+    refresh: 0s

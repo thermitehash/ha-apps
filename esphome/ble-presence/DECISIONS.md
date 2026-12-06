@@ -8,5 +8,10 @@
 - 2026-12-06: IRK capture uses DerekSeaman/irk-capture on one ATOM Lite that is
   then reflashed as a proxy (the package can't proxy at the same time), rather
   than buying a dedicated board.
-- 2026-12-06: Area is set per device in ESPHome (`esphome: area:`), so Bermuda
-  sees the proxy's room without manual assignment in HA.
+- 2026-12-06: Room is not set in YAML; it is picked when the device is added
+  in HA (Heather's preference), so one stub fits every room.
+- 2026-12-06: Mini Scales read through ESPHome `i2c_device` lambdas (no
+  native component). Calibrate scales the unit's stored gap by
+  measured/known, so it needs no raw-ADC bookkeeping and survives reboots.
+- 2026-12-06: Scale weight publishes on a 1 g change or every 5 min, to keep
+  history small while still catching items taken out.
