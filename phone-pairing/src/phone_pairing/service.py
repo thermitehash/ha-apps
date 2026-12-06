@@ -11,10 +11,20 @@ someone home.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 from typing import Any, Protocol
 
 DOMAIN = "private_ble_device"
 MAX_NAME = 80
+#: The IRK capture component keeps at most 12 of these characters.
+STATION_NAME_RE = re.compile(r"^[A-Za-z0-9 _-]{1,12}$")
+#: entity_id suffix -> role, for the pairing station's ESPHome entities.
+STATION_ROLES = {
+    ("button.", "refresh_ble_identity"): "refresh",
+    ("text.", "ble_device_name"): "name",
+    ("switch.", "ble_advertising"): "advertising",
+    ("sensor.", "_status"): "status",
+}
 
 
 class Commands(Protocol):
@@ -77,6 +87,48 @@ def _trackers(snap: Snapshot) -> dict[str, str]:
     return found
 
 
+def station_entities(entities: list[dict[str, Any]]) -> dict[str, dict[str, str]]:
+    """``device_id -> {role: entity_id}`` for every IRK pairing station.
+
+    A station is any device with a ``refresh_ble_identity`` button (the
+    DerekSeaman/irk-capture ESPHome component).
+    """
+    found: dict[str, dict[str, str]] = {}
+    for ent in entities:
+        entity_id = str(ent.get("entity_id") or "")
+        device_id = ent.get("device_id")
+        if not device_id or ent.get("platform") != "esphome":
+            continue
+        for (prefix, suffix), role in STATION_ROLES.items():
+            if entity_id.startswith(prefix) and entity_id.endswith(suffix):
+                found.setdefault(device_id, {})[role] = entity_id
+    return {d: roles for d, roles in found.items() if "refresh" in roles}
+
+
+def _stations_view(snap: Snapshot) -> list[dict[str, Any]]:
+    names = {d.get("id"): d for d in snap.devices}
+    out = []
+    for device_id, roles in station_entities(snap.entities).items():
+        device = names.get(device_id, {})
+
+        def state(role: str, roles: dict[str, str] = roles) -> str | None:
+            entity_id = roles.get(role)
+            return snap.states.get(entity_id, {}).get("state") if entity_id else None
+
+        out.append(
+            {
+                "device_id": device_id,
+                "name": device.get("name_by_user") or device.get("name") or device_id,
+                "ble_name": state("name"),
+                "advertising": state("advertising"),
+                "status": state("status"),
+                "online": state("refresh") not in (None, "unavailable"),
+            }
+        )
+    out.sort(key=lambda s: str(s["name"]).casefold())
+    return out
+
+
 def build_view(snap: Snapshot) -> dict[str, Any]:
     """Build the page model: new devices first, then named ones, plus people."""
     trackers = _trackers(snap)
@@ -120,7 +172,7 @@ def build_view(snap: Snapshot) -> dict[str, Any]:
         people.append(
             {"id": person["id"], "name": person.get("name", ""), "phones": linked}
         )
-    return {"phones": phones, "people": people}
+    return {"phones": phones, "people": people, "stations": _stations_view(snap)}
 
 
 async def save(
@@ -170,4 +222,49 @@ async def remove(conn: Commands, device_id: str) -> dict[str, Any]:
             )
     for entry_id in device.get("config_entries") or []:
         await conn.delete_entry(entry_id)
+    return build_view(await read(conn))
+
+
+async def station_action(
+    conn: Commands, device_id: str, action: str, name: str | None = None
+) -> dict[str, Any]:
+    """Advertising on/off, a new address, or a new Bluetooth name."""
+    snap = await read(conn)
+    data: dict[str, Any]
+    entity: str | None
+    roles = station_entities(snap.entities).get(device_id)
+    if roles is None:
+        raise PairingError("That pairing station is no longer in Home Assistant.")
+    if action in ("advertising_on", "advertising_off"):
+        entity, domain, service, data = (
+            roles.get("advertising"),
+            "switch",
+            "turn_on" if action == "advertising_on" else "turn_off",
+            {},
+        )
+    elif action == "refresh":
+        entity, domain, service, data = roles["refresh"], "button", "press", {}
+    elif action == "rename":
+        clean = (name or "").strip()
+        if not STATION_NAME_RE.match(clean):
+            raise PairingError(
+                "Use 1 to 12 letters, numbers, spaces, - or _ for the Bluetooth name."
+            )
+        entity, domain, service, data = (
+            roles.get("name"),
+            "text",
+            "set_value",
+            {"value": clean},
+        )
+    else:
+        raise PairingError("Unknown station action.")
+    if entity is None:
+        raise PairingError("This station's firmware doesn't offer that control.")
+    await conn.command(
+        "call_service",
+        domain=domain,
+        service=service,
+        target={"entity_id": entity},
+        service_data=data,
+    )
     return build_view(await read(conn))

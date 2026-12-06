@@ -1,4 +1,9 @@
 configuration:
+  auto_add:
+    name: Add captured phones automatically
+    description: >-
+      Add each phone the pairing station captures to Private BLE Device and
+      give the station a new address for the next phone.
   log_level:
     name: Log level
     description: How much the app writes to its log.

@@ -18,6 +18,11 @@ person, or to nobody.
   either, **Remove** stops tracking a replaced phone (unlinks it and deletes
   its Private BLE Device entry; pairing again brings it back).
 - A person linked to more than one tracked device gets a warning on the page.
+- **Pairing station** card: status, Bluetooth name, start/stop advertising
+  and a new address, without opening ESPHome.
+- **Adds captured phones automatically**: when the station captures a phone,
+  the app adds it to Private BLE Device and gives the station a new address
+  for the next one. No token or YAML needed.
 
 Full documentation: the app's **Documentation** tab, or [`DOCS.md`](DOCS.md).
 
@@ -32,7 +37,9 @@ built on the device (no prebuilt image).
 
 The app talks only to your own Home Assistant, through the Supervisor. It
 reads the device and entity registries, people and states, and writes only
-the device name, people's tracked devices, and (on **Remove**) deletes a
-Private BLE Device entry. It never sees or stores identity keys (IRKs), sends
-nothing to the internet, and keeps no data of its own. See
+the device name, people's tracked devices, adds captured phones to Private
+BLE Device, presses the station's refresh button and (on **Remove**) deletes a
+Private BLE Device entry. It passes each captured identity key (IRK) straight
+to Private BLE Device and never logs, stores or shows it; it sends nothing to
+the internet and keeps no data of its own. See
 [`PRIVACY.md`](../PRIVACY.md).

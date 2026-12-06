@@ -210,3 +210,74 @@ def test_rest_base() -> None:
 
 
 _ = web
+
+
+async def test_station_in_view(rig: Rig) -> None:
+    body = await (await rig.client.get("/api/phones")).json()
+    assert body["stations"] == [
+        {
+            "device_id": "dev_station",
+            "name": "IRK Capture",
+            "ble_name": "WoodbinePair",
+            "advertising": "on",
+            "status": "advertising",
+            "online": True,
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    ("body", "service", "entity", "data"),
+    [
+        (
+            {"action": "advertising_off"},
+            "turn_off",
+            "switch.irk_capture_ble_advertising",
+            {},
+        ),
+        (
+            {"action": "advertising_on"},
+            "turn_on",
+            "switch.irk_capture_ble_advertising",
+            {},
+        ),
+        ({"action": "refresh"}, "press", "button.irk_capture_refresh_ble_identity", {}),
+        (
+            {"action": "rename", "name": " Woodbine_2 "},
+            "set_value",
+            "text.irk_capture_ble_device_name",
+            {"value": "Woodbine_2"},
+        ),
+    ],
+)
+async def test_station_actions(
+    rig: Rig, body: dict[str, Any], service: str, entity: str, data: dict[str, Any]
+) -> None:
+    resp = await rig.client.post(
+        "/api/stations/dev_station", json=body, headers=headers(rig)
+    )
+    assert resp.status == 200
+    call = next(f for k, f in rig.fake.calls if k == "call_service")
+    assert call["service"] == service
+    assert call["target"] == {"entity_id": entity}
+    assert call["service_data"] == data
+
+
+@pytest.mark.parametrize(
+    ("device", "body", "error"),
+    [
+        ("dev_station", {"action": "rename", "name": "Woodbine-Pair1"}, "1 to 12"),
+        ("dev_station", {"action": "rename", "name": "Bad!"}, "1 to 12"),
+        ("dev_station", {"action": "explode"}, "Unknown station action"),
+        ("dev_new", {"action": "refresh"}, "no longer in Home Assistant"),
+    ],
+)
+async def test_station_rejects(
+    rig: Rig, device: str, body: dict[str, Any], error: str
+) -> None:
+    resp = await rig.client.post(
+        f"/api/stations/{device}", json=body, headers=headers(rig)
+    )
+    assert resp.status == 400
+    assert error in (await resp.json())["error"]
+    assert not any(k == "call_service" for k, _ in rig.fake.calls)

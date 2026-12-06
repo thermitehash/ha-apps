@@ -1,6 +1,6 @@
 # https://developers.home-assistant.io/docs/apps/configuration
 name: Phone Pairing
-version: "0.1.0"
+version: "0.2.0"
 slug: phone_pairing
 description: >-
   One page to name phones and iPads captured by the IRK pairing station and
@@ -10,13 +10,15 @@ arch:
   - aarch64
   - amd64
 init: false
-# Device rename, person link and device removal go through Core's websocket
-# API with the Supervisor token.
+# Device rename, person link, device removal and adding captured phones go
+# through Core's API with the Supervisor token.
 homeassistant_api: true
 ingress: true
 panel_icon: mdi:cellphone-link
 panel_title: Phone Pairing
 options:
+  auto_add: true
   log_level: info
 schema:
+  auto_add: bool
   log_level: list(debug|info|warning|error)

@@ -48,6 +48,7 @@ class PairingWeb:
         r.add_get("/api/phones", self.api_phones)
         r.add_post("/api/phones/{device_id}", self.api_save)
         r.add_post("/api/phones/{device_id}/remove", self.api_remove)
+        r.add_post("/api/stations/{device_id}", self.api_station)
         self._runner: web.AppRunner | None = None
 
     async def start(self, host: str, port: int) -> None:
@@ -138,5 +139,23 @@ class PairingWeb:
 
         async def op(conn: service.Commands) -> dict[str, Any]:
             return await service.remove(conn, device_id)
+
+        return await self._run(op)
+
+    async def api_station(self, request: web.Request) -> web.Response:
+        """Control the pairing station (advertising, new address, name)."""
+        device_id = request.match_info["device_id"]
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict) or not isinstance(body.get("action"), str):
+            return web.json_response({"error": "Bad request"}, status=400)
+        name = body.get("name")
+        if name is not None and not isinstance(name, str):
+            return web.json_response({"error": "Bad request"}, status=400)
+
+        async def op(conn: service.Commands) -> dict[str, Any]:
+            return await service.station_action(conn, device_id, body["action"], name)
 
         return await self._run(op)
