@@ -29,3 +29,7 @@
   Phone mdi:cellphone, Work phone mdi:briefcase, Watch mdi:watch-variant,
   Tablet mdi:tablet, Car mdi:car, Trash can mdi:trash-can-outline,
   Recycling mdi:recycle. Phone Pairing uses the same set.
+- 2026-12-07: "Still" ring (Heather asked): dashed ring in the owner's colour
+  when a device hasn't changed room for 15 min (`still_after`), the same idea
+  as "not worn" for watches. Room level only for now, so moving within one
+  room doesn't count until x/y positions exist.

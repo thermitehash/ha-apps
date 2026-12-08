@@ -18,6 +18,8 @@ made-up house in `example-dashboard.yaml`.
 - **Colour = person, icon = kind.** Owner comes from the device name
   ("Alex's iPhone"); kind from the Phone Pairing device label (Phone, Work
   phone, Watch, Tablet; also Car, Trash can, Recycling), else guessed from the name.
+- **Still ring.** A dashed ring marks a device that hasn't changed room for
+  `still_after` minutes (15 by default): likely set down, not carried.
 - Tap a marker or a row for the device's history. Away / not seen devices
   are listed under "Not on the plan". Follows the HA theme (light and dark).
 
@@ -44,6 +46,7 @@ everything there is readable without signing in.
 | `entities` | all Bermuda area sensors | List of entity ids, or objects with `entity`, `name`, `owner`, `kind`, `icon`, `color`, `position` |
 | `exclude` | `[]` | Entity ids to leave out |
 | `colors` | auto | Owner name to colour, e.g. `{Alex: "#7c3aed"}` |
+| `still_after` | `15` | Minutes without a room change before a marker gets a dashed ring (left somewhere, not being carried); `0` turns it off |
 | `show_list` | `true` | List of devices under the plans |
 
 ### `floors`

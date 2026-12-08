@@ -47,6 +47,15 @@ const out = process.env.OUT || path.join(__dirname, "..", "screenshots");
   });
   failed ||= !ownerOk;
   console.log(`owner label colour: ${ownerOk ? "OK" : "FAIL"}`);
+  // "still" ring: 40 min in the office -> ring; 3 min in the bedroom -> none
+  const stillOk = await p.evaluate(() => {
+    const r = document.querySelector("woodbine-floor-plan-card").shadowRoot;
+    const a = r.querySelector('.marker[data-entity="sensor.alex_work_phone_area"]');
+    const b = r.querySelector('.marker[data-entity="sensor.alex_iphone_area"]');
+    return !!a && a.classList.contains("still") && !!b && !b.classList.contains("still");
+  });
+  failed ||= !stillOk;
+  console.log(`still ring: ${stillOk ? "OK" : "FAIL"}`);
   const xyOk = process.env.CARD_JSON ? !!style : !!style && style.includes("left:10.465%") && style.includes("top:63.514%");
   failed ||= !xyOk;
   console.log(`x/y placement: ${xyOk ? "OK" : "FAIL"} ${style}`);

@@ -129,6 +129,7 @@ class WoodbineFloorPlanCard extends HTMLElement {
       title: "Where devices are",
       layout: "stacked", // stacked | tabs
       show_list: true,
+      still_after: 15, // minutes in the same room before a marker gets the "still" ring; 0 turns it off
       ...config,
     };
     this._floors = normalizeFloors(config.floors);
@@ -472,13 +473,21 @@ class WoodbineFloorPlanCard extends HTMLElement {
     return `left:${((this._sx(x) / this._W) * 100).toFixed(3)}%;top:${((this._sy(y) / this._H) * 100).toFixed(3)}%`;
   }
 
+  // Hasn't changed room (or x/y) for `still_after` minutes: left on a table, not carried.
+  _isStill(d) {
+    const mins = Number(this._config.still_after);
+    if (!mins || !d.changed) return false;
+    return Date.now() - new Date(d.changed).getTime() >= mins * 60000;
+  }
+
   _markerHtml(d, p) {
-    return `<button class="marker" data-entity="${esc(d.entity)}" style="${this._at(p)};--c:${d.color}" title="${esc(d.name)} · ${esc(d.where)}" aria-label="${esc(d.name)} in ${esc(d.where)}"><ha-icon icon="${esc(d.icon)}"></ha-icon></button>`;
+    const still = this._isStill(d) ? " still" : "";
+    return `<button class="marker${still}" data-entity="${esc(d.entity)}" style="${this._at(p)};--c:${d.color}" title="${esc(d.name)} · ${esc(d.where)}" aria-label="${esc(d.name)} in ${esc(d.where)}"><ha-icon icon="${esc(d.icon)}"></ha-icon></button>`;
   }
 
   _rowHtml(d) {
     return `<button class="row" data-entity="${esc(d.entity)}">
-      <span class="dot" style="--c:${d.color}"><ha-icon icon="${esc(d.icon)}"></ha-icon></span>
+      <span class="dot${this._isStill(d) && d.floor ? " still" : ""}" style="--c:${d.color}"><ha-icon icon="${esc(d.icon)}"></ha-icon></span>
       <span class="name">${esc(d.name)}</span>
       <span class="where">${esc(d.where)}</span>
       <span class="when">${esc(relTime(d.changed))}</span>
@@ -525,12 +534,15 @@ const STYLE = `
   .stairs line { stroke: var(--primary-text-color); stroke-opacity: .3; stroke-width: .14; }
   .marker { position: absolute; transform: translate(-50%, -50%); width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--card-background-color, #fff); background: var(--c); color: #fff; display: grid; place-items: center; padding: 0; cursor: pointer; box-shadow: 0 1px 3px rgba(0,0,0,.35); transition: left .6s ease, top .6s ease; }
   .marker ha-icon { --mdc-icon-size: 15px; display: flex; width: 15px; height: 15px; }
+  .marker.still::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 2px dashed var(--c); opacity: .9; pointer-events: none; }
   .marker.more { background: var(--secondary-text-color); font-size: 11px; font-weight: 600; cursor: default; }
   .list, .off { margin-top: 8px; border-top: 1px solid var(--divider-color); padding-top: 4px; }
   .off-title { font-size: .8rem; color: var(--secondary-text-color); padding: 4px 4px 0; }
   .row { display: grid; grid-template-columns: 26px 1fr auto; grid-template-rows: auto auto; column-gap: 10px; align-items: center; width: 100%; background: none; border: 0; padding: 6px 4px; text-align: left; font: inherit; color: var(--primary-text-color); cursor: pointer; border-radius: 8px; }
   .row:hover { background: var(--secondary-background-color, rgba(127,127,127,.08)); }
   .row .dot { grid-row: 1 / span 2; width: 26px; height: 26px; border-radius: 50%; background: var(--c); color: #fff; display: grid; place-items: center; }
+  .row .dot { position: relative; }
+  .row .dot.still::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 2px dashed var(--c); }
   .row .dot ha-icon { --mdc-icon-size: 15px; display: flex; width: 15px; height: 15px; }
   .row .name { font-size: .95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row .where { font-size: .85rem; color: var(--secondary-text-color); grid-column: 2; }
