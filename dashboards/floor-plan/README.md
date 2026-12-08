@@ -58,7 +58,7 @@ floors:
     rooms:
       - name: Kitchen          # label; leave out to use the area's name
         area: kitchen          # Home Assistant area_id; devices in it go here
-        rect: [0, 18, 18, 28]  # or poly: [[x, y], ...]
+        rect: [0, 18, 18, 28]  # or poly: [[x, y], ...] (+ marker_rect: where markers sit)
       - name: Porch
         rect: [10, -6, 30, 0]
         style: porch           # porch | open (open to below) | solid | closet

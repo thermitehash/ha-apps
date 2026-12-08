@@ -44,6 +44,7 @@ function normalizeFloors(floors) {
       area: r.area || null,
       r: r.rect || null,
       poly: r.poly || null,
+      box: r.marker_rect || null,
       open: r.style === "open",
       porch: r.style === "porch",
       solid: r.style === "solid",
@@ -75,8 +76,8 @@ function bbox(poly) {
 }
 // Largest rectangle to place markers in: the rect itself, or for a polygon its biggest box.
 function placeBox(room) {
-  if (room.r) return room.r;
   if (room.box) return room.box;
+  if (room.r) return room.r;
   return bbox(room.poly);
 }
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
