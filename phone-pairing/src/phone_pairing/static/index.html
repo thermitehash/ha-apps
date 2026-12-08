@@ -68,6 +68,8 @@
   .icon.k-tablet { background: var(--k-tablet-bg); color: var(--k-tablet); }
   .icon.k-car { background: var(--k-car-bg); color: var(--k-car); }
   details.beacons { margin: 0 0 14px; }
+  .status { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+  .moved { font-size: 11px; color: var(--muted); white-space: nowrap; }
   .item > button { flex: none; padding: 4px 10px; font-size: 13px; }
   details.beacons summary { cursor: pointer; color: var(--muted); font-size: 14px; padding: 4px 0; }
   .group { margin: 0 0 14px; }
@@ -190,11 +192,13 @@ const KIND_SVG = {
   car: "M5,11L6.5,6.5H17.5L19,11M17.5,16A1.5,1.5 0 0,1 16,14.5A1.5,1.5 0 0,1 17.5,13A1.5,1.5 0 0,1 19,14.5A1.5,1.5 0 0,1 17.5,16M6.5,16A1.5,1.5 0 0,1 5,14.5A1.5,1.5 0 0,1 6.5,13A1.5,1.5 0 0,1 8,14.5A1.5,1.5 0 0,1 6.5,16M18.92,6C18.72,5.42 18.16,5 17.5,5H6.5C5.84,5 5.28,5.42 5.08,6L3,12V20A1,1 0 0,0 4,21H5A1,1 0 0,0 6,20V19H18V20A1,1 0 0,0 19,21H20A1,1 0 0,0 21,20V12L18.92,6Z",
 };
 
-function kindIcon(kind, small) {
+// A person's colour (once set) replaces the kind colours on their icons.
+function kindIcon(kind, small, color) {
   const k = KIND_SVG[kind] ? kind : "phone";
   const size = small === true ? "small" : small || "";
   const span = el("span", { class: "icon k-" + k + (size ? " " + size : ""),
-    role: "img", "aria-label": KIND_NAMES[k] || "Phone", title: KIND_NAMES[k] || "Phone" });
+    role: "img", "aria-label": KIND_NAMES[k] || "Phone", title: KIND_NAMES[k] || "Phone",
+    style: color ? "background:" + (COLOR_HEX[color] || color) + ";color:#fff" : null });
   span.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="' +
     KIND_SVG[k] + '"/></svg>';
   return span;
@@ -228,6 +232,25 @@ function guessKind(name) {
   if (/\b(ipad|tablet)/i.test(name)) return "tablet";
   if (/\bwork\b/i.test(name)) return "work_phone";
   return "phone";
+}
+
+// "12m", "3h", "2d" since an ISO time; null when there's no time.
+function ago(iso) {
+  const t = Date.parse(iso || "");
+  if (isNaN(t)) return null;
+  const min = Math.max(0, Math.floor((Date.now() - t) / 60000));
+  return min < 1 ? "just now" : min < 60 ? min + "m ago"
+    : min < 48 * 60 ? Math.floor(min / 60) + "h ago" : Math.floor(min / 1440) + "d ago";
+}
+
+// Time since the device last moved (room change, else home/away change);
+// while Bermuda can't hear it, how long it has been quiet.
+function movedText(phone) {
+  const when = ago(phone.moved_at);
+  if (!when) return null;
+  const span = when.replace(" ago", "");
+  if (phone.seen === false) return when === "just now" ? "just went quiet" : "not seen " + span;
+  return when === "just now" ? "moved just now" : "moved " + span;
 }
 
 function stateLabel(s) {
@@ -329,7 +352,7 @@ function form(phone) {
 
 async function removePhone(phone, msg) {
   const ask = phone.source === "ibeacon"
-    ? "Stop showing " + phone.name + " as a car? The beacon stays tracked and goes back to Car beacons."
+    ? "Stop showing " + phone.name + " as a car? The beacon stays tracked and goes back to Other Bluetooth beacons."
     : "Stop tracking " + phone.name + "? Use this for a replaced phone. " +
       "Pairing it again at WoodbinePair brings it back.";
   if (!confirm(ask)) return;
@@ -400,10 +423,10 @@ const PENCIL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
 
 // One compact row per tracked device; Edit opens the form in place
 // (Remove lives in the form).
-function row(phone) {
+function row(phone, color) {
   if (editing.has(phone.device_id)) {
     return el("div", { class: "editing", "data-device": phone.device_id },
-      el("div", { class: "row" }, kindIcon(phone.kind, "small"),
+      el("div", { class: "row" }, kindIcon(phone.kind, "small", color),
         el("span", { class: "title" }, phone.name)),
       form(phone));
   }
@@ -416,11 +439,13 @@ function row(phone) {
     onclick: () => { editing.add(phone.device_id); render(); } });
   edit.innerHTML = PENCIL;
   return el("div", { class: "item", "data-device": phone.device_id },
-    kindIcon(phone.kind, "small"),
+    kindIcon(phone.kind, "small", color),
     el("div", { class: "meta" },
       el("div", { class: "name" }, phone.name),
       el("div", { class: "what" }, kindText + " · " + role)),
-    el("span", { class: "pill" + (phone.state === "home" ? " home" : "") }, stateLabel(phone.state)),
+    el("div", { class: "status" },
+      el("span", { class: "pill" + (phone.state === "home" ? " home" : "") }, stateLabel(phone.state)),
+      movedText(phone) ? el("span", { class: "moved" }, movedText(phone)) : null),
     edit);
 }
 
@@ -430,13 +455,13 @@ function groups(named) {
   const byKind = (a, b) => order.indexOf(a.kind) - order.indexOf(b.kind)
     || a.name.localeCompare(b.name);
   const out = [];
-  const section = (id, title, avatar, devices, picker) => {
+  const section = (id, title, avatar, devices, picker, color) => {
     devices.sort(byKind);
     const kinds = [...new Set(devices.map(d => d.kind))];
     out.push(el("section", { class: "group", "data-owner": id },
       el("div", { class: "group-head" }, avatar, el("span", { class: "group-name" }, title),
-        el("span", { class: "chips" }, ...kinds.map(k => kindIcon(k, "tiny")))),
-      picker, el("div", { class: "list" }, ...devices.map(row))));
+        el("span", { class: "chips" }, ...kinds.map(k => kindIcon(k, "tiny", color)))),
+      picker, el("div", { class: "list" }, ...devices.map(d => row(d, color)))));
   };
   for (const p of view.people) {
     const mine = named.filter(d => d.person_ids[0] === p.id);
@@ -448,7 +473,7 @@ function groups(named) {
     section(p.id, p.name, av, mine, picking === p.id ? swatches(p.color, async c => {
       try { view = await api("/api/people/" + p.id + "/color", { color: c }); picking = null; render(); }
       catch (e) { document.getElementById("error").textContent = e.message; }
-    }) : null);
+    }) : null, p.color);
   }
   const nobody = named.filter(d => !d.person_ids.length
     || !view.people.some(p => p.id === d.person_ids[0]));
@@ -456,8 +481,9 @@ function groups(named) {
   return out;
 }
 
-// iBeacons not claimed as a car yet (car beacons, and any other beacon the
-// iBeacon integration found): "It's a car" opens the form to claim one.
+// iBeacons not claimed as a car (a car beacon, a Tesla's own signal, or a
+// neighbour's beacon; ones gone for over 7 days are hidden by the server):
+// "It's a car" opens the form to claim one.
 let beaconsOpen = false;
 function beaconList() {
   const beacons = view.beacons || [];
@@ -473,14 +499,16 @@ function beaconList() {
     return el("div", { class: "item", "data-beacon": b.device_id },
       kindIcon("car", "small"),
       el("div", { class: "meta" }, el("div", { class: "name" }, b.name),
-        el("div", { class: "what" }, "iBeacon")),
-      el("span", { class: "pill" + (b.state === "home" ? " home" : "") }, stateLabel(b.state)),
+        el("div", { class: "what" }, b.tesla ? "Tesla (car's own Bluetooth)" : "iBeacon")),
+      el("div", { class: "status" },
+        el("span", { class: "pill" + (b.state === "home" ? " home" : "") }, stateLabel(b.state)),
+        movedText(b) ? el("span", { class: "moved" }, movedText(b)) : null),
       el("button", { type: "button", onclick: () => { editing.add(b.device_id); render(); } },
         "It's a car"));
   });
   return [el("details", { class: "beacons", open: open || beaconsOpen,
       ontoggle: (ev) => { beaconsOpen = ev.target.open; } },
-    el("summary", {}, "Car beacons (" + beacons.length + " not set up)"),
+    el("summary", {}, "Other Bluetooth beacons (" + beacons.length + ")"),
     el("div", { class: "list" }, ...items))];
 }
 

@@ -38,8 +38,13 @@ What the owner gets depends on the kind:
 | iPad or tablet | yes | no |
 | Car (iBeacon) | yes (primary driver) | no |
 
+**Last movement.** Each row shows, under Home/Away, how long ago the
+device last changed room ("moved 12m"), from Bermuda's Area sensor; "not
+seen 10h" means Bermuda hasn't heard it for that long. A device Bermuda
+doesn't track (a car) shows its last home/away change instead.
+
 **Car beacons.** A beacon powered by a car (an iBeacon, such as a Blue
-Charm USB beacon) shows under **Tracked → Car beacons** once Home
+Charm USB beacon) shows under **Tracked → Other Bluetooth beacons** once Home
 Assistant's iBeacon integration has found it. **It's a car** opens a short
 form: name, and the **primary driver** (or Nobody). Saving gives the device
 the **Car** label and the driver's owner label, so the floor plan shows it in
@@ -47,6 +52,8 @@ their colour. A car is never put in anyone's tracked devices: a car parked at
 home says nothing about who is home. **Not a car** (in its edit form) takes
 both labels off again; the iBeacon integration keeps tracking it. Other
 beacons (a neighbour's, a stranger's) stay in the list; leave them alone.
+A Tesla advertises its own iBeacon, shown as "Tesla (car's own
+Bluetooth)". Beacons unavailable for more than 7 days are hidden.
 
 Why only the phone: Home Assistant marks a person **home whenever any of
 their Bluetooth trackers is home**, ahead of their GPS (Companion app)

@@ -27,11 +27,16 @@ a car only takes its labels off (the iBeacon integration still tracks it).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 import re
 from typing import Any, Protocol
 
 DOMAIN = "private_ble_device"
 BEACON_DOMAIN = "ibeacon"
+#: Tesla's own iBeacon UUID: a Tesla advertises it itself (named "S<hex>C").
+TESLA_UUID = "74278bda-b644-4520-8f0c-720eaf059935"
+#: Unclaimed beacons unavailable longer than this were passers-by: hidden.
+STALE_BEACON = timedelta(days=7)
 MAX_NAME = 80
 #: The IRK capture component keeps at most 12 of these characters.
 STATION_NAME_RE = re.compile(r"^[A-Za-z0-9 _-]{1,12}$")
@@ -227,6 +232,58 @@ def _trackers(snap: Snapshot, platform: str = DOMAIN) -> dict[str, str]:
     return found
 
 
+def _movement_sensors(snap: Snapshot) -> dict[str, str]:
+    """``device_tracker -> Bermuda area sensor`` for the same device.
+
+    Bermuda keys its Area sensor by the same address Private BLE Device uses
+    for its tracker (``<address>_device_tracker``). The address is the IRK,
+    so it is matched here and never sent to the page.
+    """
+    areas = {
+        str(ent.get("unique_id")): str(ent["entity_id"])
+        for ent in snap.entities
+        if ent.get("platform") == "bermuda"
+        and str(ent.get("entity_id") or "").startswith("sensor.")
+        and ent.get("unique_id")
+    }
+    found: dict[str, str] = {}
+    for ent in snap.entities:
+        unique_id = str(ent.get("unique_id") or "")
+        if ent.get("platform") == DOMAIN and unique_id.endswith("_device_tracker"):
+            area = areas.get(unique_id.removesuffix("_device_tracker"))
+            if area:
+                found[str(ent["entity_id"])] = area
+    return found
+
+
+def _movement(snap: Snapshot, tracker: str, sensors: dict[str, str]) -> dict[str, Any]:
+    """Return when the device last moved, and whether it is heard now.
+
+    Moved = its last room change (Bermuda's Area sensor), else its last
+    home/away change. ``seen`` is False while Bermuda can't hear it; then
+    ``moved_at`` is when it went quiet.
+    """
+    area = snap.states.get(sensors.get(tracker, ""), {})
+    if area:
+        seen = area.get("state") not in {"unknown", "unavailable", None}
+        return {"moved_at": area.get("last_changed"), "seen": seen}
+    state = snap.states.get(tracker, {})
+    return {"moved_at": state.get("last_changed"), "seen": True}
+
+
+def _stale(state: dict[str, Any]) -> bool:
+    """Return True for a beacon unavailable for longer than ``STALE_BEACON``."""
+    if state.get("state") != "unavailable":
+        return False
+    try:
+        since = datetime.fromisoformat(str(state.get("last_changed")))
+    except ValueError:
+        return False
+    if since.tzinfo is None:
+        since = since.replace(tzinfo=UTC)
+    return datetime.now(UTC) - since > STALE_BEACON
+
+
 def station_entities(entities: list[dict[str, Any]]) -> dict[str, dict[str, str]]:
     """``device_id -> {role: entity_id}`` for every IRK pairing station.
 
@@ -273,6 +330,13 @@ def build_view(snap: Snapshot) -> dict[str, Any]:
     """Build the page model: new devices first, then named ones, plus people."""
     trackers = _trackers(snap)
     beacons = _trackers(snap, BEACON_DOMAIN)
+    sensors = _movement_sensors(snap)
+    # iBeacon unique ids are "<uuid>_<major>_<minor>_<mac>".
+    beacon_uuids = {
+        str(ent["entity_id"]): str(ent.get("unique_id") or "").split("_")[0].lower()
+        for ent in snap.entities
+        if ent.get("platform") == BEACON_DOMAIN and ent.get("entity_id")
+    }
     linked_to: dict[str, list[str]] = {}
     for person in snap.persons:
         for tracker in person.get("device_trackers") or []:
@@ -298,14 +362,17 @@ def build_view(snap: Snapshot) -> dict[str, Any]:
         ]
         if beacon:
             if kind != CAR or not kind_set:
-                unclaimed.append(
-                    {
-                        "device_id": device_id,
-                        "tracker": tracker,
-                        "name": name_by_user or device.get("name") or tracker,
-                        "state": state,
-                    }
-                )
+                if not _stale(snap.states.get(tracker, {})):
+                    unclaimed.append(
+                        {
+                            "device_id": device_id,
+                            "tracker": tracker,
+                            "name": name_by_user or device.get("name") or tracker,
+                            "state": state,
+                            "tesla": beacon_uuids.get(tracker) == TESLA_UUID,
+                            **_movement(snap, tracker, sensors),
+                        }
+                    )
                 continue
             # A claimed car always shows under Tracked, named or not.
             name_by_user = name_by_user or str(device.get("name") or tracker)
@@ -321,6 +388,7 @@ def build_view(snap: Snapshot) -> dict[str, Any]:
                 "kind_set": kind_set,
                 "source": BEACON_DOMAIN if beacon else DOMAIN,
                 "state": state,
+                **_movement(snap, tracker, sensors),
                 "person_ids": owners,
                 # In a person's device_trackers: decides their home/away.
                 "linked": bool(linked_to.get(tracker)),
