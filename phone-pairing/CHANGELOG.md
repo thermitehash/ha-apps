@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.5
+
+- **Live movement stands out** (Heather): a device that moved in the last
+  15 minutes gets its row lightly shaded in its owner's colour and a bold
+  "moved …" time; older movement and "not seen" stay plain grey.
+
 ## 0.3.4
 
 - **Time since last movement on each row** (Heather): under Home/Away,

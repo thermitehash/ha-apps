@@ -1,5 +1,14 @@
 # Phone Pairing: decisions made without asking
 
+## 0.3.5
+
+1. **"Live" = moved in the last 15 minutes**, the same window the room logic
+   uses to call a watch "worn" (Heather: 10 to 15 minutes), so the page and
+   the room rule agree. A device Bermuda can't hear is never live.
+2. **Live look** (Heather: "slightly shade the bar with the person's
+   colour"): the row is tinted 14% with the owner's colour (green for
+   Nobody) and the "moved …" text turns bold in the normal text colour.
+
 ## 0.3.4
 
 1. **"Moved" = last room change**, from Bermuda's Area sensor (the same
