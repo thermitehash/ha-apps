@@ -86,4 +86,6 @@ jobs:
           test "${ok:-0}" = 1
           docker stop -t 10 pp
           docker logs pp 2>&1 | tail -5
-          docker logs pp 2>&1 | grep -q "Phone Pairing stopped"
+          # grep -q in a pipe can SIGPIPE docker logs (exit 141 under pipefail).
+          docker logs pp > /tmp/pp.log 2>&1
+          grep -q "Phone Pairing stopped" /tmp/pp.log
