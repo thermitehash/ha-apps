@@ -10,7 +10,7 @@
  *
  * No build step, no dependencies. Follows the Home Assistant theme (light/dark).
  */
-const VERSION = "0.1.0";
+const VERSION = "0.1.1";
 
 // ---------- Geometry comes from the card config (`floors:`), never from this file,
 // so a house layout stays inside Home Assistant (behind its login) and out of
@@ -21,11 +21,12 @@ const PALETTE = ["#2a78d6", "#c2410c", "#7c3aed", "#0f8a5f", "#be185d", "#a16207
 
 const KIND_ICONS = {
   phone: "mdi:cellphone",
-  "work phone": "mdi:cellphone-key",
+  "work phone": "mdi:briefcase",
   watch: "mdi:watch-variant",
   tablet: "mdi:tablet",
   car: "mdi:car",
-  "trash can": "mdi:trash-can",
+  "trash can": "mdi:trash-can-outline",
+  recycling: "mdi:recycle",
   tag: "mdi:tag",
 };
 
@@ -90,6 +91,14 @@ function relTime(iso) {
   return `${Math.round(s / 86400)} d ago`;
 }
 
+// HA label colours are theme names ("deep-orange") or hex values.
+function cssColor(c) {
+  const v = String(c).trim();
+  if (/^#|^rgb|^hsl|^var\(/i.test(v)) return v;
+  return `var(--${v}-color, ${v})`;
+}
+
+// Fallback only: the owner from "Name's …" when the device has no owner label.
 function ownerOf(name) {
   const m = String(name).match(/^(.+?)[’']s\b/);
   return m ? m[1].trim() : null;
@@ -102,7 +111,8 @@ function guessKind(name) {
   if (n.includes("work") && (n.includes("phone") || n.includes("iphone"))) return "work phone";
   if (n.includes("phone")) return "phone";
   if (n.includes("ibeacon") || n.includes("car")) return "car";
-  if (n.includes("trash") || n.includes("recycl")) return "trash can";
+  if (n.includes("recycl")) return "recycling";
+  if (n.includes("trash")) return "trash can";
   return "tag";
 }
 
@@ -119,6 +129,8 @@ class WoodbineFloorPlanCard extends HTMLElement {
       title: "Where devices are",
       layout: "stacked", // stacked | tabs
       show_list: true,
+      still_after: 15, // minutes without moving before a marker gets the "still" ring; 0 turns it off
+      move_threshold: 8, // shift in median Bermuda distance (its unit, ft here) that counts as moving within a room
       ...config,
     };
     this._floors = normalizeFloors(config.floors);
@@ -154,6 +166,16 @@ class WoodbineFloorPlanCard extends HTMLElement {
     try {
       const labels = await this._hass.callWS({ type: "config/label_registry/list" });
       this._labels = Object.fromEntries(labels.map((l) => [l.label_id, l.name]));
+      // Phone Pairing owner labels: "Owner: <name>", tagged "[phone-pairing owner <person>]"
+      // in the description; the label's colour is the person's colour.
+      this._ownerLabels = {};
+      for (const l of labels) {
+        const tagged = /\[phone-pairing owner [^\]\s]+\]/.test(String(l.description || ""));
+        const m = String(l.name || "").match(/^Owner:\s*(.+)$/i);
+        if (tagged || m) {
+          this._ownerLabels[l.label_id] = { name: (m ? m[1] : l.name).trim(), color: l.color || null };
+        }
+      }
       this._rendered = "";
       this._render();
     } catch (e) {
@@ -211,16 +233,22 @@ class WoodbineFloorPlanCard extends HTMLElement {
     const out = [];
     const list = this._trackedEntities();
     // stable colours: sort owners by name
-    const ownerNames = [...new Set(list.map((e) => {
-      const st = hass.states[e.entity];
-      return e.owner || ownerOf(this._deviceName(e.entity, st));
-    }).filter(Boolean))].sort();
-    for (const o of ownerNames) ownerColors[o] = owners[o] || PALETTE[next++ % PALETTE.length];
+    const ownerFor = (e, name) => {
+      if (e.owner) return { name: e.owner };
+      return this._ownerFromLabels(e.entity) || (ownerOf(name) ? { name: ownerOf(name) } : null);
+    };
+    const found = list.map((e) => ownerFor(e, e.name || this._deviceName(e.entity, hass.states[e.entity]))).filter(Boolean);
+    const labelColor = {};
+    for (const o of found) if (o.color && !labelColor[o.name]) labelColor[o.name] = cssColor(o.color);
+    const ownerNames = [...new Set(found.map((o) => o.name))].sort();
+    // config colours > Phone Pairing label colour > palette (alphabetical, stable)
+    for (const o of ownerNames) ownerColors[o] = owners[o] || labelColor[o] || PALETTE[next++ % PALETTE.length];
 
     for (const e of list) {
       const st = hass.states[e.entity];
       const name = e.name || this._deviceName(e.entity, st);
-      const owner = e.owner || ownerOf(name);
+      const o = ownerFor(e, name);
+      const owner = o ? o.name : null;
       const kind = (e.kind || this._kindFromLabels(e.entity) || guessKind(name)).toLowerCase();
       const icon = e.icon || KIND_ICONS[kind] || "mdi:map-marker";
       const color = e.color || (owner ? ownerColors[owner] : "#6b7280");
@@ -256,6 +284,17 @@ class WoodbineFloorPlanCard extends HTMLElement {
     const dev = ent && ent.device_id && hass.devices && hass.devices[ent.device_id];
     if (dev) return dev.name_by_user || dev.name;
     return String(st.attributes.friendly_name || entityId).replace(/\s+Area$/i, "");
+  }
+
+  _ownerFromLabels(entityId) {
+    const hass = this._hass;
+    if (!this._ownerLabels) return null;
+    const ent = hass.entities && hass.entities[entityId];
+    const dev = ent && ent.device_id && hass.devices && hass.devices[ent.device_id];
+    for (const id of [...((dev && dev.labels) || []), ...((ent && ent.labels) || [])]) {
+      if (this._ownerLabels[id]) return this._ownerLabels[id];
+    }
+    return null;
   }
 
   _kindFromLabels(entityId) {
@@ -314,7 +353,8 @@ class WoodbineFloorPlanCard extends HTMLElement {
   _render() {
     if (!this._hass || !this._config || !this.shadowRoot) return;
     const devices = this._devices();
-    const sig = JSON.stringify([this._tab, devices.map((d) => [d.entity, d.where, d.floor, d.room && d.room.name, d.xy, d.icon, d.color, Math.floor((Date.now() - new Date(d.changed)) / 60000)])]);
+    this._refreshSwing(devices);
+    const sig = JSON.stringify([this._tab, devices.map((d) => [d.entity, d.where, d.floor, d.room && d.room.name, d.xy, d.icon, d.color, this._isStill(d)])]);
     if (sig === this._rendered) return;
     this._rendered = sig;
 
@@ -435,13 +475,80 @@ class WoodbineFloorPlanCard extends HTMLElement {
     return `left:${((this._sx(x) / this._W) * 100).toFixed(3)}%;top:${((this._sy(y) / this._H) * 100).toFixed(3)}%`;
   }
 
+  // Still = no room change for `still_after` minutes AND the median of its Bermuda
+  // distance (sensor.<device>_distance) shifted less than `move_threshold` in that time,
+  // the same "worn/moving" rule Phone Pairing uses. No distance data: room only.
+  _isStill(d) {
+    const mins = Number(this._config.still_after);
+    if (!mins || !d.changed) return false;
+    if (Date.now() - new Date(d.changed).getTime() < mins * 60000) return false;
+    const swing = this._swing && this._swing[d.entity];
+    return !(typeof swing === "number" && swing >= Number(this._config.move_threshold));
+  }
+
+  _distanceEntity(areaEntity) {
+    const id = areaEntity.replace(/_area$/, "_distance");
+    return id !== areaEntity && this._hass.states[id] ? id : null;
+  }
+
+  // Distance swing (max - min) per area sensor over the last `still_after` minutes,
+  // from the recorder. Refreshed at most once a minute.
+  async _refreshSwing(devices) {
+    const mins = Number(this._config.still_after);
+    if (!mins || this._swingBusy || (this._swingAt && Date.now() - this._swingAt < 60000)) return;
+    const pairs = devices.map((d) => [d.entity, this._distanceEntity(d.entity)]).filter((p) => p[1]);
+    if (!pairs.length) return;
+    this._swingBusy = true;
+    this._swingAt = Date.now();
+    try {
+      const res = await this._hass.callWS({
+        type: "history/history_during_period",
+        start_time: new Date(Date.now() - mins * 60000).toISOString(),
+        entity_ids: pairs.map((p) => p[1]),
+        include_start_time_state: true,
+        minimal_response: true,
+        no_attributes: true,
+      });
+      // Bermuda distance from a single far proxy jitters by 10-40 ft with the device
+      // lying still, so raw max-min is useless. Split the window into 3 slices and
+      // compare the slice medians: a real move shifts the median, jitter doesn't.
+      const start = Date.now() - mins * 60000;
+      const slice = (mins * 60000) / 3;
+      const median = (a) => {
+        const b = [...a].sort((x, y) => x - y);
+        const m = Math.floor(b.length / 2);
+        return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2;
+      };
+      const swing = {};
+      for (const [area, dist] of pairs) {
+        const buckets = [[], [], []];
+        for (const h of res[dist] || []) {
+          const v = parseFloat(h.s);
+          if (!Number.isFinite(v)) continue;
+          const t = (typeof h.lu === "number" ? h.lu * 1000 : Date.parse(h.lu || h.lc || "")) || start;
+          buckets[Math.min(2, Math.max(0, Math.floor((t - start) / slice)))].push(v);
+        }
+        const meds = buckets.filter((b) => b.length).map(median);
+        if (meds.length >= 2) swing[area] = Math.max(...meds) - Math.min(...meds);
+      }
+      this._swing = swing;
+      this._rendered = "";
+      this._render();
+    } catch (e) {
+      this._swing = null; // no recorder access: fall back to room changes only
+    } finally {
+      this._swingBusy = false;
+    }
+  }
+
   _markerHtml(d, p) {
-    return `<button class="marker" data-entity="${esc(d.entity)}" style="${this._at(p)};--c:${d.color}" title="${esc(d.name)} · ${esc(d.where)}" aria-label="${esc(d.name)} in ${esc(d.where)}"><ha-icon icon="${esc(d.icon)}"></ha-icon></button>`;
+    const still = this._isStill(d) ? " still" : "";
+    return `<button class="marker${still}" data-entity="${esc(d.entity)}" style="${this._at(p)};--c:${d.color}" title="${esc(d.name)} · ${esc(d.where)}" aria-label="${esc(d.name)} in ${esc(d.where)}"><ha-icon icon="${esc(d.icon)}"></ha-icon></button>`;
   }
 
   _rowHtml(d) {
     return `<button class="row" data-entity="${esc(d.entity)}">
-      <span class="dot" style="--c:${d.color}"><ha-icon icon="${esc(d.icon)}"></ha-icon></span>
+      <span class="dot${this._isStill(d) && d.floor ? " still" : ""}" style="--c:${d.color}"><ha-icon icon="${esc(d.icon)}"></ha-icon></span>
       <span class="name">${esc(d.name)}</span>
       <span class="where">${esc(d.where)}</span>
       <span class="when">${esc(relTime(d.changed))}</span>
@@ -488,12 +595,15 @@ const STYLE = `
   .stairs line { stroke: var(--primary-text-color); stroke-opacity: .3; stroke-width: .14; }
   .marker { position: absolute; transform: translate(-50%, -50%); width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--card-background-color, #fff); background: var(--c); color: #fff; display: grid; place-items: center; padding: 0; cursor: pointer; box-shadow: 0 1px 3px rgba(0,0,0,.35); transition: left .6s ease, top .6s ease; }
   .marker ha-icon { --mdc-icon-size: 15px; display: flex; width: 15px; height: 15px; }
+  .marker.still::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 2px dashed var(--c); opacity: .9; pointer-events: none; }
   .marker.more { background: var(--secondary-text-color); font-size: 11px; font-weight: 600; cursor: default; }
   .list, .off { margin-top: 8px; border-top: 1px solid var(--divider-color); padding-top: 4px; }
   .off-title { font-size: .8rem; color: var(--secondary-text-color); padding: 4px 4px 0; }
   .row { display: grid; grid-template-columns: 26px 1fr auto; grid-template-rows: auto auto; column-gap: 10px; align-items: center; width: 100%; background: none; border: 0; padding: 6px 4px; text-align: left; font: inherit; color: var(--primary-text-color); cursor: pointer; border-radius: 8px; }
   .row:hover { background: var(--secondary-background-color, rgba(127,127,127,.08)); }
   .row .dot { grid-row: 1 / span 2; width: 26px; height: 26px; border-radius: 50%; background: var(--c); color: #fff; display: grid; place-items: center; }
+  .row .dot { position: relative; }
+  .row .dot.still::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 2px dashed var(--c); }
   .row .dot ha-icon { --mdc-icon-size: 15px; display: flex; width: 15px; height: 15px; }
   .row .name { font-size: .95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row .where { font-size: .85rem; color: var(--secondary-text-color); grid-column: 2; }

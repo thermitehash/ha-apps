@@ -6,7 +6,7 @@ const fs = require("fs");
 const path = require("path");
 const { chromium } = require("playwright");
 const mdi = require("@mdi/js");
-const names = ["cellphone", "cellphone-key", "watch-variant", "tablet", "car", "trash-can", "tag", "map-marker"];
+const names = ["cellphone", "briefcase", "watch-variant", "tablet", "car", "trash-can-outline", "recycle", "tag", "map-marker"];
 const camel = (n) => "mdi" + n.split("-").map((w) => w[0].toUpperCase() + w.slice(1)).join("");
 const icons = Object.fromEntries(names.map((n) => ["mdi:" + n, mdi[camel(n)]]));
 const page = path.join(__dirname, "harness.html");
@@ -40,6 +40,22 @@ const out = process.env.OUT || path.join(__dirname, "..", "screenshots");
     return m ? m.getAttribute("style") : null;
   });
   // example house: view x -1.5..41.5, y -7.5..29.5, so (3, 6) is 10.465% / 63.514%
+  // owner + colour from the Phone Pairing owner label (watch has no owner in its name)
+  const ownerOk = await p.evaluate(() => {
+    const m = document.querySelector("woodbine-floor-plan-card").shadowRoot.querySelector('.marker[data-entity="sensor.alex_watch_area"]');
+    return !!m && m.getAttribute("style").includes("--c:var(--purple-color, purple)");
+  });
+  failed ||= !ownerOk;
+  console.log(`owner label colour: ${ownerOk ? "OK" : "FAIL"}`);
+  // "still" ring: 95 min in one room, distance swing 1.5 ft -> ring;
+  // 40 min in one room but distance swung 11 ft -> moving, no ring; 3 min -> no ring
+  const stillOk = await p.evaluate(() => {
+    const r = document.querySelector("woodbine-floor-plan-card").shadowRoot;
+    const has = (id) => r.querySelector(`.marker[data-entity="${id}"]`).classList.contains("still");
+    return has("sensor.kid_ipad_area") && !has("sensor.alex_work_phone_area") && !has("sensor.alex_iphone_area");
+  });
+  failed ||= !stillOk;
+  console.log(`still ring: ${stillOk ? "OK" : "FAIL"}`);
   const xyOk = process.env.CARD_JSON ? !!style : !!style && style.includes("left:10.465%") && style.includes("top:63.514%");
   failed ||= !xyOk;
   console.log(`x/y placement: ${xyOk ? "OK" : "FAIL"} ${style}`);

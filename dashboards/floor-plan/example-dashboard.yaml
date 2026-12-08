@@ -2,7 +2,7 @@
 # Settings > Dashboards > Add dashboard > New dashboard from scratch, then
 # ⋮ > Edit > ⋮ > Raw configuration editor, paste, and change the floors to
 # your own house (feet; x along the front, y toward the back).
-# Needs the card resource: /local/woodbine-floor-plan-card.js?v=0.1.0 (JavaScript module)
+# Needs the card resource: /local/woodbine-floor-plan-card.js?v=0.1.1 (JavaScript module)
 title: Floor plan
 views:
   - title: Floor plan

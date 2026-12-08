@@ -17,7 +17,12 @@ made-up house in `example-dashboard.yaml`.
   the main floor), the same frame you use for your Bluetooth proxy anchors.
 - **Colour = person, icon = kind.** Owner comes from the device name
   ("Alex's iPhone"); kind from the Phone Pairing device label (Phone, Work
-  phone, Watch, Tablet; also Car, Trash can), else guessed from the name.
+  phone, Watch, Tablet; also Car, Trash can, Recycling), else guessed from the name.
+- **Still ring.** A dashed ring marks a device that hasn't moved for
+  `still_after` minutes (15 by default): no room change, and its Bermuda
+  distance (`sensor.<device>_distance`) shifted less than `move_threshold`
+  (median per third of the window, so signal jitter doesn't count as moving).
+  Likely set down, not carried. Same rule as Phone Pairing's "worn" watch.
 - Tap a marker or a row for the device's history. Away / not seen devices
   are listed under "Not on the plan". Follows the HA theme (light and dark).
 
@@ -25,7 +30,7 @@ made-up house in `example-dashboard.yaml`.
 
 1. Copy `woodbine-floor-plan-card.js` to `/config/www/`.
 2. Settings > Dashboards > ⋮ > Resources > Add resource:
-   `/local/woodbine-floor-plan-card.js?v=0.1.0`, JavaScript module.
+   `/local/woodbine-floor-plan-card.js?v=0.1.1`, JavaScript module.
 3. Add a dashboard and paste `example-dashboard.yaml` in the raw configuration
    editor, then replace `floors:` with your own house.
 
@@ -44,6 +49,8 @@ everything there is readable without signing in.
 | `entities` | all Bermuda area sensors | List of entity ids, or objects with `entity`, `name`, `owner`, `kind`, `icon`, `color`, `position` |
 | `exclude` | `[]` | Entity ids to leave out |
 | `colors` | auto | Owner name to colour, e.g. `{Alex: "#7c3aed"}` |
+| `still_after` | `15` | Minutes without moving before a marker gets a dashed ring (left somewhere, not being carried); `0` turns it off |
+| `move_threshold` | `8` | Shift in the median Bermuda distance (its unit, compared across thirds of the window) that counts as moving within a room |
 | `show_list` | `true` | List of devices under the plans |
 
 ### `floors`

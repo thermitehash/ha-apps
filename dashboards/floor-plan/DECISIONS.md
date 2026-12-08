@@ -25,3 +25,14 @@
   the plan" instead of being hidden.
 - 2026-12-07: Lives in ha-apps (dashboards/floor-plan/) next to the BLE
   presence configs it depends on, rather than a new repo.
+- 2026-12-07: Marker icons chosen by Heather from a sheet of options:
+  Phone mdi:cellphone, Work phone mdi:briefcase, Watch mdi:watch-variant,
+  Tablet mdi:tablet, Car mdi:car, Trash can mdi:trash-can-outline,
+  Recycling mdi:recycle. Phone Pairing uses the same set.
+- 2026-12-07: "Still" ring (Heather asked): dashed ring in the owner's colour
+  when a device hasn't moved for 15 min (`still_after`): no room change and
+  the median of its Bermuda distance shifted under 8 ft (`move_threshold`)
+  between thirds of the window, the same "worn/moving" rule as Phone Pairing.
+  Raw max-min was rejected: on Woodbine (one proxy far away) a watch's
+  distance jumped 19-65 ft within 30 min.
+  Distance history comes from the recorder, refreshed once a minute.
