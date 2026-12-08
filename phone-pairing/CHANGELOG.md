@@ -11,6 +11,9 @@
   integration also hears beacons that aren't cars. A Tesla's own signal
   (Tesla's iBeacon UUID) is labelled "Tesla (car's own Bluetooth)", and
   beacons unavailable for over 7 days (cars that drove past) are hidden.
+- **Device icons in their owner's colour** (Heather): once a person has a
+  colour, their rows and header chips use it (white icon on their colour);
+  Nobody's devices keep the kind colours.
 
 ## 0.3.3
 

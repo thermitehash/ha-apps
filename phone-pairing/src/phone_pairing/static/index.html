@@ -192,11 +192,13 @@ const KIND_SVG = {
   car: "M5,11L6.5,6.5H17.5L19,11M17.5,16A1.5,1.5 0 0,1 16,14.5A1.5,1.5 0 0,1 17.5,13A1.5,1.5 0 0,1 19,14.5A1.5,1.5 0 0,1 17.5,16M6.5,16A1.5,1.5 0 0,1 5,14.5A1.5,1.5 0 0,1 6.5,13A1.5,1.5 0 0,1 8,14.5A1.5,1.5 0 0,1 6.5,16M18.92,6C18.72,5.42 18.16,5 17.5,5H6.5C5.84,5 5.28,5.42 5.08,6L3,12V20A1,1 0 0,0 4,21H5A1,1 0 0,0 6,20V19H18V20A1,1 0 0,0 19,21H20A1,1 0 0,0 21,20V12L18.92,6Z",
 };
 
-function kindIcon(kind, small) {
+// A person's colour (once set) replaces the kind colours on their icons.
+function kindIcon(kind, small, color) {
   const k = KIND_SVG[kind] ? kind : "phone";
   const size = small === true ? "small" : small || "";
   const span = el("span", { class: "icon k-" + k + (size ? " " + size : ""),
-    role: "img", "aria-label": KIND_NAMES[k] || "Phone", title: KIND_NAMES[k] || "Phone" });
+    role: "img", "aria-label": KIND_NAMES[k] || "Phone", title: KIND_NAMES[k] || "Phone",
+    style: color ? "background:" + (COLOR_HEX[color] || color) + ";color:#fff" : null });
   span.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="' +
     KIND_SVG[k] + '"/></svg>';
   return span;
@@ -421,10 +423,10 @@ const PENCIL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
 
 // One compact row per tracked device; Edit opens the form in place
 // (Remove lives in the form).
-function row(phone) {
+function row(phone, color) {
   if (editing.has(phone.device_id)) {
     return el("div", { class: "editing", "data-device": phone.device_id },
-      el("div", { class: "row" }, kindIcon(phone.kind, "small"),
+      el("div", { class: "row" }, kindIcon(phone.kind, "small", color),
         el("span", { class: "title" }, phone.name)),
       form(phone));
   }
@@ -437,7 +439,7 @@ function row(phone) {
     onclick: () => { editing.add(phone.device_id); render(); } });
   edit.innerHTML = PENCIL;
   return el("div", { class: "item", "data-device": phone.device_id },
-    kindIcon(phone.kind, "small"),
+    kindIcon(phone.kind, "small", color),
     el("div", { class: "meta" },
       el("div", { class: "name" }, phone.name),
       el("div", { class: "what" }, kindText + " · " + role)),
@@ -453,13 +455,13 @@ function groups(named) {
   const byKind = (a, b) => order.indexOf(a.kind) - order.indexOf(b.kind)
     || a.name.localeCompare(b.name);
   const out = [];
-  const section = (id, title, avatar, devices, picker) => {
+  const section = (id, title, avatar, devices, picker, color) => {
     devices.sort(byKind);
     const kinds = [...new Set(devices.map(d => d.kind))];
     out.push(el("section", { class: "group", "data-owner": id },
       el("div", { class: "group-head" }, avatar, el("span", { class: "group-name" }, title),
-        el("span", { class: "chips" }, ...kinds.map(k => kindIcon(k, "tiny")))),
-      picker, el("div", { class: "list" }, ...devices.map(row))));
+        el("span", { class: "chips" }, ...kinds.map(k => kindIcon(k, "tiny", color)))),
+      picker, el("div", { class: "list" }, ...devices.map(d => row(d, color)))));
   };
   for (const p of view.people) {
     const mine = named.filter(d => d.person_ids[0] === p.id);
@@ -471,7 +473,7 @@ function groups(named) {
     section(p.id, p.name, av, mine, picking === p.id ? swatches(p.color, async c => {
       try { view = await api("/api/people/" + p.id + "/color", { color: c }); picking = null; render(); }
       catch (e) { document.getElementById("error").textContent = e.message; }
-    }) : null);
+    }) : null, p.color);
   }
   const nobody = named.filter(d => !d.person_ids.length
     || !view.people.some(p => p.id === d.person_ids[0]));

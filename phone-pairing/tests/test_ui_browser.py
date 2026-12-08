@@ -311,6 +311,15 @@ async def test_grouped_by_person(rig: Rig, scheme: str) -> None:
                 "els => els.map(e => e.dataset.device)"
             )
             assert devices == ["dev_named", "dev_work", "dev_hwatch"]
+            # Icons take the person's colour (Heather's default is purple).
+            style = await heather.locator(
+                '[data-device="dev_work"] .icon'
+            ).get_attribute("style")
+            assert "#926bc7" in (style or "")
+            nobody_style = await page.locator(
+                '[data-device="dev_ipad"] .icon'
+            ).get_attribute("style")
+            assert not nobody_style
             work = await heather.locator('[data-device="dev_work"]').inner_text()
             assert "moved 12m" in work
             ipad = await page.locator('[data-device="dev_ipad"]').inner_text()
