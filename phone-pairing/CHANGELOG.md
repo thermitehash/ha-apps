@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.3.2
+
+- **Compact device list** (Heather: "could be more condensed"). Each
+  person's devices sit in one card, one row per device: kind icon, name, a
+  short line ("Phone · sets home/away", "Watch · rooms only"), Home/Away and
+  a pencil. The pencil opens the form in place; **Remove** moved into it.
+  Smaller person headers.
+- **Icons match the floor plan dashboard** (Heather's picks): Material
+  Design Icons `cellphone`, `briefcase` (work phone), `watch-variant` and
+  `tablet`, in each kind's colour.
+- "(from its name)" is now "(guessed)".
+- **Person colours** (Heather). Tap a person's initials to pick one of 17
+  colours; it's stored as the colour of their `Owner:` label, which the floor
+  plan dashboard uses too. Defaults on first start: Adeline blue, Eleanor
+  deep orange, Heather purple, Jenna green. New `POST
+  /api/people/<id>/color`.
+- **Required on add** (Heather): a new device needs a **Kind** and an
+  **Owner** (a person or Nobody) before it saves; both start at
+  "Choose…". Giving a device to someone without a colour asks for one.
+- The 10-second refresh no longer wipes a half-filled new-device form when
+  only the dropdowns or a colour were picked.
+
 ## 0.3.1
 
 - **Tracked devices grouped by person.** Each owner gets a header with their

@@ -51,8 +51,21 @@ async def test_page(rig: Rig, scheme: str, size: tuple[int, int]) -> None:
                 await page.screenshot(
                     path=f"{SHOTS}/phone-pairing-{size[0]}-{scheme}.png", full_page=True
                 )
-            await card.locator("input").fill("Grandma's iPhone")
+            # Kind, then owner, then a colour for someone without one.
+            await card.locator("button.primary").click()
+            await card.get_by_text("Choose a kind.").wait_for()
+            await card.locator("input").fill("Grandma's iPhone")  # guesses Phone
+            await card.locator("button.primary").click()
+            await card.get_by_text("Choose an owner, or Nobody.").wait_for()
+            await card.locator("#p-dev_new-person").select_option("guest")
+            await card.locator("button.primary").click()
+            await card.get_by_text("Pick a colour for Guest.").wait_for()
+            if SHOTS and size[0] == 390:
+                await card.screenshot(
+                    path=f"{SHOTS}/phone-pairing-390-new-{scheme}.png"
+                )
             await card.locator("#p-dev_new-person").select_option("jenna")
+            assert await card.locator(".color-pick .swatch").count() == 0
             await card.locator("button.primary").click()
             named = page.locator('[data-device="dev_new"]')
             await page.locator(
@@ -90,6 +103,10 @@ async def test_two_phones_warning_and_validation(rig: Rig) -> None:
                     path=f"{SHOTS}/phone-pairing-390-two-phones.png", full_page=True
                 )
             card = page.locator('[data-device="dev_new"]')
+            # Already linked to Jenna, so only the kind is missing.
+            await card.locator("button.primary").click()
+            await card.get_by_text("Choose a kind.").wait_for()
+            await card.locator("select").first.select_option("phone")
             await card.locator("button.primary").click()
             await card.get_by_text("Give the device a name.").wait_for()
         finally:
@@ -160,8 +177,8 @@ async def test_phone_and_watch(rig: Rig, scheme: str) -> None:
             watch = page.locator('[data-device="dev_watch"]')
             await watch.wait_for()
             text = await watch.inner_text()
-            assert "Watch (from its name)" in text
-            assert "Owner only (room tracking)" in text
+            assert "Watch (guessed)" in text
+            assert "rooms only" in text
             assert (
                 await page.locator(
                     '[data-owner="heather"] [data-device="dev_watch"]'
@@ -188,12 +205,12 @@ async def test_phone_and_watch(rig: Rig, scheme: str) -> None:
             await watch.get_by_role("button", name="Edit").click()
             await watch.locator("select").first.select_option("watch")
             await watch.locator("button.primary").click()
-            await watch.get_by_text("Watch · Owner only").wait_for()
+            await watch.get_by_text("Watch · rooms only").wait_for()
             text = await watch.inner_text()
-            assert "(from its name)" not in text
-            assert "Owner only (room tracking)" in text
+            assert "(guessed)" not in text
+            assert "rooms only" in text
             phone = await page.locator('[data-device="dev_named"]').inner_text()
-            assert "Decides home/away" in phone
+            assert "sets home/away" in phone
             assert errors == []
         finally:
             await browser.close()
@@ -264,7 +281,7 @@ async def test_grouped_by_person(rig: Rig, scheme: str) -> None:
             assert owners == ["heather", "jenna", ""]
             heather = page.locator('[data-owner="heather"]')
             # Phone, work phone, watch: in that order, one chip each.
-            devices = await heather.locator(".card").evaluate_all(
+            devices = await heather.locator("[data-device]").evaluate_all(
                 "els => els.map(e => e.dataset.device)"
             )
             assert devices == ["dev_named", "dev_work", "dev_hwatch"]
@@ -282,6 +299,17 @@ async def test_grouped_by_person(rig: Rig, scheme: str) -> None:
                 await page.locator("#named").screenshot(
                     path=f"{SHOTS}/phone-pairing-390-people-{scheme}.png"
                 )
+            # Tap the avatar to change the colour (Heather's default is purple).
+            await heather.locator("button.avatar").click()
+            await heather.locator('.swatch[data-color="teal"]').wait_for()
+            if SHOTS:
+                await page.locator("#named").screenshot(
+                    path=f"{SHOTS}/phone-pairing-390-colour-{scheme}.png"
+                )
+            await heather.locator('.swatch[data-color="teal"]').click()
+            await heather.locator(".swatch").first.wait_for(state="detached")
+            style = await heather.locator("button.avatar").get_attribute("style")
+            assert "#009688" in (style or "").lower() or "teal" in (style or "")
             assert errors == []
         finally:
             await browser.close()

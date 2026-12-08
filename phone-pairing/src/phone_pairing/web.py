@@ -49,6 +49,7 @@ class PairingWeb:
         r.add_post("/api/phones/{device_id}", self.api_save)
         r.add_post("/api/phones/{device_id}/remove", self.api_remove)
         r.add_post("/api/stations/{device_id}", self.api_station)
+        r.add_post("/api/people/{person_id}/color", self.api_color)
         self._runner: web.AppRunner | None = None
 
     async def start(self, host: str, port: int) -> None:
@@ -126,15 +127,19 @@ class PairingWeb:
         name = body.get("name")
         person = body.get("person_id") or None
         kind = body.get("kind") or None
+        color = body.get("color") or None
         if (
             not isinstance(name, str)
             or not (person is None or isinstance(person, str))
             or not (kind is None or isinstance(kind, str))
+            or not (color is None or isinstance(color, str))
         ):
             return web.json_response({"error": "Bad request"}, status=400)
 
         async def op(conn: service.Commands) -> dict[str, Any]:
-            return await service.save(conn, device_id, name, person, kind)
+            return await service.save(
+                conn, device_id, name, person, kind=kind, color=color
+            )
 
         return await self._run(op)
 
@@ -144,6 +149,21 @@ class PairingWeb:
 
         async def op(conn: service.Commands) -> dict[str, Any]:
             return await service.remove(conn, device_id)
+
+        return await self._run(op)
+
+    async def api_color(self, request: web.Request) -> web.Response:
+        """Set a person's colour (their owner label's colour)."""
+        person_id = request.match_info["person_id"]
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict) or not isinstance(body.get("color"), str):
+            return web.json_response({"error": "Bad request"}, status=400)
+
+        async def op(conn: service.Commands) -> dict[str, Any]:
+            return await service.set_color(conn, person_id, body["color"])
 
         return await self._run(op)
 

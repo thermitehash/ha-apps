@@ -64,14 +64,39 @@
   .icon.k-work_phone { background: var(--k-work-bg); color: var(--k-work); }
   .icon.k-watch { background: var(--k-watch-bg); color: var(--k-watch); }
   .icon.k-tablet { background: var(--k-tablet-bg); color: var(--k-tablet); }
-  .group { margin: 0 0 20px; }
-  .group-head { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; flex-wrap: wrap; }
-  .avatar { flex: none; display: inline-grid; place-items: center; width: 40px; height: 40px;
-            border-radius: 50%; background: var(--avatar-bg); color: var(--avatar); font-weight: 700; }
+  .group { margin: 0 0 14px; }
+  .group-head { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; }
+  .avatar { flex: none; display: inline-grid; place-items: center; width: 26px; height: 26px;
+            border-radius: 50%; background: var(--avatar-bg); color: var(--avatar);
+            font-weight: 700; font-size: 11px; }
   .avatar.nobody { background: var(--line); color: var(--muted); }
-  .group-name { font-weight: 700; font-size: 17px; flex: 1 1 auto; min-width: 0; }
-  .chips { display: flex; gap: 4px; }
-  .group .card { margin-left: 12px; }
+  .group-name { font-weight: 700; font-size: 15px; flex: 1 1 auto; min-width: 0; }
+  .chips { display: flex; gap: 3px; }
+  .icon.tiny { width: 22px; height: 22px; }
+  .icon.tiny svg { width: 13px; height: 13px; }
+  .list { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+          overflow: hidden; }
+  .item { display: flex; align-items: center; gap: 10px; padding: 8px 6px 8px 10px; }
+  .item + .item, .item + .editing, .editing + .item { border-top: 1px solid var(--line); }
+  .item .meta { flex: 1 1 auto; min-width: 0; }
+  .item .name { font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis;
+                white-space: nowrap; }
+  .item .what { color: var(--muted); font-size: 12px; }
+  .item .pill { font-size: 12px; padding: 1px 7px; }
+  button.iconbtn { flex: none; padding: 0; width: 34px; height: 34px; border: 0;
+                   display: inline-grid; place-items: center; color: var(--muted); border-radius: 50%; }
+  button.iconbtn:hover { background: var(--bg); }
+  button.iconbtn svg { width: 18px; height: 18px; }
+  .editing { padding: 10px 12px 12px; }
+  .editing .msg:not(:empty) + .actions { margin-top: 8px; }
+  .actions .left { margin-right: auto; }
+  .swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+  .swatch { width: 28px; height: 28px; padding: 0; border-radius: 50%; border: 2px solid var(--card);
+            box-shadow: 0 0 0 1px var(--line); }
+  .swatch.on { box-shadow: 0 0 0 2px var(--text); }
+  button.avatar { border: 0; padding: 0; cursor: pointer; }
+  .group .swatches { margin: 0 0 8px; padding: 8px; background: var(--card);
+                     border: 1px solid var(--line); border-radius: 12px; }
   footer { color: var(--muted); font-size: 12px; text-align: center; margin: 24px 0 8px; }
 </style>
 </head>
@@ -100,6 +125,7 @@
 const BOOT = JSON.parse(document.getElementById("boot").dataset.boot);
 let view = { phones: [], people: [], stations: [] };
 let editing = new Set();
+let picking = null;
 
 async function api(path, body) {
   const opts = body === undefined ? {} : {
@@ -144,25 +170,46 @@ function pairedLabel(ts) {
 }
 
 const KIND_NAMES = { phone: "Phone", work_phone: "Work phone", watch: "Watch", tablet: "iPad or tablet" };
+const KIND_SHORT = { phone: "Phone", work_phone: "Work phone", watch: "Watch", tablet: "iPad" };
 const KIND_PLURAL = { phone: "phones", work_phone: "work phones", watch: "watches", tablet: "iPads or tablets" };
 
-// Small line icons per kind (static markup, no user data).
+// Material Design Icons per kind (Heather's picks, 2026-12-08; same as the
+// floor plan dashboard): mdi:cellphone, mdi:briefcase, mdi:watch-variant,
+// mdi:tablet. Path data from @mdi/svg 7.x (Apache-2.0).
 const KIND_SVG = {
-  phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
-  work_phone: '<rect x="4.5" y="2.5" width="9" height="17" rx="2.2"/><path d="M8 16.5h2"/>' +
-    '<rect x="13" y="13.5" width="8.5" height="7" rx="1.4"/><path d="M15.6 13.5v-1.4h3.3v1.4M13 16.6h8.5"/>',
-  watch: '<rect x="6.5" y="7" width="11" height="10" rx="3"/>' +
-    '<path d="M9 7l.8-4.5h4.4L15 7M9 17l.8 4.5h4.4L15 17M12 9.8v2.4l1.6 1"/>',
-  tablet: '<rect x="3.5" y="4" width="17" height="16" rx="2.5"/><path d="M11 17h2"/>',
+  phone: "M17,19H7V5H17M17,1H7C5.89,1 5,1.89 5,3V21A2,2 0 0,0 7,23H17A2,2 0 0,0 19,21V3C19,1.89 18.1,1 17,1Z",
+  work_phone: "M10,2H14A2,2 0 0,1 16,4V6H20A2,2 0 0,1 22,8V19A2,2 0 0,1 20,21H4C2.89,21 2,20.1 2,19V8C2,6.89 2.89,6 4,6H8V4C8,2.89 8.89,2 10,2M14,6V4H10V6H14Z",
+  watch: "M8,0L7.17,5H7A2,2 0 0,0 5,7V17C5,18.11 5.9,19 7,19H7.17L8,24H16L16.83,19H17A2,2 0 0,0 19,17V7C19,5.89 18.1,5 17,5H16.83L16,0H8M7,7H17V17H7V7Z",
+  tablet: "M19,18H5V6H19M21,4H3C1.89,4 1,4.89 1,6V18A2,2 0 0,0 3,20H21A2,2 0 0,0 23,18V6C23,4.89 22.1,4 21,4Z",
 };
 
 function kindIcon(kind, small) {
   const k = KIND_SVG[kind] ? kind : "phone";
-  const span = el("span", { class: "icon k-" + k + (small ? " small" : ""),
+  const size = small === true ? "small" : small || "";
+  const span = el("span", { class: "icon k-" + k + (size ? " " + size : ""),
     role: "img", "aria-label": KIND_NAMES[k] || "Phone", title: KIND_NAMES[k] || "Phone" });
-  span.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
-    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + KIND_SVG[k] + "</svg>";
+  span.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="' +
+    KIND_SVG[k] + '"/></svg>';
   return span;
+}
+
+const NOBODY = "__nobody__";
+// Home Assistant's named colours (what the label colour field stores).
+const COLOR_HEX = {
+  red: "#f44336", pink: "#e91e63", purple: "#926bc7", "deep-purple": "#6e41ab",
+  indigo: "#3f51b5", blue: "#2196f3", "light-blue": "#03a9f4", cyan: "#00bcd4",
+  teal: "#009688", green: "#4caf50", "light-green": "#8bc34a", lime: "#cddc39",
+  amber: "#ffc107", orange: "#ff9800", "deep-orange": "#ff6f22", brown: "#795548",
+  "blue-grey": "#607d8b",
+};
+
+function swatches(current, pick) {
+  const names = view.colors || Object.keys(COLOR_HEX);
+  return el("div", { class: "swatches", role: "radiogroup" },
+    ...names.map(c => el("button", { type: "button", class: "swatch" + (c === current ? " on" : ""),
+      role: "radio", "aria-checked": c === current ? "true" : "false",
+      "aria-label": c.replace("-", " "), title: c.replace("-", " "), "data-color": c,
+      style: "background:" + (COLOR_HEX[c] || c), onclick: () => pick(c) })));
 }
 
 function initials(name) {
@@ -185,20 +232,44 @@ function form(phone) {
   const name = el("input", { id: id + "-name", maxlength: "80", autocomplete: "off",
     placeholder: "e.g. Grandma's iPhone", value: phone.named ? phone.name : "" });
   const kinds = view.kinds || ["phone", "work_phone", "watch", "tablet"];
-  const kind = el("select", { id: id + "-kind" },
-    ...kinds.map(k => el("option", { value: k, selected: phone.kind === k }, KIND_NAMES[k] || k)));
+  // New devices: kind and owner start unanswered and are required.
+  const fresh = !phone.named;
+  const kind = el("select", { id: id + "-kind", required: true },
+    fresh ? el("option", { value: "", disabled: true, selected: true }, "Choose…") : null,
+    ...kinds.map(k => el("option", { value: k, selected: !fresh && phone.kind === k },
+      KIND_NAMES[k] || k)));
   // Until they pick a kind themselves, follow the name ("…Watch" -> Watch).
-  let kindTouched = phone.kind_set;
+  let kindTouched = !!phone.kind_set;
   kind.addEventListener("change", () => { kindTouched = true; });
   name.addEventListener("input", () => { if (!kindTouched) kind.value = guessKind(name.value); });
-  const select = el("select", { id: id + "-person" },
-    el("option", { value: "" }, "Nobody (shared device)"),
+  const select = el("select", { id: id + "-person", required: true },
+    fresh ? el("option", { value: "", disabled: true, selected: true }, "Choose…") : null,
+    el("option", { value: NOBODY, selected: !fresh && !phone.person_ids.length },
+      "Nobody (shared device)"),
     ...view.people.map(p => el("option",
       { value: p.id, selected: phone.person_ids[0] === p.id }, p.name)));
+  // A person without a colour yet must get one here (it marks them on the
+  // floor plan too).
+  let color = null;
+  const colorBox = el("div", { class: "color-pick" });
+  const needsColor = () => {
+    const p = view.people.find(x => x.id === select.value);
+    return p && !p.color ? p : null;
+  };
+  const drawColors = () => {
+    const p = needsColor();
+    colorBox.hidden = !p;
+    if (!p) { color = null; colorBox.replaceChildren(); return; }
+    colorBox.replaceChildren(el("label", {}, "Colour for " + p.name),
+      swatches(color, c => { color = c; drawColors(); }));
+  };
+  select.addEventListener("change", drawColors);
+  drawColors();
   const hint = el("div", { class: "sub" });
   const explain = () => {
-    const who = select.value ? personName(select.value) : null;
-    hint.textContent = !who ? "Tracked for its room only; never marks anyone home."
+    const who = select.value && select.value !== NOBODY ? personName(select.value) : null;
+    hint.textContent = !select.value ? ""
+      : !who ? "Tracked for its room only; never marks anyone home."
       : kind.value === "phone" ? "Decides " + who + "'s home/away."
       : "Owner only: room tracking, never " + who + "'s home/away.";
   };
@@ -207,12 +278,16 @@ function form(phone) {
   name.addEventListener("input", explain);
   const msg = el("div", { class: "msg" });
   const save = el("button", { class: "primary", type: "submit" }, "Save");
-  const f = el("form", { onsubmit: async (ev) => {
+  const f = el("form", { novalidate: true, onsubmit: async (ev) => {
       ev.preventDefault();
+      const missing = !kind.value ? "Choose a kind." : !select.value ? "Choose an owner, or Nobody."
+        : needsColor() && !color ? "Pick a colour for " + needsColor().name + "." : null;
+      if (missing) { msg.className = "msg err"; msg.textContent = missing; return; }
       save.disabled = true; msg.className = "msg"; msg.textContent = "Saving…";
       try {
         view = await api("/api/phones/" + phone.device_id,
-          { name: name.value, kind: kind.value, person_id: select.value || null });
+          { name: name.value, kind: kind.value,
+            person_id: select.value === NOBODY ? null : select.value, color });
         editing.delete(phone.device_id);
         render();
       } catch (e) {
@@ -221,9 +296,11 @@ function form(phone) {
     } },
     el("label", { for: name.id }, "Name"), name,
     el("label", { for: kind.id }, "Kind"), kind,
-    el("label", { for: select.id }, "Owner (who carries or wears it)"), select, hint,
+    el("label", { for: select.id }, "Owner (who carries or wears it)"), select, colorBox, hint,
     msg,
     el("div", { class: "actions" },
+      phone.named ? el("button", { type: "button", class: "danger left",
+        onclick: () => removePhone(phone, msg) }, "Remove") : null,
       phone.named ? el("button", { type: "button", onclick: () => {
         editing.delete(phone.device_id); render(); } }, "Cancel") : null,
       save));
@@ -295,23 +372,60 @@ function stationCard(st) {
       el("div", { class: "actions" }, fresh, toggle, rename)));
 }
 
+const PENCIL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4zM13.5 6.5l4 4"/></svg>';
+
+// One compact row per tracked device; Edit opens the form in place
+// (Remove lives in the form).
+function row(phone) {
+  if (editing.has(phone.device_id)) {
+    return el("div", { class: "editing", "data-device": phone.device_id },
+      el("div", { class: "row" }, kindIcon(phone.kind, "small"),
+        el("span", { class: "title" }, phone.name)),
+      form(phone));
+  }
+  const role = !phone.person_ids.length ? "rooms only"
+    : phone.linked ? "sets home/away" : "rooms only";
+  const kindText = (KIND_SHORT[phone.kind] || "Phone") + (phone.kind_set ? "" : " (guessed)");
+  const edit = el("button", { type: "button", class: "iconbtn", "aria-label": "Edit",
+    title: "Edit or remove " + phone.name,
+    onclick: () => { editing.add(phone.device_id); render(); } });
+  edit.innerHTML = PENCIL;
+  return el("div", { class: "item", "data-device": phone.device_id },
+    kindIcon(phone.kind, "small"),
+    el("div", { class: "meta" },
+      el("div", { class: "name" }, phone.name),
+      el("div", { class: "what" }, kindText + " · " + role)),
+    el("span", { class: "pill" + (phone.state === "home" ? " home" : "") }, stateLabel(phone.state)),
+    edit);
+}
+
 // Tracked devices grouped by owner (people first, A-Z), then "Nobody".
 function groups(named) {
   const order = view.kinds || Object.keys(KIND_NAMES);
   const byKind = (a, b) => order.indexOf(a.kind) - order.indexOf(b.kind)
     || a.name.localeCompare(b.name);
   const out = [];
-  const section = (id, title, avatar, devices) => {
+  const section = (id, title, avatar, devices, picker) => {
     devices.sort(byKind);
     const kinds = [...new Set(devices.map(d => d.kind))];
     out.push(el("section", { class: "group", "data-owner": id },
       el("div", { class: "group-head" }, avatar, el("span", { class: "group-name" }, title),
-        el("span", { class: "chips" }, ...kinds.map(k => kindIcon(k, true)))),
-      ...devices.map(card)));
+        el("span", { class: "chips" }, ...kinds.map(k => kindIcon(k, "tiny")))),
+      picker, el("div", { class: "list" }, ...devices.map(row))));
   };
   for (const p of view.people) {
     const mine = named.filter(d => d.person_ids[0] === p.id);
-    if (mine.length) section(p.id, p.name, el("span", { class: "avatar" }, initials(p.name)), mine);
+    if (!mine.length) continue;
+    const av = el("button", { type: "button", class: "avatar",
+      "aria-label": "Colour for " + p.name, title: "Change " + p.name + "'s colour",
+      style: p.color ? "background:" + (COLOR_HEX[p.color] || p.color) + ";color:#fff" : "",
+      onclick: () => { picking = picking === p.id ? null : p.id; render(); } }, initials(p.name));
+    section(p.id, p.name, av, mine, picking === p.id ? swatches(p.color, async c => {
+      try { view = await api("/api/people/" + p.id + "/color", { color: c }); picking = null; render(); }
+      catch (e) { document.getElementById("error").textContent = e.message; }
+    }) : null);
   }
   const nobody = named.filter(d => !d.person_ids.length
     || !view.people.some(p => p.id === d.person_ids[0]));
@@ -344,7 +458,10 @@ function render() {
 }
 
 function busy() {
+  // A half-filled new-device form must survive the 10 s refresh.
   return [...document.querySelectorAll("#new form input")].some(i => i.value.trim() !== "")
+    || [...document.querySelectorAll("#new form select")].some(s => s.value !== "")
+    || document.querySelector("#new .swatch.on") !== null
     || [...document.querySelectorAll("#stations input")].some(i => i.value !== i.defaultValue)
     || document.querySelector("form input:focus, form select:focus") !== null;
 }
@@ -361,7 +478,7 @@ async function load(force) {
 }
 
 load(true);
-setInterval(() => { if (!document.hidden && editing.size === 0) load(); }, 10000);
+setInterval(() => { if (!document.hidden && editing.size === 0 && !picking) load(); }, 10000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
 </script>
 </body>

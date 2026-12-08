@@ -232,6 +232,12 @@ class FakeHA:
             label = {"label_id": label_id, **fields}
             d["labels"].append(label)
             return copy.deepcopy(label)
+        if kind == "config/label_registry/update":
+            for lab in d["labels"]:
+                if lab["label_id"] == fields["label_id"]:
+                    lab.update({k: v for k, v in fields.items() if k != "label_id"})
+                    return copy.deepcopy(lab)
+            raise ValueError("label not found")
         if kind == "config/device_registry/update":
             for dev in d["devices"]:
                 if dev["id"] == fields["device_id"]:
