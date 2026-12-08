@@ -10,6 +10,7 @@ from phone_pairing import service
 from phone_pairing.ha import HomeAssistant, rest_base
 from phone_pairing.web import PairingWeb
 
+from .beacons import SERENITY, add_beacons
 from .conftest import Rig
 
 TRACKER_NEW = "device_tracker.private_ble_device_fabf11"
@@ -34,6 +35,7 @@ async def test_list_only_private_ble_devices_new_first(rig: Rig) -> None:
         "named": False,
         "kind": "phone",
         "kind_set": False,
+        "source": "private_ble_device",
         "state": "home",
         "person_ids": [],
         "linked": False,
@@ -351,7 +353,7 @@ async def test_phone_and_watch_is_not_a_conflict(rig: Rig) -> None:
     assert heather["conflicts"] == []
     watch = next(p for p in body["phones"] if p["device_id"] == "dev_watch")
     assert (watch["kind"], watch["kind_set"]) == ("watch", False)
-    assert body["kinds"] == ["phone", "work_phone", "watch", "tablet"]
+    assert body["kinds"] == ["phone", "work_phone", "watch", "tablet", "car"]
 
 
 async def test_two_phones_is_a_conflict(rig: Rig) -> None:
@@ -644,3 +646,77 @@ async def test_migrate_sets_default_colour(rig: Rig) -> None:
         lab for lab in rig.fake.data["labels"] if lab["label_id"] == "owner_jenna_smith"
     )
     assert label["color"] == "green"
+
+
+async def claim(rig: Rig, device_id: str, **body: Any) -> Any:
+    return await rig.client.post(
+        f"/api/phones/{device_id}",
+        json={"name": "Serenity", "person_id": "heather", **body},
+        headers=headers(rig),
+    )
+
+
+async def test_unclaimed_beacons_listed_apart(rig: Rig) -> None:
+    add_beacons(rig.fake.data)
+    body = await (await rig.client.get("/api/phones")).json()
+    assert [b["name"] for b in body["beacons"]] == ["GS-81B0AE", "Luna", "Serenity"]
+    assert not any(p["tracker"] == SERENITY for p in body["phones"])
+    assert "car" in body["kinds"]
+
+
+async def test_claim_car_owner_only(rig: Rig) -> None:
+    add_beacons(rig.fake.data)
+    resp = await claim(rig, "dev_serenity")
+    assert resp.status == 200
+    body = await resp.json()
+    car = next(p for p in body["phones"] if p["device_id"] == "dev_serenity")
+    assert (car["kind"], car["kind_set"], car["source"]) == ("car", True, "ibeacon")
+    assert (car["person_ids"], car["linked"], car["named"]) == (
+        ["heather"],
+        False,
+        True,
+    )
+    assert [b["name"] for b in body["beacons"]] == ["GS-81B0AE", "Luna"]
+    dev = next(d for d in rig.fake.data["devices"] if d["id"] == "dev_serenity")
+    assert dev["labels"] == ["car", "owner_heather_smith"]
+    label = next(lab for lab in rig.fake.data["labels"] if lab["label_id"] == "car")
+    assert (label["name"], label["icon"]) == ("Car", "mdi:car")
+    heather = next(p for p in rig.fake.data["persons"] if p["id"] == "heather")
+    assert SERENITY not in heather["device_trackers"]
+    # A second car for the same driver is fine (no warning).
+    resp = await claim(rig, "dev_luna", name="Luna")
+    heather_view = next(
+        p for p in (await resp.json())["people"] if p["id"] == "heather"
+    )
+    assert heather_view["conflicts"] == []
+
+
+async def test_car_kind_only_for_beacons(rig: Rig) -> None:
+    add_beacons(rig.fake.data)
+    resp = await claim(rig, "dev_serenity", kind="phone")
+    assert resp.status == 400
+    assert (await resp.json())["error"] == "A beacon can only be a car."
+    resp = await rig.client.post(
+        "/api/phones/dev_new",
+        json={"name": "Car key", "person_id": None, "kind": "car"},
+        headers=headers(rig),
+    )
+    assert resp.status == 400
+    assert "car beacons" in (await resp.json())["error"]
+
+
+async def test_remove_car_keeps_beacon(rig: Rig) -> None:
+    add_beacons(rig.fake.data)
+    rig.fake.data["labels"].append({"label_id": "llm", "name": "LLM"})
+    await claim(rig, "dev_serenity")
+    dev = next(d for d in rig.fake.data["devices"] if d["id"] == "dev_serenity")
+    dev["labels"].append("llm")
+    resp = await rig.client.post(
+        "/api/phones/dev_serenity/remove", json={}, headers=headers(rig)
+    )
+    assert resp.status == 200
+    assert dev["labels"] == ["llm"]
+    body = await resp.json()
+    assert "Serenity" in [b["name"] for b in body["beacons"]]
+    assert not any(k == "DELETE entry" for k, _ in rig.fake.calls)
+    assert rig.fake.data["devices"][-1]["id"] == "dev_gs"

@@ -13,6 +13,7 @@ import pytest
 
 from phone_pairing import service
 
+from .beacons import add_beacons
 from .conftest import Rig
 
 playwright_api = pytest.importorskip("playwright.async_api")
@@ -313,3 +314,50 @@ async def test_grouped_by_person(rig: Rig, scheme: str) -> None:
             assert errors == []
         finally:
             await browser.close()
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+async def test_claim_car_beacon(rig: Rig, scheme: str) -> None:
+    add_beacons(rig.fake.data)
+    url = str(rig.client.make_url("/"))
+    async with playwright_api.async_playwright() as pw:
+        browser = await pw.chromium.launch()
+        try:
+            page = await browser.new_page(
+                viewport={"width": 390, "height": 844}, color_scheme=scheme
+            )
+            errors: list[str] = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            await page.goto(url)
+            box = page.locator("details.beacons")
+            await box.wait_for()
+            assert "Car beacons (3 not set up)" in await box.inner_text()
+            await box.locator("summary").click()
+            beacon = page.locator('[data-beacon="dev_serenity"]')
+            await beacon.get_by_role("button", name="It's a car").click()
+            assert await beacon.locator("input").input_value() == "Serenity"
+            assert await beacon.locator("select").first.input_value() == "car"
+            await beacon.get_by_role("button", name="Save").click()
+            await beacon.get_by_text("Choose the primary driver, or Nobody.").wait_for()
+            await beacon.locator("select").nth(1).select_option("heather")
+            await beacon.get_by_text("A car never marks anyone home").wait_for()
+            if SHOTS:
+                await box.screenshot(
+                    path=f"{SHOTS}/phone-pairing-390-car-claim-{scheme}.png"
+                )
+            await beacon.get_by_role("button", name="Save").click()
+            car = page.locator('[data-owner="heather"] [data-device="dev_serenity"]')
+            await car.wait_for()
+            assert "Car · never home/away" in await car.inner_text()
+            assert "2 not set up" in await page.locator("details.beacons").inner_text()
+            width = await page.evaluate("document.documentElement.scrollWidth")
+            assert width <= 390, "horizontal scroll"
+            if SHOTS:
+                await page.locator("#named").screenshot(
+                    path=f"{SHOTS}/phone-pairing-390-car-{scheme}.png"
+                )
+            assert errors == []
+        finally:
+            await browser.close()
+    heather = next(p for p in rig.fake.data["persons"] if p["id"] == "heather")
+    assert "device_tracker.serenity_ibeacon" not in heather["device_trackers"]

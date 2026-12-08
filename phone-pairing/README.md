@@ -24,6 +24,8 @@ person, or to nobody.
   Nobody).
 - **Person colours**: tap a person's initials to pick their colour (stored
   on their `Owner:` label, shared with the floor plan dashboard).
+- **Car beacons**: claim an iBeacon as a car and pick its primary driver
+  (Car label + owner label; never decides home/away).
 - **Nobody (shared device)** keeps a device tracked (its room
   still shows) without linking it to a person, so a device left at home never
   marks anyone home.

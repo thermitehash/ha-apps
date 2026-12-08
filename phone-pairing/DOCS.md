@@ -36,6 +36,17 @@ What the owner gets depends on the kind:
 | Work phone | yes | no |
 | Watch | yes | no |
 | iPad or tablet | yes | no |
+| Car (iBeacon) | yes (primary driver) | no |
+
+**Car beacons.** A beacon powered by a car (an iBeacon, such as a Blue
+Charm USB beacon) shows under **Tracked → Car beacons** once Home
+Assistant's iBeacon integration has found it. **It's a car** opens a short
+form: name, and the **primary driver** (or Nobody). Saving gives the device
+the **Car** label and the driver's owner label, so the floor plan shows it in
+their colour. A car is never put in anyone's tracked devices: a car parked at
+home says nothing about who is home. **Not a car** (in its edit form) takes
+both labels off again; the iBeacon integration keeps tracking it. Other
+beacons (a neighbour's, a stranger's) stay in the list; leave them alone.
 
 Why only the phone: Home Assistant marks a person **home whenever any of
 their Bluetooth trackers is home**, ahead of their GPS (Companion app)

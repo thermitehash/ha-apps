@@ -16,6 +16,12 @@ linked Bluetooth tracker is home: a watch on its charger, a work phone or an
 iPad left at home would keep them "home" all day. Watches, work phones and
 tablets are owner-only, for room logic to read (``ROOM_PRIORITY``). One
 device of each kind per owner; two of a kind is what the warning is for.
+
+A *car* is an ``ibeacon`` device (a beacon powered by the car) claimed on
+the page: it gets the "Car" kind label and its primary driver's owner label,
+and is never linked (a car parked at home says nothing about who is home).
+Unclaimed iBeacons are listed separately so a car can be claimed; removing
+a car only takes its labels off (the iBeacon integration still tracks it).
 """
 
 from __future__ import annotations
@@ -25,17 +31,20 @@ import re
 from typing import Any, Protocol
 
 DOMAIN = "private_ble_device"
+BEACON_DOMAIN = "ibeacon"
 MAX_NAME = 80
 #: The IRK capture component keeps at most 12 of these characters.
 STATION_NAME_RE = re.compile(r"^[A-Za-z0-9 _-]{1,12}$")
 #: Device kinds, in the order the page offers them.
-KINDS = ("phone", "work_phone", "watch", "tablet")
+KINDS = ("phone", "work_phone", "watch", "tablet", "car")
+CAR = "car"
 #: The label that marks each kind (matched by name, case ignored).
 KIND_LABELS = {
     "phone": {"name": "Phone", "icon": "mdi:cellphone"},
     "work_phone": {"name": "Work phone", "icon": "mdi:cellphone-key"},
     "watch": {"name": "Watch", "icon": "mdi:watch"},
     "tablet": {"name": "Tablet", "icon": "mdi:tablet"},
+    "car": {"name": "Car", "icon": "mdi:car"},
 }
 KIND_LABEL_DESCRIPTION = (
     "Device kind for Phone Pairing (Private BLE Device). One of each kind "
@@ -204,13 +213,13 @@ def device_kind(
     return guess_kind(str(name)), False
 
 
-def _trackers(snap: Snapshot) -> dict[str, str]:
+def _trackers(snap: Snapshot, platform: str = DOMAIN) -> dict[str, str]:
     """``device_id -> device_tracker entity_id`` for Private BLE Device."""
     found: dict[str, str] = {}
     for ent in snap.entities:
         entity_id = ent.get("entity_id") or ""
         if (
-            ent.get("platform") == DOMAIN
+            ent.get("platform") == platform
             and entity_id.startswith("device_tracker.")
             and ent.get("device_id")
         ):
@@ -263,6 +272,7 @@ def _stations_view(snap: Snapshot) -> list[dict[str, Any]]:
 def build_view(snap: Snapshot) -> dict[str, Any]:
     """Build the page model: new devices first, then named ones, plus people."""
     trackers = _trackers(snap)
+    beacons = _trackers(snap, BEACON_DOMAIN)
     linked_to: dict[str, list[str]] = {}
     for person in snap.persons:
         for tracker in person.get("device_trackers") or []:
@@ -271,11 +281,13 @@ def build_view(snap: Snapshot) -> dict[str, Any]:
     person_ids = {p["id"] for p in snap.persons}
     label_kinds = snap.kind_label_ids()
     phones = []
+    unclaimed = []
     for device in snap.devices:
-        device_id = device.get("id")
-        if device_id not in trackers:
+        device_id = str(device.get("id") or "")
+        beacon = device_id not in trackers
+        tracker = beacons.get(device_id) if beacon else trackers[device_id]
+        if tracker is None:
             continue
-        tracker = trackers[device_id]
         state = snap.states.get(tracker, {}).get("state", "unknown")
         name_by_user = (device.get("name_by_user") or "").strip()
         kind, kind_set = device_kind(device, label_kinds)
@@ -284,6 +296,19 @@ def build_view(snap: Snapshot) -> dict[str, Any]:
             for lab in device.get("labels") or []
             if lab in label_owner and label_owner[lab] in person_ids
         ]
+        if beacon:
+            if kind != CAR or not kind_set:
+                unclaimed.append(
+                    {
+                        "device_id": device_id,
+                        "tracker": tracker,
+                        "name": name_by_user or device.get("name") or tracker,
+                        "state": state,
+                    }
+                )
+                continue
+            # A claimed car always shows under Tracked, named or not.
+            name_by_user = name_by_user or str(device.get("name") or tracker)
         # Linked before 0.3.0 (no owner label yet) still counts as owned.
         owners += [pid for pid in linked_to.get(tracker, []) if pid not in owners]
         phones.append(
@@ -294,6 +319,7 @@ def build_view(snap: Snapshot) -> dict[str, Any]:
                 "named": bool(name_by_user),
                 "kind": kind,
                 "kind_set": kind_set,
+                "source": BEACON_DOMAIN if beacon else DOMAIN,
                 "state": state,
                 "person_ids": owners,
                 # In a person's device_trackers: decides their home/away.
@@ -317,7 +343,8 @@ def build_view(snap: Snapshot) -> dict[str, Any]:
         owned = [p for p in phones if person["id"] in p["person_ids"]]
         by_kind: dict[str, list[str]] = {}
         for phone in owned:
-            by_kind.setdefault(phone["kind"], []).append(phone["tracker"])
+            if phone["kind"] != CAR:  # a driver can have more than one car
+                by_kind.setdefault(phone["kind"], []).append(phone["tracker"])
         people.append(
             {
                 "id": person["id"],
@@ -337,6 +364,7 @@ def build_view(snap: Snapshot) -> dict[str, Any]:
         )
     return {
         "phones": phones,
+        "beacons": sorted(unclaimed, key=lambda b: str(b["name"]).casefold()),
         "people": people,
         "kinds": list(KINDS),
         "home_away_kind": HOME_AWAY_KIND,
@@ -389,6 +417,24 @@ async def _owner_label_id(conn: Commands, snap: Snapshot, person_id: str) -> str
     return str(label_id)
 
 
+def _tracker_and_kind(
+    snap: Snapshot, device_id: str, kind: str | None
+) -> tuple[str, str | None]:
+    """Return the device's tracker and kind (always Car for an iBeacon)."""
+    tracker = _trackers(snap).get(device_id)
+    beacon = _trackers(snap, BEACON_DOMAIN).get(device_id)
+    if tracker is None and beacon is not None:
+        # An iBeacon is only ever a car; saving it is what claims it.
+        if kind not in {None, CAR}:
+            raise PairingError("A beacon can only be a car.")
+        return beacon, CAR
+    if kind == CAR:
+        raise PairingError("Car is for car beacons; pick phone, watch or tablet.")
+    if tracker is None:
+        raise PairingError("That device is no longer in Private BLE Device.")
+    return tracker, kind
+
+
 def _check_save(  # noqa: PLR0917
     snap: Snapshot,
     device: dict[str, Any],
@@ -399,7 +445,7 @@ def _check_save(  # noqa: PLR0917
 ) -> None:
     """Raise if a save is missing a required kind or colour."""
     if kind is not None and kind not in KINDS:
-        raise PairingError("Pick phone, work phone, watch or tablet.")
+        raise PairingError("Pick phone, work phone, watch, tablet or car.")
     if color is not None and color not in PERSON_COLORS:
         raise PairingError("Pick one of the colours shown.")
     if kind is None and not (device.get("name_by_user") or "").strip():
@@ -435,9 +481,7 @@ async def save(
     if len(name) > MAX_NAME:
         raise PairingError(f"Keep the name under {MAX_NAME} characters.")
     snap = await read(conn)
-    tracker = _trackers(snap).get(device_id)
-    if tracker is None:
-        raise PairingError("That device is no longer in Private BLE Device.")
+    tracker, kind = _tracker_and_kind(snap, device_id, kind)
     persons = {p["id"]: p for p in snap.persons}
     if person_id is not None and person_id not in persons:
         raise PairingError("That person no longer exists.")
@@ -548,6 +592,17 @@ async def remove(conn: Commands, device_id: str) -> dict[str, Any]:
     snap = await read(conn)
     tracker = _trackers(snap).get(device_id)
     device = next((d for d in snap.devices if d.get("id") == device_id), None)
+    if tracker is None and device and device_id in _trackers(snap, BEACON_DOMAIN):
+        # A car: take its Car and owner labels off; the beacon stays tracked
+        # by the iBeacon integration and goes back to the unclaimed list.
+        ours = set(snap.kind_label_ids().values()) | set(
+            snap.owner_label_ids().values()
+        )
+        labels = [lab for lab in device.get("labels") or [] if lab not in ours]
+        await conn.command(
+            "config/device_registry/update", device_id=device_id, labels=labels
+        )
+        return build_view(await read(conn))
     if tracker is None or device is None:
         raise PairingError("That device is no longer in Private BLE Device.")
     for person in snap.persons:

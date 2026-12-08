@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.3
+
+- **Car beacons owned by their primary driver** (Heather). iBeacon devices
+  (car beacons) are listed under **Tracked → Car beacons**; **It's a car**
+  claims one: name, primary driver (or Nobody). It gets a new **Car** label
+  (`mdi:car`) plus the driver's `Owner:` label, and shows under the driver
+  with a car icon ("Car · never home/away"). Cars are never added to a
+  person's tracked devices, and a driver can have more than one car without
+  a warning. **Not a car** takes the labels off (nothing is deleted).
+- A "Choose …" error clears once the missing answer is picked.
+
 ## 0.3.2
 
 - **Compact device list** (Heather: "could be more condensed"). Each
