@@ -10,6 +10,7 @@ Home Assistant apps by thermitehash.
 |---|---|
 | [Pantry Hub](pantry-hub/) | RFID pantry inventory: Chainway UR4 reads become Grocy stock, with a barcode + RFID linking station. |
 | [Phone Pairing](phone-pairing/) | One page to name phones, watches and iPads captured by the IRK pairing station, mark which kind each is (phone, work phone, watch, iPad), and link them to people (one phone and one watch each) or to nobody. |
+| [Cough Tracker](cough-tracker/) | Counts coughs from a camera's microphone, per room, only while that room's conditions hold (door closed, sound machine on…). On-device sound model; counts only, no audio or video recorded. A trend tool, not medical. |
 
 ## ESPHome devices
 

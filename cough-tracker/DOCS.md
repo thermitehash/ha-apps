@@ -1,0 +1,99 @@
+# Cough Tracker
+
+Counts coughs from a camera's microphone, per room, while the room's
+conditions hold. Counts only: no audio or video is recorded or stored. A
+trend tool, not a medical device.
+
+## Set up a room
+
+**Configuration** tab, `rooms` (YAML). One entry per room:
+
+```yaml
+- name: Nursery
+  enabled: true
+  camera_entity: camera.nursery_high_resolution_channel
+  gate: >-
+    binary_sensor.nursery_door=off,
+    cover.nursery_shade=closed,
+    media_player.nursery_sound_machine=playing
+```
+
+- **name**: shown on the device (`Cough Tracker Nursery`) and used in
+  entity IDs (`sensor.cough_tracker_nursery_coughs`). Don't rename a room
+  you want to keep history for: a new name is a new room.
+- **enabled**: `false` keeps the room's settings but never listens (e.g.
+  until that child is sick). Its entities go unavailable.
+- **gate**: conditions separated by commas (or new lines, or `and`), each
+  `entity_id=state` or `entity_id!=state`, using the state as Home
+  Assistant shows it in **Developer tools → States** (`off`, not `Closed`).
+  All must hold. Unknown or unavailable never counts as holding.
+- **camera_entity** or **stream_url**, see below.
+- **cough_threshold** (optional): overrides the app-wide threshold.
+
+Add a second room the same way; both share one sound model.
+
+## Audio source: RTSP URL (lightest) or camera entity
+
+- **stream_url** (recommended): the camera's RTSP(S) address. The app asks
+  the camera for **audio only**, so no video crosses the network and Home
+  Assistant isn't involved. For UniFi Protect: **Protect → the camera →
+  Settings → Advanced → RTSP**, turn on **Low**, and copy that address
+  (it starts with `rtsps://` and ends with `?enableSrtp`). It contains an
+  access token, so the field is a password field and the token is never
+  logged.
+- **camera_entity**: no address to copy; the app asks Home Assistant for
+  the camera's stream. This keeps Home Assistant's stream running while the
+  room is heard and downloads the video too (discarded, not decoded).
+
+## Nights, naps and pauses
+
+- A **session** starts when the gate opens. If the gate closes (door opened
+  to check in), listening stops at once; if it re-opens within
+  **pause_grace_minutes** (10), the same session continues. Otherwise the
+  session ends, at the moment listening stopped.
+- Sessions that start between **night_starts** and **night_ends**
+  (16:00–04:00) are nights, filed under the evening's date; others are naps.
+- **Coughing episode**: coughs less than **episode_gap_seconds** (30) apart.
+- **Longest quiet stretch**: longest listened time with no counted cough;
+  a pause ends a stretch.
+
+## Tuning
+
+The **Peak cough score last minute** diagnostic sensor shows the highest
+cough score the model gave in the last minute. Cough near the camera with
+the sound machine on and watch it: if real coughs peak below the threshold,
+lower `cough_threshold` (0.2); if TV, laughing or talking peaks above it,
+raise it. The **Coughs this session** sensor's `possible_coughs` attribute
+counts near misses (scores 0.15 up to the threshold).
+
+What the model hears well: a cough within a few metres of the camera. What
+it misses: quiet coughs under a loud sound machine, muffled coughs under
+covers. Expect under-counting; compare nights with each other.
+
+## Entities (per room)
+
+`binary_sensor.cough_tracker_<room>_listening`, and sensors
+`cough_tracker_<room>_status`, `_coughs`, `_coughs_last_hour`, `_episodes`,
+`_longest_quiet`, `_last_cough`, `_peak_score`, `_last_night_coughs`,
+`_last_night_coughs_per_hour`, `_last_night_episodes`,
+`_last_night_longest_quiet`, `_last_nap_coughs`.
+
+`last_night_coughs` attributes: `date`, `start`, `end`, `coughs`,
+`episodes`, `coughs_per_hour`, `listening_minutes`,
+`longest_quiet_minutes`, `possible_coughs`, `last_cough`, `hourly`
+(`[["19:00", 3], ...]`) and `recent` (last 14 nights).
+
+## Morning summary and dashboard
+
+- [`blueprints/morning-summary.yaml`](blueprints/morning-summary.yaml):
+  sends one notification when a night ends.
+- [`dashboards/cough-tracker-card.yaml`](dashboards/cough-tracker-card.yaml):
+  tonight's numbers, a table of the last 14 nights, coughs per night and per hour.
+
+## Load on the host
+
+One model (4 MB) shared by every room, one CPU thread, about two scores a
+second per listening room. On a desktop CPU the whole pipeline (ffmpeg +
+model) used about 0.5 % of one core and 60 MB of memory; expect a few
+percent of one core on an ARM board such as an ODROID-N2. Nothing runs
+while no room's gate is open.

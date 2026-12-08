@@ -1,0 +1,48 @@
+# Cough Tracker card: replace `nursery` with your room's slug (the room name
+# in lower case, spaces as underscores). Built-in cards only.
+type: vertical-stack
+cards:
+  - type: tile
+    entity: binary_sensor.cough_tracker_nursery_listening
+    name: Listening
+    vertical: false
+  - type: glance
+    title: Tonight
+    show_icon: false
+    entities:
+      - entity: sensor.cough_tracker_nursery_coughs
+        name: Coughs
+      - entity: sensor.cough_tracker_nursery_coughs_last_hour
+        name: Last hour
+      - entity: sensor.cough_tracker_nursery_episodes
+        name: Episodes
+      - entity: sensor.cough_tracker_nursery_longest_quiet
+        name: Longest quiet
+  # Exact per-night numbers from the sensor's `recent` attribute (newest
+  # first). A statistics graph by day would blend two nights, because each
+  # night's value is published the next morning and holds until the next.
+  - type: markdown
+    title: Nights compared
+    content: |
+      {% set rows = state_attr('sensor.cough_tracker_nursery_last_night_coughs', 'recent') or [] %}
+      {% if rows %}
+      | Night | Coughs | Per hour | Episodes | Longest quiet |
+      |:--|--:|--:|--:|--:|
+      {% for r in rows | reverse -%}
+      {%- set q = r.longest_quiet_minutes -%}
+      | {{ as_datetime(r.date).strftime('%a %b %-d') }} | {{ r.coughs }} | {{ r.coughs_per_hour }}
+      {{- ' | ' }}{{ r.episodes }} | {{ q // 60 }} h {{ '%02d' % (q % 60) }} |
+      {% endfor %}
+      {% else %}No finished nights yet.{% endif %}
+  - type: history-graph
+    title: Coughs per night, 14 days
+    hours_to_show: 336
+    entities:
+      - entity: sensor.cough_tracker_nursery_last_night_coughs
+        name: Coughs
+  - type: history-graph
+    title: Coughs per hour, last 12 h
+    hours_to_show: 12
+    entities:
+      - entity: sensor.cough_tracker_nursery_coughs_last_hour
+        name: Coughs last hour

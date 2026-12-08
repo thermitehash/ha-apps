@@ -1,0 +1,102 @@
+"""Home Assistant Core through the Supervisor proxy: states, time zone, stream."""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+import aiohttp
+
+_LOGGER = logging.getLogger(__name__)
+SUPERVISOR_CORE = "http://supervisor/core"
+
+
+class HomeAssistantError(Exception):
+    """Core couldn't be reached or answered with an error."""
+
+
+class HomeAssistant:
+    """Small REST/websocket client; one shared HTTP session."""
+
+    def __init__(self, token: str, base: str = SUPERVISOR_CORE) -> None:
+        """Create; ``base`` is Core's root (``.../core``), REST is under ``/api``."""
+        self.base = base.rstrip("/")
+        self._token = token
+        self._session: aiohttp.ClientSession | None = None
+
+    @property
+    def auth_header(self) -> str:
+        """For ffmpeg's ``-headers`` when pulling HLS through the proxy."""
+        return f"Authorization: Bearer {self._token}\r\n"
+
+    def _http(self) -> aiohttp.ClientSession:
+        if self._session is None or self._session.closed:
+            self._session = aiohttp.ClientSession(
+                timeout=aiohttp.ClientTimeout(total=15),
+                headers={"Authorization": f"Bearer {self._token}"},
+            )
+        return self._session
+
+    async def close(self) -> None:
+        """Close the HTTP session."""
+        if self._session is not None:
+            await self._session.close()
+
+    async def _get(self, path: str) -> Any:
+        try:
+            async with self._http().get(f"{self.base}/api{path}") as resp:
+                if resp.status == 404:
+                    return None
+                if resp.status >= 400:
+                    raise HomeAssistantError(f"GET {path}: HTTP {resp.status}")
+                return await resp.json()
+        except (aiohttp.ClientError, TimeoutError, ValueError) as err:
+            raise HomeAssistantError(f"GET {path}: {err!r}") from err
+
+    async def states(self, entity_ids: list[str]) -> dict[str, str]:
+        """Return the current state of each entity (a missing one is left out)."""
+        result: dict[str, str] = {}
+        for entity_id in entity_ids:
+            body = await self._get(f"/states/{entity_id}")
+            if isinstance(body, dict) and "state" in body:
+                result[entity_id] = str(body["state"])
+        return result
+
+    async def time_zone(self) -> str:
+        """Core's configured time zone (e.g. ``America/Chicago``)."""
+        body = await self._get("/config")
+        zone = body.get("time_zone") if isinstance(body, dict) else None
+        if not zone:
+            raise HomeAssistantError("Core didn't return a time zone")
+        return str(zone)
+
+    async def hls_url(self, camera_entity: str) -> str:
+        """Ask Core to start the camera's HLS stream; full URL via the proxy."""
+        ws_url = self.base.replace("http://", "ws://", 1).replace(
+            "https://", "wss://", 1
+        )
+        try:
+            async with (
+                aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=20)) as s,
+                s.ws_connect(f"{ws_url}/websocket") as ws,
+            ):
+                if (await ws.receive_json()).get("type") != "auth_required":
+                    raise HomeAssistantError("Unexpected websocket greeting")
+                await ws.send_json({"type": "auth", "access_token": self._token})
+                if (await ws.receive_json()).get("type") != "auth_ok":
+                    raise HomeAssistantError("Home Assistant refused the token")
+                await ws.send_json(
+                    {
+                        "id": 1,
+                        "type": "camera/stream",
+                        "entity_id": camera_entity,
+                        "format": "hls",
+                    }
+                )
+                answer = await ws.receive_json()
+        except (aiohttp.ClientError, TimeoutError, ValueError) as err:
+            raise HomeAssistantError(f"camera/stream: {err!r}") from err
+        if not answer.get("success"):
+            error = (answer.get("error") or {}).get("message", "unknown error")
+            raise HomeAssistantError(f"{camera_entity} has no stream: {error}")
+        return f"{self.base}{answer['result']['url']}"

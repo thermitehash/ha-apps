@@ -1,0 +1,68 @@
+[build-system]
+requires = ["hatchling==1.29.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "cough-tracker"
+dynamic = ["version"]
+description = "Count coughs from a camera microphone with an on-device sound model; counts only."
+license = "MIT"
+# 3.13: Debian trixie's Python (the app image is Debian for LiteRT's wheels).
+requires-python = ">=3.13"
+authors = [{ name = "thermitehash" }]
+dependencies = [
+    "aiohttp==3.14.5",
+    "aiomqtt==2.5.1",
+    "numpy==2.5.5",
+    "tzdata==2026.6",
+]
+
+[project.optional-dependencies]
+model = [
+    "ai-edge-litert==2.4.1",
+]
+dev = [
+    "mypy==2.4.1",
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
+    "ruff==0.17.6",
+]
+
+[tool.hatch.version]
+source = "regex"
+path = "config.yaml"
+pattern = '^version: "(?P<version>[^"]+)"'
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/cough_tracker"]
+
+[tool.ruff]
+target-version = "py313"
+line-length = 88
+
+[tool.ruff.lint]
+select = ["B", "E", "F", "I", "UP", "SIM", "RUF", "ASYNC", "PL", "D", "BLE"]
+ignore = ["D203", "D213", "E501", "PLR2004", "PLR0913"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D", "PLC0415", "S101", "BLE001"]
+
+[tool.ruff.lint.isort]
+force-sort-within-sections = true
+known-first-party = ["cough_tracker"]
+combine-as-imports = true
+
+[tool.mypy]
+strict = true
+python_version = "3.13"
+files = ["src", "tests"]
+
+[[tool.mypy.overrides]]
+module = ["ai_edge_litert.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"

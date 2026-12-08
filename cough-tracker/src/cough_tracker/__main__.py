@@ -1,0 +1,136 @@
+"""Entry point: read options, connect MQTT, run the tracker until stopped."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator
+from importlib.metadata import PackageNotFoundError, version
+import logging
+import os
+from pathlib import Path
+import signal
+from zoneinfo import ZoneInfo
+
+import numpy as np
+import numpy.typing as npt
+
+from . import audio
+from .app import AudioSource, Tracker
+from .classifier import DEFAULT_MODEL, YamnetScorer
+from .config import (
+    ConfigError,
+    Room,
+    load_options,
+    mqtt_from_env,
+    mqtt_from_supervisor,
+)
+from .discovery import Topics, discovery_payload
+from .ha import SUPERVISOR_CORE, HomeAssistant, HomeAssistantError
+from .mqtt import MqttLink
+from .sessions import Store
+
+_LOGGER = logging.getLogger(__name__)
+
+
+def _version() -> str:
+    try:
+        return version("cough-tracker")
+    except PackageNotFoundError:
+        return "dev"
+
+
+async def run() -> None:
+    """Run until SIGTERM/SIGINT."""
+    env = os.environ
+    options = load_options(Path(env.get("COUGH_TRACKER_OPTIONS", "/data/options.json")))
+    logging.getLogger().setLevel(options.log_level.upper())
+    token = env.get("COUGH_TRACKER_HA_TOKEN") or env.get("SUPERVISOR_TOKEN")
+    if not token:
+        raise ConfigError("No SUPERVISOR_TOKEN: enable homeassistant_api")
+    ha = HomeAssistant(token, env.get("COUGH_TRACKER_HA_URL", SUPERVISOR_CORE))
+    try:
+        tz = ZoneInfo(await ha.time_zone())
+    except HomeAssistantError as err:
+        _LOGGER.warning("Using UTC: %s", err)
+        tz = ZoneInfo("UTC")
+    mqtt_settings = mqtt_from_env(env) or await mqtt_from_supervisor(token)
+    app_version = _version()
+    # One model shared by every room; YamnetScorer serialises calls.
+    scorer = YamnetScorer(Path(env.get("COUGH_TRACKER_MODEL", str(DEFAULT_MODEL))))
+    state_dir = Path(env.get("COUGH_TRACKER_STATE_DIR", "/data"))
+
+    async def on_connect() -> None:
+        for room in options.rooms:
+            await link.publish(
+                Topics(room.slug).discovery,
+                discovery_payload(app_version, room.slug, room.name),
+            )
+
+    link = MqttLink(mqtt_settings, on_connect)
+    link.start()
+
+    def make_tracker(room: Room) -> Tracker:
+        async def read_gate() -> dict[str, str]:
+            return await ha.states(room.gate_entities)
+
+        async def open_audio() -> AudioSource:
+            if room.stream_url:
+                args = audio.ffmpeg_args(room.stream_url)
+            else:
+                args = audio.ffmpeg_args(
+                    await ha.hls_url(room.camera_entity), ha.auth_header
+                )
+
+            def source() -> AsyncIterator[npt.NDArray[np.float32]]:
+                return audio.windows(args)
+
+            return source
+
+        store = Store(state_dir / f"sessions_{room.slug}.json", options.keep_days)
+        store.recover()
+        return Tracker(
+            options,
+            room,
+            store,
+            tz,
+            read_gate=read_gate,
+            open_audio=open_audio,
+            scorer=scorer,
+            publisher=link,
+        )
+
+    trackers = [make_tracker(room) for room in options.rooms]
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(sig, stop.set)
+    for room in options.rooms:
+        _LOGGER.info(
+            "Cough Tracker %s, %s: listens while %s; audio from %s; threshold %.2f",
+            app_version,
+            room.name,
+            " and ".join(str(c) for c in room.gate),
+            "stream URL" if room.stream_url else room.camera_entity,
+            room.cough_threshold,
+        )
+    try:
+        await asyncio.gather(*(t.run(stop) for t in trackers))
+    finally:
+        await link.stop()
+        await ha.close()
+
+
+def main() -> None:
+    """Console entry."""
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+    )
+    try:
+        asyncio.run(run())
+    except ConfigError as err:
+        _LOGGER.error("%s", err)
+        raise SystemExit(1) from err
+
+
+if __name__ == "__main__":
+    main()
