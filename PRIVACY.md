@@ -145,8 +145,8 @@ to fix problems.
 The **Phone Pairing** app (`phone-pairing/`) stores nothing of its own and
 sends nothing anywhere. Through the Supervisor it reads your Home Assistant's
 device, entity and label registries, people and states, and changes only a
-device's name, its kind label (Phone, Watch or Tablet, created the first time
-one is needed), a person's tracked devices, and (when you press Remove) deletes a
+device's name, its kind label (Phone, Work phone, Watch or Tablet) and owner label
+(`Owner: <name>`), each created the first time it's needed, a person's tracked devices, and (when you press Remove) deletes a
 Private BLE Device entry. When the pairing station captures a phone's
 Bluetooth identity key, the app hands it straight to Private BLE Device; it
 never logs, stores or displays it.

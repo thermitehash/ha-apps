@@ -10,10 +10,12 @@ import os
 from pathlib import Path
 import signal
 
+from . import service
 from .autoadd import AutoAdd
-from .ha import SUPERVISOR_WS, HomeAssistant
+from .ha import SUPERVISOR_WS, HomeAssistant, HomeAssistantError
 from .web import INGRESS_PROXY, PairingWeb
 
+_LOGGER = logging.getLogger(__name__)
 OPTIONS = Path("/data/options.json")
 PORT = 8099
 
@@ -35,6 +37,18 @@ def _options() -> dict[str, object]:
     return {}
 
 
+async def migrate(ha: HomeAssistant) -> None:
+    """Move watches, work phones and iPads out of home/away; log each change."""
+    try:
+        async with ha.connect() as conn:
+            changes = await service.migrate(conn)
+    except (HomeAssistantError, service.PairingError) as err:
+        _LOGGER.warning("Couldn't check device links at start: %s", err)
+        return
+    for change in changes:
+        _LOGGER.info("Device links: %s", change)
+
+
 async def run() -> None:
     """Serve until SIGTERM/SIGINT."""
     env = os.environ
@@ -47,6 +61,7 @@ async def run() -> None:
     )
     ha = HomeAssistant(url, token)
     page = PairingWeb(ha, _version(), allow=allow)
+    await migrate(ha)
     auto = AutoAdd(ha) if _options().get("auto_add", True) else None
     if auto is not None:
         auto.start()

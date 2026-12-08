@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from phone_pairing import service
+
 from .conftest import Rig
 
 playwright_api = pytest.importorskip("playwright.async_api")
@@ -141,6 +143,9 @@ async def test_phone_and_watch(rig: Rig, scheme: str) -> None:
     rig.fake.data["persons"][0]["device_trackers"].append(
         "device_tracker.private_ble_device_77aa77"
     )
+    # As on Woodbine after installing 0.3.0: the start-up migration has run.
+    async with rig.page.ha.connect() as conn:
+        await service.migrate(conn)
     url = str(rig.client.make_url("/"))
     async with playwright_api.async_playwright() as pw:
         browser = await pw.chromium.launch()
@@ -162,6 +167,7 @@ async def test_phone_and_watch(rig: Rig, scheme: str) -> None:
             await card.locator("input").fill("Jenna's Apple Watch")
             assert await card.locator("select").first.input_value() == "watch"
             await card.locator("select").nth(1).select_option("jenna")
+            await card.get_by_text("Owner only: room tracking").wait_for()
             if SHOTS:
                 await page.screenshot(
                     path=f"{SHOTS}/phone-pairing-390-watch-{scheme}.png", full_page=True
@@ -174,10 +180,14 @@ async def test_phone_and_watch(rig: Rig, scheme: str) -> None:
             await watch.locator("select").first.select_option("watch")
             await watch.locator("button.primary").click()
             await watch.get_by_text("Worn by: Heather Smith").wait_for()
-            assert "(from its name)" not in await watch.inner_text()
+            text = await watch.inner_text()
+            assert "(from its name)" not in text
+            assert "Owner only (room tracking)" in text
+            phone = await page.locator('[data-device="dev_named"]').inner_text()
+            assert "Decides home/away" in phone
             assert errors == []
         finally:
             await browser.close()
     labels = {d["id"]: d.get("labels") for d in rig.fake.data["devices"]}
-    assert labels["dev_new"] == ["watch"]
-    assert labels["dev_watch"] == ["watch"]
+    assert labels["dev_new"] == ["watch", "owner_jenna_smith"]
+    assert labels["dev_watch"] == ["watch", "owner_heather_smith"]

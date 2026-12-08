@@ -2,25 +2,41 @@
 
 ## 0.3.0
 
-**Watches: link a person's phone and their watch without a warning.**
+**Watches, work phones and iPads: owners for all, home/away from the phone
+only.**
 
-- New **Kind** on every device: **Phone**, **Watch** or **iPad or tablet**.
-  It's saved as a Home Assistant label on the device (`Phone`, `Watch`,
-  `Tablet`; created the first time one is used), so automations can read it.
-  Devices saved before 0.3.0 get their kind from their name ("…Watch" →
-  Watch, "…iPad" → iPad or tablet, anything else → Phone) until you save
-  them, and the card says "(from its name)".
+- **Only a person's phone decides whether they're home.** Watches, work
+  phones and iPads get an **owner** (an `Owner: <name>` label on the device)
+  but are no longer put in the person's tracked devices, because Home
+  Assistant keeps a person "home" while any of their Bluetooth trackers is
+  home: a watch on its charger would hide that you left.
+- **On start, devices linked before 0.3.0 are sorted out**: each gets its
+  person's owner label, and any that isn't a phone is taken out of their
+  tracked devices (on Woodbine: Heather's Apple Watch). Each change is in the
+  app log.
+- Cards say **Decides home/away** or **Owner only (room tracking)**; the form
+  explains which before you save.
+- The page model carries the room order Heather picked (worn watch, personal
+  phone, work phone, iPad) for the room logic that comes with the Bermuda
+  proxies; DOCS.md "How a person's location is decided".
+
+- New **Kind** on every device: **Phone**, **Work phone**, **Watch** or
+  **iPad or tablet**. It's saved as a Home Assistant label on the device
+  (`Phone`, `Work phone`, `Watch`, `Tablet`; created the first time one is
+  used), so automations can read it. Devices saved before 0.3.0 get their
+  kind from their name ("…Watch" → Watch, "…iPad" → iPad or tablet, "…Work…"
+  → Work phone, anything else → Phone) until you save them, and the card
+  says "(from its name)".
 - While you type a new device's name, Kind follows it ("Jenna's Apple Watch"
   picks Watch) until you choose a kind yourself.
 - **Fix: the "only the device they always carry" warning fired for a phone
-  plus a watch.** A person may now be linked to one device of each kind. The
-  warning shows only for two of the same kind ("Jenna Smith is linked to 2
-  phones …"), and says a phone plus a watch is fine.
+  plus a watch.** A person may own one device of each kind. The warning shows
+  only for two of the same kind ("Jenna Smith is linked to 2 phones …").
 - Cards say **Carried by** (phone), **Worn by** (watch) or **Used by**
   (tablet). Page copy covers watches and iPads.
 - `automations/remind-to-name-tracked-phones.yaml`: the matching version of
   the "remind to name tracked phones" automation, whose `phone_dup_<person>`
-  notice uses the same one-per-kind rule. Paste it over the existing
+  notice uses the same rule (owned devices, one per kind). Paste it over the existing
   automation (DOCS.md, "The reminder automation").
 
 ## 0.2.1

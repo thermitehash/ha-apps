@@ -11,18 +11,21 @@ person, or to nobody.
 
 - **New** lists devices just added to Private BLE Device, newest first, with
   the time they were paired (one phone pairs at a time, so the time tells
-  them apart). Type a name, check the **Kind** (Phone, Watch or iPad or
-  tablet; it follows the name), pick the person who carries or wears it,
+  them apart). Type a name, check the **Kind** (Phone, Work phone, Watch or
+  iPad or tablet; it follows the name), pick the person who carries or wears it,
   **Save**: the device is renamed, labelled and linked in one step.
-- **One phone and one watch per person**: link both, for people who often
-  wear the watch and leave the phone in another room.
-- **Nobody (work phone, shared iPad)** keeps a device tracked (its room
+- **Owner for every device, home/away from the phone only**: a person can
+  own a phone, a work phone, a watch and an iPad. Only the phone goes into
+  their tracked devices, so a watch on its charger or an iPad on the couch
+  never keeps them "home". The others are owner-only, for room tracking
+  (worn watch first, then phone, work phone, iPad).
+- **Nobody (shared device)** keeps a device tracked (its room
   still shows) without linking it to a person, so a device left at home never
   marks anyone home.
 - **Tracked** lists named devices with who carries them; **Edit** changes
   either, **Remove** stops tracking a replaced phone (unlinks it and deletes
   its Private BLE Device entry; pairing again brings it back).
-- A person linked to two devices of the same kind (two phones, two watches)
+- A person owning two devices of the same kind (two phones, two watches)
   gets a warning on the page.
 - **Pairing station** card: status, Bluetooth name, start/stop advertising
   and a new address, without opening ESPHome.
@@ -43,8 +46,8 @@ built on the device (no prebuilt image).
 
 The app talks only to your own Home Assistant, through the Supervisor. It
 reads the device, entity and label registries, people and states, and writes
-only the device name, its kind label (Phone, Watch or Tablet), people's
-tracked devices, adds captured phones to Private
+only the device name, its kind and owner labels, people's tracked devices (phones
+only), adds captured phones to Private
 BLE Device, presses the station's refresh button and (on **Remove**) deletes a
 Private BLE Device entry. It passes each captured identity key (IRK) straight
 to Private BLE Device and never logs, stores or shows it; it sends nothing to

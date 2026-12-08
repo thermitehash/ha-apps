@@ -36,6 +36,7 @@ async def test_list_only_private_ble_devices_new_first(rig: Rig) -> None:
         "kind_set": False,
         "state": "home",
         "person_ids": [],
+        "linked": False,
         "entry_id": "entry_new",
         "paired_at": 1796578260.13,
     }
@@ -110,7 +111,7 @@ async def test_save_nobody_unlinks_and_keeps_other_trackers(rig: Rig) -> None:
 async def test_save_moves_link_between_people(rig: Rig) -> None:
     resp = await rig.client.post(
         "/api/phones/dev_named",
-        json={"name": "Shared iPad", "person_id": "guest"},
+        json={"name": "Guest phone", "person_id": "guest"},
         headers=headers(rig),
     )
     assert resp.status == 200
@@ -332,6 +333,10 @@ def add_watch(rig: Rig, name: str = "Heather's Apple Watch", **extra: Any) -> No
         ("Heather’s iPhone", "phone"),  # noqa: RUF001
         ("Private BLE Device fabf11", "phone"),
         ("Stopwatch phone", "phone"),
+        ("Heather’s Work iPhone", "work_phone"),  # noqa: RUF001
+        ("work phone", "work_phone"),
+        ("Homework iPad", "tablet"),
+        ("Network tester", "phone"),
     ],
 )
 def test_guess_kind(name: str, kind: str) -> None:
@@ -342,11 +347,11 @@ async def test_phone_and_watch_is_not_a_conflict(rig: Rig) -> None:
     add_watch(rig)
     body = await (await rig.client.get("/api/phones")).json()
     heather = next(p for p in body["people"] if p["id"] == "heather")
-    assert heather["phones"] == [TRACKER_NAMED, TRACKER_WATCH]
+    assert sorted(heather["phones"]) == sorted([TRACKER_NAMED, TRACKER_WATCH])
     assert heather["conflicts"] == []
     watch = next(p for p in body["phones"] if p["device_id"] == "dev_watch")
     assert (watch["kind"], watch["kind_set"]) == ("watch", False)
-    assert body["kinds"] == ["phone", "watch", "tablet"]
+    assert body["kinds"] == ["phone", "work_phone", "watch", "tablet"]
 
 
 async def test_two_phones_is_a_conflict(rig: Rig) -> None:
@@ -377,22 +382,29 @@ async def test_save_kind_creates_label_and_keeps_others(rig: Rig) -> None:
     )
     assert resp.status == 200
     created = [f for k, f in rig.fake.calls if k == "config/label_registry/create"]
-    assert created == [
-        {
-            "name": "Watch",
-            "icon": "mdi:watch",
-            "description": service.KIND_LABEL_DESCRIPTION,
-        }
-    ]
+    assert created[0] == {
+        "name": "Watch",
+        "icon": "mdi:watch",
+        "description": service.KIND_LABEL_DESCRIPTION,
+    }
+    assert created[1]["name"] == "Owner: Heather Smith"
     dev = next(d for d in rig.fake.data["devices"] if d["id"] == "dev_watch")
-    assert dev["labels"] == ["llm", "watch"]
-    watch = next(
-        p for p in (await resp.json())["phones"] if p["device_id"] == "dev_watch"
-    )
+    assert dev["labels"] == ["llm", "watch", "owner_heather_smith"]
+    body = await resp.json()
+    watch = next(p for p in body["phones"] if p["device_id"] == "dev_watch")
     assert (watch["kind"], watch["kind_set"]) == ("watch", True)
-    # Linking a watch alongside the phone left the phone linked.
+    assert watch["person_ids"] == ["heather"]
+    assert watch["linked"] is False
+    # The watch is owner-only: out of her home/away trackers; phone stays.
     heather = next(p for p in rig.fake.data["persons"] if p["id"] == "heather")
-    assert TRACKER_NAMED in heather["device_trackers"]
+    assert heather["device_trackers"] == [
+        "device_tracker.heather_phone_app",
+        TRACKER_NAMED,
+    ]
+    people = {p["id"]: p for p in body["people"]}
+    assert sorted(people["heather"]["phones"]) == sorted([TRACKER_WATCH, TRACKER_NAMED])
+    assert people["heather"]["linked"] == [TRACKER_NAMED]
+    assert people["heather"]["conflicts"] == []
 
 
 async def test_save_kind_switches_label_and_reuses_existing(rig: Rig) -> None:
@@ -430,3 +442,125 @@ async def test_save_rejects_bad_kind(rig: Rig, kind: Any) -> None:
     )
     assert resp.status == 400
     assert not any(k.endswith("update") for k, _ in rig.fake.calls)
+
+
+async def test_save_work_phone_creates_label(rig: Rig) -> None:
+    resp = await rig.client.post(
+        "/api/phones/dev_new",
+        json={"name": "Heather's Work iPhone", "kind": "work_phone", "person_id": None},
+        headers=headers(rig),
+    )
+    assert resp.status == 200
+    dev = next(d for d in rig.fake.data["devices"] if d["id"] == "dev_new")
+    assert dev["labels"] == ["work_phone"]
+    label = next(
+        lab for lab in rig.fake.data["labels"] if lab["label_id"] == "work_phone"
+    )
+    assert label["name"] == "Work phone"
+    new = next(p for p in (await resp.json())["phones"] if p["device_id"] == "dev_new")
+    assert (new["kind"], new["kind_set"]) == ("work_phone", True)
+
+
+async def test_phone_and_work_phone_is_not_a_conflict(rig: Rig) -> None:
+    rig.fake.data["devices"][1]["name_by_user"] = "Heather's Work iPhone"
+    rig.fake.data["persons"][0]["device_trackers"].append(TRACKER_NEW)
+    body = await (await rig.client.get("/api/phones")).json()
+    heather = next(p for p in body["people"] if p["id"] == "heather")
+    assert len(heather["phones"]) == 2
+    assert heather["conflicts"] == []
+
+
+# --- Owner vs home/away link ------------------------------------------------
+
+
+async def test_view_exposes_home_away_and_room_priority(rig: Rig) -> None:
+    body = await (await rig.client.get("/api/phones")).json()
+    assert body["home_away_kind"] == "phone"
+    assert body["room_priority"] == ["watch_moving", "phone", "work_phone", "tablet"]
+
+
+async def test_phone_owner_is_linked_and_labelled(rig: Rig) -> None:
+    resp = await rig.client.post(
+        "/api/phones/dev_new",
+        json={"name": "Jenna's iPhone", "kind": "phone", "person_id": "jenna"},
+        headers=headers(rig),
+    )
+    assert resp.status == 200
+    label = next(
+        lab for lab in rig.fake.data["labels"] if lab["name"] == "Owner: Jenna Smith"
+    )
+    assert "[phone-pairing owner jenna]" in label["description"]
+    dev = next(d for d in rig.fake.data["devices"] if d["id"] == "dev_new")
+    assert dev["labels"] == ["phone", label["label_id"]]
+    jenna = next(p for p in rig.fake.data["persons"] if p["id"] == "jenna")
+    assert jenna["device_trackers"] == [TRACKER_NEW]
+    new = next(p for p in (await resp.json())["phones"] if p["device_id"] == "dev_new")
+    assert (new["person_ids"], new["linked"]) == (["jenna"], True)
+
+
+async def test_owner_label_found_after_rename(rig: Rig) -> None:
+    rig.fake.data["labels"].append(
+        {
+            "label_id": "jenna_label",
+            "name": "Renamed by hand",
+            "description": "x [phone-pairing owner jenna]",
+        }
+    )
+    resp = await rig.client.post(
+        "/api/phones/dev_new",
+        json={"name": "Jenna's Watch", "kind": "watch", "person_id": "jenna"},
+        headers=headers(rig),
+    )
+    assert resp.status == 200
+    creates = [
+        f["name"] for k, f in rig.fake.calls if k == "config/label_registry/create"
+    ]
+    assert creates == ["Watch"]
+    dev = next(d for d in rig.fake.data["devices"] if d["id"] == "dev_new")
+    assert dev["labels"] == ["watch", "jenna_label"]
+    jenna = next(p for p in rig.fake.data["persons"] if p["id"] == "jenna")
+    assert jenna["device_trackers"] == []
+
+
+async def test_changing_owner_moves_label(rig: Rig) -> None:
+    for pid, name in (("heather", "Heather"), ("jenna", "Jenna")):
+        resp = await rig.client.post(
+            "/api/phones/dev_new",
+            json={"name": f"{name}'s Watch", "kind": "watch", "person_id": pid},
+            headers=headers(rig),
+        )
+        assert resp.status == 200
+    dev = next(d for d in rig.fake.data["devices"] if d["id"] == "dev_new")
+    assert dev["labels"] == ["watch", "owner_jenna_smith"]
+    await rig.client.post(
+        "/api/phones/dev_new",
+        json={"name": "Spare watch", "kind": "watch", "person_id": None},
+        headers=headers(rig),
+    )
+    dev = next(d for d in rig.fake.data["devices"] if d["id"] == "dev_new")
+    assert dev["labels"] == ["watch"]
+
+
+async def test_migrate_moves_watch_out_of_home_away(rig: Rig) -> None:
+    add_watch(rig)  # linked to Heather before 0.3.0, no labels
+    async with rig.page.ha.connect() as conn:
+        changes = await service.migrate(conn)
+    heather = next(p for p in rig.fake.data["persons"] if p["id"] == "heather")
+    assert heather["device_trackers"] == [
+        "device_tracker.heather_phone_app",
+        TRACKER_NAMED,
+    ]
+    labels = {d["id"]: d.get("labels") for d in rig.fake.data["devices"]}
+    assert labels["dev_watch"] == ["owner_heather_smith"]
+    assert labels["dev_named"] == ["owner_heather_smith"]
+    assert changes == [
+        "Heather's iPhone: owner set to Heather Smith",
+        "Heather's Apple Watch: owner set to Heather Smith",
+        "Heather's Apple Watch (watch) no longer decides Heather Smith's home/away",
+    ]
+    body = await (await rig.client.get("/api/phones")).json()
+    watch = next(p for p in body["phones"] if p["device_id"] == "dev_watch")
+    assert (watch["person_ids"], watch["linked"]) == (["heather"], False)
+    # Running it again changes nothing.
+    async with rig.page.ha.connect() as conn:
+        assert await service.migrate(conn) == []

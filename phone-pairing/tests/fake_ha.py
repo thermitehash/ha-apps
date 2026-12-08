@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import re
 from typing import Any
 
 from aiohttp import web
@@ -225,7 +226,7 @@ class FakeHA:
         if kind == "config/label_registry/list":
             return copy.deepcopy(d["labels"])
         if kind == "config/label_registry/create":
-            label_id = fields["name"].lower().replace(" ", "_")
+            label_id = re.sub(r"[^a-z0-9]+", "_", fields["name"].lower()).strip("_")
             while any(lab["label_id"] == label_id for lab in d["labels"]):
                 label_id += "_2"
             label = {"label_id": label_id, **fields}
@@ -234,7 +235,8 @@ class FakeHA:
         if kind == "config/device_registry/update":
             for dev in d["devices"]:
                 if dev["id"] == fields["device_id"]:
-                    dev["name_by_user"] = fields["name_by_user"]
+                    if "name_by_user" in fields:
+                        dev["name_by_user"] = fields["name_by_user"]
                     if "labels" in fields:
                         unknown = set(fields["labels"]) - {
                             lab["label_id"] for lab in d["labels"]

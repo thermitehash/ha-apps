@@ -2,19 +2,23 @@
 #
 # Replaces the body of automation.irk_capture_remind_to_name_tracked_phones
 # (same id, alias and notification ids). What changed from the 0.2.x version:
-# - Each Private BLE Device has a kind: its "Phone", "Watch" or "Tablet" label
-#   (set from the Phone Pairing page), else guessed from its name ("…Watch",
-#   "…iPad"), exactly as the app does.
+# - Each Private BLE Device has a kind: its "Phone", "Watch", "Tablet"
+#   or "Work phone" label (set from the Phone Pairing page), else guessed from
+#   its name ("…Watch", "…iPad", "…Work…"), exactly as the app does.
 # - phone_dup_<person> is raised only for two devices of the SAME kind
-#   (two phones, two watches, two tablets). A phone plus a watch is fine.
-# - Copy says phone, watch or iPad.
+#   (two phones, two work phones, two watches, two tablets). A phone plus a
+#   work phone plus a watch is fine.
+# - A person's devices = those with their "Owner: <name>" label (Phone
+#   Pairing 0.3.0 puts only phones in device_trackers) plus any still in
+#   their device_trackers.
+# - Copy says phone, work phone, watch or iPad.
 # Templates were checked against Woodbine's live registry on 2026-12-08.
 id: "1796577371763"
 alias: "IRK Capture: remind to name tracked phones"
 description: >-
   Keeps a persistent notification, linking to the Phone Pairing app, for every
   Private BLE Device that has not been named yet, and one for any person
-  linked to two tracked devices of the same kind (two phones or two watches).
+  owning two tracked devices of the same kind (two phones or two watches).
   Dismisses each once resolved. Re-creates notifications after a restart.
   Hourly run catches person edits, which fire no registry event.
 mode: restart
@@ -37,8 +41,8 @@ actions:
            | reject('none') | unique | list }}
       # tracker entity_id -> phone | watch | tablet (label first, else name).
       kinds: >-
-        {%- set kl = {'phone': label_id('Phone'), 'watch': label_id('Watch'),
-                      'tablet': label_id('Tablet')} -%}
+        {%- set kl = {'phone': label_id('Phone'), 'work_phone': label_id('Work phone'),
+                      'watch': label_id('Watch'), 'tablet': label_id('Tablet')} -%}
         {%- set ns = namespace(d={}) -%}
         {%- for t in integration_entities('private_ble_device')
               | select('match', 'device_tracker\.') -%}
@@ -47,14 +51,15 @@ actions:
           {%- set name = ((device_attr(dev, 'name_by_user')
                            or device_attr(dev, 'name') or '') if dev else '') -%}
           {%- set k2 = namespace(k=none) -%}
-          {%- for k in ['phone', 'watch', 'tablet']
+          {%- for k in ['phone', 'work_phone', 'watch', 'tablet']
                 if k2.k is none and kl[k] and kl[k] in labs -%}
             {%- set k2.k = k -%}
           {%- endfor -%}
           {%- if k2.k is none -%}
             {%- set k2.k = 'watch' if name is search('\\bwatch', ignorecase=True)
                   else ('tablet' if name is search('\\b(ipad|tablet)', ignorecase=True)
-                  else 'phone') -%}
+                  else ('work_phone' if name is search('\\bwork\\b', ignorecase=True)
+                  else 'phone')) -%}
           {%- endif -%}
           {%- set ns.d = dict(ns.d, **{t: k2.k}) -%}
         {%- endfor -%}
@@ -76,7 +81,7 @@ actions:
 
 
                   **[Open Phone Pairing](/1d0a5047_phone_pairing)** to name it,
-                  set whether it's a phone, watch or iPad, and pick who carries
+                  set whether it's a phone, work phone, watch or iPad, and pick who carries
                   or wears it (or Nobody for a work phone or shared iPad). This
                   notice goes away once it has a name.
           else:
@@ -87,12 +92,28 @@ actions:
       for_each: "{{ states.person | map(attribute='entity_id') | list }}"
       sequence:
         - variables:
+            # Devices this person owns: their "Owner: …" label (found by the
+            # tag in its description) or, before 0.3.0, their device_trackers.
             theirs: >-
-              {{ state_attr(repeat.item, 'device_trackers') | default([], true)
-                 | select('in', kinds) | list }}
+              {%- set tag = '[phone-pairing owner ' ~ state_attr(repeat.item, 'id') ~ ']' -%}
+              {%- set ol = namespace(id=none) -%}
+              {%- for l in labels() if ol.id is none
+                    and tag in (label_description(l) or '') -%}
+                {%- set ol.id = l -%}
+              {%- endfor -%}
+              {%- set linked = state_attr(repeat.item, 'device_trackers')
+                   | default([], true) -%}
+              {%- set o = namespace(l=[]) -%}
+              {%- for t in kinds -%}
+                {%- if t in linked or (ol.id and ol.id in
+                      (device_attr(device_id(t), 'labels') or [])) -%}
+                  {%- set o.l = o.l + [t] -%}
+                {%- endif -%}
+              {%- endfor -%}
+              {{ o.l }}
             conflicts: >-
               {%- set c = namespace(l=[]) -%}
-              {%- for k in ['phone', 'watch', 'tablet'] -%}
+              {%- for k in ['phone', 'work_phone', 'watch', 'tablet'] -%}
                 {%- set same = theirs | select('in', kinds | dictsort
                      | selectattr(1, 'eq', k) | map(attribute=0) | list) | list -%}
                 {%- if same | count > 1 -%}
@@ -108,23 +129,23 @@ actions:
               data:
                 notification_id: "phone_dup_{{ repeat.item }}"
                 title: >-
-                  {%- set plural = {'phone': 'phones', 'watch': 'watches',
-                                    'tablet': 'iPads'} -%}
+                  {%- set plural = {'phone': 'phones', 'work_phone': 'work phones',
+                                    'watch': 'watches', 'tablet': 'iPads'} -%}
                   {%- set n = namespace(l=[]) -%}
                   {%- for c in conflicts -%}{%- set n.l = n.l + [plural[c.kind]] -%}{%- endfor -%}
                   Too many {{ n.l | join(' and ') }} linked to
                   {{ state_attr(repeat.item, 'friendly_name') }}
                 message: >-
-                  {%- set plural = {'phone': 'phones', 'watch': 'watches',
-                                    'tablet': 'iPads'} -%}
+                  {%- set plural = {'phone': 'phones', 'work_phone': 'work phones',
+                                    'watch': 'watches', 'tablet': 'iPads'} -%}
                   {%- for c in conflicts -%}
-                  {{ state_attr(repeat.item, 'friendly_name') }} is linked to
+                  {{ state_attr(repeat.item, 'friendly_name') }} owns
                   {{ c.trackers | count }} {{ plural[c.kind] }}:
                   {{ c.trackers | map('state_attr', 'friendly_name') | join(', ') }}.
                   {% endfor %}
 
-                  One phone and one watch per person is fine; two of the same
-                  kind is not. **[Open Phone Pairing](/1d0a5047_phone_pairing)**:
+                  One of each kind (phone, work phone, watch, iPad) per person
+                  is fine; two of the same kind is not. **[Open Phone Pairing](/1d0a5047_phone_pairing)**:
                   Edit the extra one and set it to Nobody (or fix its kind), or
                   Remove it if it was replaced.
           else:
