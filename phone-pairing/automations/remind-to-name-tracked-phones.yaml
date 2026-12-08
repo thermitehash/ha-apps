@@ -111,6 +111,9 @@ actions:
                 {%- endif -%}
               {%- endfor -%}
               {{ o.l }}
+        # Separate step: Home Assistant may store a variables block's keys
+        # sorted, so "conflicts" must not sit in the same block as "theirs".
+        - variables:
             conflicts: >-
               {%- set c = namespace(l=[]) -%}
               {%- for k in ['phone', 'work_phone', 'watch', 'tablet'] -%}
