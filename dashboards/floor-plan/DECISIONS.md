@@ -46,3 +46,9 @@
 - 2026-12-08: The distance sensor is looked up on the area sensor's device
   when `<name>_distance` doesn't exist (HA had named one `_distance_2`, so
   the still ring was falling back to room changes only).
+- 2026-12-08: Settle is a stopgap (Heather: reconsider and remove once the
+  room proxies are in, if no longer needed). To revert: `settle: 0` in the
+  card config. The same evening Bermuda's global `smoothing_samples` was
+  raised from 20 (default) to 40 for the same reason; revert by setting it
+  back to 20 (Bermuda > Configure > Global settings). Keep the distance
+  sensor lookup either way.
