@@ -22,6 +22,8 @@ _LOGGER = logging.getLogger(__name__)
 STATE_VERSION = 1
 NIGHT = "night"
 NAP = "nap"
+#: Width of the time slots the live graph draws (``slots`` in a summary).
+SLOT_MINUTES = 10
 
 
 @dataclass(slots=True)
@@ -87,6 +89,39 @@ def longest_quiet_s(spans: list[tuple[float, float]], coughs: list[float]) -> fl
     return best
 
 
+def time_slots(
+    session: Session, end: float, tz: ZoneInfo
+) -> tuple[datetime, list[int], list[list[str]]]:
+    """Coughs per ``SLOT_MINUTES`` from the slot holding the start to ``end``.
+
+    Slots are aligned to the local clock (:00, :10, ...). Also returns the
+    gaps between listening spans (paused time) as ISO start/end pairs.
+    """
+    start_local = datetime.fromtimestamp(session.start, tz)
+    first = start_local.replace(
+        minute=start_local.minute - start_local.minute % SLOT_MINUTES,
+        second=0,
+        microsecond=0,
+    )
+    width = SLOT_MINUTES * 60
+    count = max(1, int((end - first.timestamp()) // width) + 1)
+    slots = [0] * count
+    for t in session.coughs:
+        index = int((t - first.timestamp()) // width)
+        if 0 <= index < count:
+            slots[index] += 1
+    spans = sorted(session.all_spans(end))
+    gaps = [
+        [
+            datetime.fromtimestamp(a_end, tz).isoformat(timespec="seconds"),
+            datetime.fromtimestamp(b_start, tz).isoformat(timespec="seconds"),
+        ]
+        for (_, a_end), (b_start, _) in itertools.pairwise(spans)
+        if b_start - a_end >= 30
+    ]
+    return first, slots, gaps
+
+
 def summarize(
     session: Session, now: float, tz: ZoneInfo, episode_gap_s: float
 ) -> dict[str, Any]:
@@ -106,6 +141,7 @@ def summarize(
     for t in session.coughs:
         key = datetime.fromtimestamp(t, tz).strftime("%H:00")
         hourly[key] = hourly.get(key, 0) + 1
+    slot_start, slots, gaps = time_slots(session, end, tz)
     return {
         "kind": session.kind,
         # The evening's date for a night (a night that starts after midnight
@@ -136,6 +172,11 @@ def summarize(
             else None
         ),
         "hourly": [[hour, n] for hour, n in hourly.items()],
+        "slot_minutes": SLOT_MINUTES,
+        "slot_start": slot_start.isoformat(timespec="seconds"),
+        "slots": slots,
+        "gaps": gaps,
+        "updated": datetime.fromtimestamp(end, tz).isoformat(timespec="seconds"),
     }
 
 

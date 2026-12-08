@@ -47,6 +47,22 @@ jobs:
       - run: mypy
       - run: COUGH_TRACKER_MODEL="$RUNNER_TEMP/yamnet.tflite" python -m pytest -q -rs
 
+  card:
+    name: Cough graph card smoke (390x844 light/dark)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: cough-tracker/dashboards/smoke
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm i --no-save playwright@1
+      - run: npx playwright install --with-deps chromium
+      - run: node run.js
+
   app-linter:
     name: HA app linter
     runs-on: ubuntu-latest

@@ -36,3 +36,14 @@
 10. **MQTT device per room** (`Cough Tracker <room>`), so each room's
     entities group together and a second room can be added later without
     touching the first.
+11. **Live chart is a small custom card** (0.1.1), not ApexCharts or a
+    history graph: the built-in graphs plot a sensor's value over time,
+    not counts per interval, and a HACS card would be one more thing to
+    keep updated. The app publishes the 10-minute counts as attributes,
+    so the card draws exactly what the app counted.
+12. **10-minute bars, aligned to the clock.** Hourly bars hid short
+    coughing fits; 5-minute bars were too thin on a phone over a
+    12-hour night. The x-axis spans at least one hour so the first bar
+    of a session is not the full card width.
+13. **Gaps of 30 s or more are shaded as paused**; shorter gate blips
+    would be invisible at this scale.
