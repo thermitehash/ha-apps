@@ -10,7 +10,7 @@
  *
  * No build step, no dependencies. Follows the Home Assistant theme (light/dark).
  */
-const VERSION = "0.1.1";
+const VERSION = "0.1.2";
 
 // ---------- Geometry comes from the card config (`floors:`), never from this file,
 // so a house layout stays inside Home Assistant (behind its login) and out of
@@ -131,6 +131,7 @@ class WoodbineFloorPlanCard extends HTMLElement {
       show_list: true,
       still_after: 15, // minutes without moving before a marker gets the "still" ring; 0 turns it off
       move_threshold: 8, // shift in median Bermuda distance (its unit, ft here) that counts as moving within a room
+      settle: 10, // minutes: a marker shows the room the device spent the most of this window in, so it doesn't flicker; 0 = live
       ...config,
     };
     this._floors = normalizeFloors(config.floors);
@@ -262,9 +263,11 @@ class WoodbineFloorPlanCard extends HTMLElement {
         d.away = true;
         d.where = st.state === "not_home" || String(st.state).toLowerCase() === "away" ? "Away" : "Not seen";
       } else {
-        const areaId = this._areaIdForState(st);
+        const settled = this._settled && this._settled[e.entity];
+        const shown = settled && settled !== st.state ? { state: settled, attributes: {} } : st;
+        const areaId = this._areaIdForState(shown);
         const hit = areaId && roomIdx[areaId];
-        d.where = st.state;
+        d.where = shown.state;
         if (hit) {
           d.floor = hit.floor;
           d.room = hit.room;
@@ -486,29 +489,40 @@ class WoodbineFloorPlanCard extends HTMLElement {
     return !(typeof swing === "number" && swing >= Number(this._config.move_threshold));
   }
 
+  // The device's own Bermuda distance sensor. Its entity id is not always
+  // <name>_distance (HA adds _2 on a clash), so look it up on the same device.
   _distanceEntity(areaEntity) {
+    const hass = this._hass;
     const id = areaEntity.replace(/_area$/, "_distance");
-    return id !== areaEntity && this._hass.states[id] ? id : null;
+    if (id !== areaEntity && hass.states[id]) return id;
+    const ent = hass.entities && hass.entities[areaEntity];
+    if (!ent || !ent.device_id) return null;
+    const hit = Object.values(hass.entities).find((x) => x.device_id === ent.device_id && x.platform === "bermuda" &&
+      /^sensor\..*_distance(_\d+)?$/.test(x.entity_id) && hass.states[x.entity_id]);
+    return hit ? hit.entity_id : null;
   }
 
   // Distance swing (max - min) per area sensor over the last `still_after` minutes,
   // from the recorder. Refreshed at most once a minute.
   async _refreshSwing(devices) {
-    const mins = Number(this._config.still_after);
-    if (!mins || this._swingBusy || (this._swingAt && Date.now() - this._swingAt < 60000)) return;
-    const pairs = devices.map((d) => [d.entity, this._distanceEntity(d.entity)]).filter((p) => p[1]);
-    if (!pairs.length) return;
+    const mins = Number(this._config.still_after) || 0;
+    const settle = Number(this._config.settle) || 0;
+    if ((!mins && !settle) || this._swingBusy || (this._swingAt && Date.now() - this._swingAt < 60000)) return;
+    const pairs = mins ? devices.map((d) => [d.entity, this._distanceEntity(d.entity)]).filter((p) => p[1]) : [];
+    const areas = settle ? devices.filter((d) => !d.xy).map((d) => d.entity) : [];
+    if (!pairs.length && !areas.length) return;
     this._swingBusy = true;
     this._swingAt = Date.now();
     try {
       const res = await this._hass.callWS({
         type: "history/history_during_period",
-        start_time: new Date(Date.now() - mins * 60000).toISOString(),
-        entity_ids: pairs.map((p) => p[1]),
+        start_time: new Date(Date.now() - Math.max(mins, settle) * 60000).toISOString(),
+        entity_ids: [...new Set([...pairs.map((p) => p[1]), ...areas])],
         include_start_time_state: true,
         minimal_response: true,
         no_attributes: true,
       });
+      this._settled = this._settleAreas(res, areas, settle);
       // Bermuda distance from a single far proxy jitters by 10-40 ft with the device
       // lying still, so raw max-min is useless. Split the window into 3 slices and
       // compare the slice medians: a real move shifts the median, jitter doesn't.
@@ -520,7 +534,7 @@ class WoodbineFloorPlanCard extends HTMLElement {
         return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2;
       };
       const swing = {};
-      for (const [area, dist] of pairs) {
+      for (const [area, dist] of mins ? pairs : []) {
         const buckets = [[], [], []];
         for (const h of res[dist] || []) {
           const v = parseFloat(h.s);
@@ -539,6 +553,39 @@ class WoodbineFloorPlanCard extends HTMLElement {
     } finally {
       this._swingBusy = false;
     }
+  }
+
+  // Bermuda picks the nearest scanner on every advert, so with few, far-apart
+  // scanners a device can flip rooms every minute. Show the room it spent the
+  // most time in over the last `settle` minutes instead (ties go to the newest).
+  _settleAreas(res, areas, settle) {
+    const out = {};
+    if (!settle) return out;
+    const now = Date.now();
+    const from = now - settle * 60000;
+    for (const id of areas) {
+      const rows = res[id] || [];
+      if (!rows.length) continue;
+      const time = {};
+      let last = null;
+      rows.forEach((h, i) => {
+        const t0 = Math.max(from, this._rowTime(h, from));
+        const next = rows[i + 1];
+        const t1 = next ? Math.max(from, this._rowTime(next, from)) : now;
+        if (t1 > t0) time[h.s] = (time[h.s] || 0) + (t1 - t0);
+        last = h.s;
+      });
+      let best = last;
+      for (const [s, ms] of Object.entries(time)) if (ms > (time[best] || 0)) best = s;
+      out[id] = best;
+    }
+    return out;
+  }
+
+  _rowTime(h, fallback) {
+    const v = typeof h.lc === "number" ? h.lc : h.lu; // lc = when this state began
+    const t = typeof v === "number" ? v * 1000 : Date.parse(h.lc || h.lu || "");
+    return Number.isFinite(t) ? t : fallback;
   }
 
   _markerHtml(d, p) {

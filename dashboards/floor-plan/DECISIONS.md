@@ -36,3 +36,13 @@
   Raw max-min was rejected: on Woodbine (one proxy far away) a watch's
   distance jumped 19-65 ft within 30 min.
   Distance history comes from the recorder, refreshed once a minute.
+- 2026-12-08: Room settle (Heather: "hysteresis needs some work"; her
+  a tablet flipped between two rooms 300 times in 12 h with only
+  two far-apart scanners). Bermuda has no dwell setting, so the card shows
+  the room with the most time in the last `settle` minutes (default 10;
+  ties go to the newest state), from the recorder, refreshed once a minute.
+  Majority-of-window was chosen over "new room must hold N minutes" because
+  a flip-flopping device never holds any room for N minutes.
+- 2026-12-08: The distance sensor is looked up on the area sensor's device
+  when `<name>_distance` doesn't exist (HA had named one `_distance_2`, so
+  the still ring was falling back to room changes only).

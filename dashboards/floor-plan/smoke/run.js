@@ -56,6 +56,13 @@ const out = process.env.OUT || path.join(__dirname, "..", "screenshots");
   });
   failed ||= !stillOk;
   console.log(`still ring: ${stillOk ? "OK" : "FAIL"}`);
+  // settle: a device flipping Living Room <-> Office, mostly Living Room, shows in Living Room
+  const settleOk = await p.evaluate(() => {
+    const m = document.querySelector("woodbine-floor-plan-card").shadowRoot.querySelector('.marker[data-entity="sensor.flap_ipad_area"]');
+    return !!m && m.getAttribute("title").endsWith("Living Room");
+  });
+  failed ||= !settleOk;
+  console.log(`settle (no flicker): ${settleOk ? "OK" : "FAIL"}`);
   const xyOk = process.env.CARD_JSON ? !!style : !!style && style.includes("left:10.465%") && style.includes("top:63.514%");
   failed ||= !xyOk;
   console.log(`x/y placement: ${xyOk ? "OK" : "FAIL"} ${style}`);
