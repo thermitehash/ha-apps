@@ -60,3 +60,10 @@
 - 2026-12-08: Tapping a stack fans its devices out in a ring (Heather asked);
   tapping a fanned device opens its info and leaves the fan open so the next
   one can be checked; tapping anywhere else, in or outside the card, restacks.
+- 2026-12-08: Marker spacing in screen pixels (Heather: "Messy" on a phone,
+  where a 26 px marker is ~5 ft and 5.6 ft spacing let stacks, rings and
+  count badges collide). The card measures the plan's px-per-foot after each
+  render (and on resize) and spaces markers 44 px apart, tightening to 38 or
+  34 px only when a room would otherwise overflow; markers stay 17 px inside
+  the room and above its label. Lighter still ring and stack offset. An open
+  fan is pulled inside the plan so it isn't clipped at an outside wall.

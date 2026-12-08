@@ -10,7 +10,7 @@
  *
  * No build step, no dependencies. Follows the Home Assistant theme (light/dark).
  */
-const VERSION = "0.1.2";
+const VERSION = "0.1.3";
 
 // ---------- Geometry comes from the card config (`floors:`), never from this file,
 // so a house layout stays inside Home Assistant (behind its login) and out of
@@ -331,14 +331,21 @@ class WoodbineFloorPlanCard extends HTMLElement {
   }
 
   // ---------- Layout of markers inside a room
+  // Spacing is set in screen pixels (markers are a fixed 26 px), converted to
+  // feet with the plan's rendered scale, so markers never touch on a phone.
   _slots(room, n) {
     const [x0, y0, x1, y1] = placeBox(room);
-    const pad = 1.2;
-    const step = 5.6; // feet between marker centres (marker is ~5 ft wide on a phone)
+    const ppf = this._ppf || 5; // px per foot, measured after each render
+    const pad = Math.max(1.2, 17 / ppf); // half a marker plus its ring
     const w = Math.max(0, x1 - x0 - 2 * pad);
     const h = Math.max(0, y1 - y0 - 2 * pad - 2.2); // leave room for the label
-    const cols = Math.max(1, Math.floor(w / step) + 1);
-    const rows = Math.max(1, Math.floor(h / step) + 1);
+    let step, cols, rows;
+    for (const px of [44, 38, 34]) { // roomy first, tighter only if needed
+      step = Math.max(5.6, px / ppf);
+      cols = Math.max(1, Math.floor(w / step) + 1);
+      rows = Math.max(1, Math.floor(h / step) + 1);
+      if (cols * rows >= n) break;
+    }
     const cap = cols * rows;
     const overflowing = n > cap;
     const shown = overflowing ? cap - 1 : n;
@@ -347,7 +354,7 @@ class WoodbineFloorPlanCard extends HTMLElement {
     const c = Math.max(1, Math.min(cols, total, Math.ceil(Math.sqrt(total * aspect))));
     const r = Math.ceil(total / c);
     const cx = (x0 + x1) / 2;
-    const cy = (y0 + y1) / 2 - 1.0;
+    const cy = (y0 + y1 + 2.2) / 2; // middle of the band above the label
     const out = [];
     for (let i = 0; i < total; i++) {
       const row = Math.floor(i / c);
@@ -397,6 +404,8 @@ class WoodbineFloorPlanCard extends HTMLElement {
         ${empty}
       </ha-card>`;
 
+    this._measure();
+
     this.shadowRoot.querySelectorAll("[data-tab]").forEach((b) =>
       b.addEventListener("click", () => { this._tab = b.dataset.tab; this._rendered = ""; this._render(); }));
     // A stack opens (fans out) on click; any other click closes it again.
@@ -411,6 +420,18 @@ class WoodbineFloorPlanCard extends HTMLElement {
       }));
     const card = this.shadowRoot.querySelector("ha-card");
     if (card) card.addEventListener("click", () => this._setOpen(null));
+  }
+
+  // Plan scale in px per foot; when it changes (first paint, rotation, resize)
+  // lay the markers out again.
+  _measure() {
+    const plan = this.shadowRoot.querySelector(".plan");
+    const ppf = plan && plan.clientWidth ? plan.clientWidth / this._W : 0;
+    if (ppf && (!this._ppf || Math.abs(ppf - this._ppf) / this._ppf > 0.05)) {
+      this._ppf = ppf;
+      this._rendered = "";
+      requestAnimationFrame(() => this._render());
+    }
   }
 
   _setOpen(key) {
@@ -643,6 +664,10 @@ class WoodbineFloorPlanCard extends HTMLElement {
   _fanHtml(g, p) {
     const n = g.length;
     const r = n <= 2 ? 18 : n <= 4 ? 24 : 30; // px
+    // keep the whole ring on the plan, even for a stack by an outside wall
+    const R = (r + 19) / (this._ppf || 5);
+    const v = this._view;
+    p = [Math.min(Math.max(p[0], v.x0 + R), v.x1 - R), Math.min(Math.max(p[1], v.y0 + R), v.y1 - R)];
     const ring = `<div class="fan-ring" style="${this._at(p)};--r:${r + 17}px;--c:${g[0].color}"></div>`;
     return ring + g.map((d, i) => {
       const a = (n === 2 ? Math.PI : -Math.PI / 2) + (2 * Math.PI * i) / n; // 2 side by side, more round from the top
@@ -683,12 +708,15 @@ class WoodbineFloorPlanCard extends HTMLElement {
     // a click anywhere outside the card closes an opened stack too
     this._outside = (ev) => { if (this._open && !ev.composedPath().includes(this)) this._setOpen(null); };
     document.addEventListener("click", this._outside, true);
+    if (window.ResizeObserver && !this._ro) this._ro = new ResizeObserver(() => this.shadowRoot && this._measure());
+    if (this._ro) this._ro.observe(this);
     // refresh "x min ago" without waiting for a state change
     this._timer = setInterval(() => this._render(), 60000);
   }
   disconnectedCallback() {
     clearInterval(this._timer);
     document.removeEventListener("click", this._outside, true);
+    if (this._ro) this._ro.disconnect();
   }
 }
 
@@ -717,12 +745,12 @@ const STYLE = `
   .stairs line { stroke: var(--primary-text-color); stroke-opacity: .3; stroke-width: .14; }
   .marker { position: absolute; transform: translate(-50%, -50%); width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--card-background-color, #fff); background: var(--c); color: #fff; display: grid; place-items: center; padding: 0; cursor: pointer; box-shadow: 0 1px 3px rgba(0,0,0,.35); transition: left .6s ease, top .6s ease; }
   .marker ha-icon { --mdc-icon-size: 15px; display: flex; width: 15px; height: 15px; }
-  .marker.still::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 2px dashed var(--c); opacity: .9; pointer-events: none; }
-  .marker.stack { box-shadow: 4px -4px 0 -1px var(--card-background-color, #fff), 4px -4px 0 1px var(--c), 0 1px 3px rgba(0,0,0,.35); }
+  .marker.still::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 1.5px dashed var(--c); opacity: .85; pointer-events: none; }
+  .marker.stack { box-shadow: 3px -3px 0 -1px var(--card-background-color, #fff), 3px -3px 0 0.5px var(--c), 0 1px 3px rgba(0,0,0,.35); }
   .marker.fan { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))); z-index: 2; animation: fan-in .18s ease-out; }
   @keyframes fan-in { from { transform: translate(-50%, -50%) scale(.6); opacity: 0; } }
   .fan-ring { position: absolute; width: calc(var(--r) * 2); height: calc(var(--r) * 2); transform: translate(-50%, -50%); border-radius: 50%; background: var(--card-background-color, #fff); border: 1.5px solid var(--c); opacity: .92; box-shadow: 0 2px 8px rgba(0,0,0,.25); z-index: 1; pointer-events: none; }
-  .marker .n { position: absolute; bottom: -8px; right: -10px; min-width: 15px; height: 15px; padding: 0 3px; box-sizing: border-box; border-radius: 8px; background: var(--card-background-color, #fff); color: var(--primary-text-color); border: 1.5px solid var(--c); font-size: 10px; font-weight: 700; line-height: 12px; text-align: center; }
+  .marker .n { position: absolute; bottom: -7px; right: -8px; min-width: 15px; height: 15px; padding: 0 3px; box-sizing: border-box; border-radius: 8px; background: var(--card-background-color, #fff); color: var(--primary-text-color); border: 1.5px solid var(--c); font-size: 10px; font-weight: 700; line-height: 12px; text-align: center; }
   .marker.more { background: var(--secondary-text-color); font-size: 11px; font-weight: 600; cursor: default; }
   .list, .off { margin-top: 8px; border-top: 1px solid var(--divider-color); padding-top: 4px; }
   .off-title { font-size: .8rem; color: var(--secondary-text-color); padding: 4px 4px 0; }

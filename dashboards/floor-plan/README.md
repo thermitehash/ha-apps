@@ -40,7 +40,7 @@ made-up house in `example-dashboard.yaml`.
 
 1. Copy `woodbine-floor-plan-card.js` to `/config/www/`.
 2. Settings > Dashboards > ⋮ > Resources > Add resource:
-   `/local/woodbine-floor-plan-card.js?v=0.1.2`, JavaScript module.
+   `/local/woodbine-floor-plan-card.js?v=0.1.3`, JavaScript module.
 3. Add a dashboard and paste `example-dashboard.yaml` in the raw configuration
    editor, then replace `floors:` with your own house.
 
