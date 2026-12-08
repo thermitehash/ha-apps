@@ -26,7 +26,9 @@ made-up house in `example-dashboard.yaml`.
 - **One stack per person per room.** A person's devices in the same room
   share one marker with a count. The top icon follows presence priority: a
   worn (moving) watch, then personal phone, work phone, tablet; a watch
-  lying still drops to the bottom. `stack: false` shows every device.
+  lying still drops to the bottom. Tap a stack to fan it out, tap a device
+  for its info, tap anywhere else to restack. `stack: false` shows every
+  device.
 - **No flicker.** With few Bluetooth scanners, Bermuda can flip a device
   between two rooms every minute. The marker shows the room the device spent
   the most time in over the last `settle` minutes (10 by default), so a

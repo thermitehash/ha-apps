@@ -57,3 +57,6 @@
   order (Heather): worn watch > personal phone > work phone > tablet; a
   still (not worn) watch ranks last. Tapping a stack opens the top device;
   every device is still listed under the plan.
+- 2026-12-08: Tapping a stack fans its devices out in a ring (Heather asked);
+  tapping a fanned device opens its info and leaves the fan open so the next
+  one can be checked; tapping anywhere else, in or outside the card, restacks.

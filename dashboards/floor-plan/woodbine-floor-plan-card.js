@@ -363,7 +363,7 @@ class WoodbineFloorPlanCard extends HTMLElement {
     if (!this._hass || !this._config || !this.shadowRoot) return;
     const devices = this._devices();
     this._refreshSwing(devices);
-    const sig = JSON.stringify([this._tab, devices.map((d) => [d.entity, d.where, d.floor, d.room && d.room.name, d.xy, d.icon, d.color, this._isStill(d)])]);
+    const sig = JSON.stringify([this._tab, this._open || null, devices.map((d) => [d.entity, d.where, d.floor, d.room && d.room.name, d.xy, d.icon, d.color, this._isStill(d)])]);
     if (sig === this._rendered) return;
     this._rendered = sig;
 
@@ -399,8 +399,26 @@ class WoodbineFloorPlanCard extends HTMLElement {
 
     this.shadowRoot.querySelectorAll("[data-tab]").forEach((b) =>
       b.addEventListener("click", () => { this._tab = b.dataset.tab; this._rendered = ""; this._render(); }));
+    // A stack opens (fans out) on click; any other click closes it again.
+    this.shadowRoot.querySelectorAll("[data-stack]").forEach((el) =>
+      el.addEventListener("click", (ev) => { ev.stopPropagation(); this._setOpen(el.dataset.stack); }));
     this.shadowRoot.querySelectorAll("[data-entity]").forEach((el) =>
-      el.addEventListener("click", () => this._moreInfo(el.dataset.entity)));
+      el.addEventListener("click", (ev) => {
+        if (el.dataset.stack) return;
+        ev.stopPropagation();
+        if (!el.classList.contains("fan")) this._setOpen(null); // a fanned-out device keeps its stack open
+        this._moreInfo(el.dataset.entity);
+      }));
+    const card = this.shadowRoot.querySelector("ha-card");
+    if (card) card.addEventListener("click", () => this._setOpen(null));
+  }
+
+  _setOpen(key) {
+    const next = key && key !== this._open ? key : null;
+    if (next === (this._open || null)) return;
+    this._open = next;
+    this._rendered = "";
+    this._render();
   }
 
   _floorHtml(f, devs, heading) {
@@ -443,7 +461,12 @@ class WoodbineFloorPlanCard extends HTMLElement {
     for (const [room, devList] of byRoom) {
       const list = this._stacks(devList);
       const { pos, shown, overflow } = this._slots(room, list.length);
-      list.slice(0, shown).forEach((g, i) => markers.push(this._markerHtml(g[0], pos[i], g)));
+      const ri = f.rooms.indexOf(room);
+      list.slice(0, shown).forEach((g, i) => {
+        const key = `${f.id}|${ri}|${g[0].owner || g[0].entity}`;
+        if (g.length > 1 && this._open === key) markers.push(this._fanHtml(g, pos[i]));
+        else markers.push(this._markerHtml(g[0], pos[i], g, key));
+      });
       if (overflow > 0) {
         const p = pos[pos.length - 1];
         const rest = list.slice(shown).flat();
@@ -616,14 +639,29 @@ class WoodbineFloorPlanCard extends HTMLElement {
     return out;
   }
 
-  _markerHtml(d, p, group) {
+  // An opened stack: every device on its own marker, in a ring around the spot.
+  _fanHtml(g, p) {
+    const n = g.length;
+    const r = n <= 2 ? 18 : n <= 4 ? 24 : 30; // px
+    const ring = `<div class="fan-ring" style="${this._at(p)};--r:${r + 17}px;--c:${g[0].color}"></div>`;
+    return ring + g.map((d, i) => {
+      const a = (n === 2 ? Math.PI : -Math.PI / 2) + (2 * Math.PI * i) / n; // 2 side by side, more round from the top
+      const dx = (r * Math.cos(a)).toFixed(1);
+      const dy = (r * Math.sin(a)).toFixed(1);
+      const still = this._isStill(d) ? " still" : "";
+      return `<button class="marker fan${still}" data-entity="${esc(d.entity)}" style="${this._at(p)};--c:${d.color};--dx:${dx}px;--dy:${dy}px" title="${esc(d.name)} · ${esc(d.where)}" aria-label="${esc(d.name)} in ${esc(d.where)}"><ha-icon icon="${esc(d.icon)}"></ha-icon></button>`;
+    }).join("");
+  }
+
+  _markerHtml(d, p, group, key) {
     const g = group || [d];
     const n = g.length;
     const still = g.every((x) => this._isStill(x)) ? " still" : "";
     const names = g.map((x) => x.name).join(", ");
     const label = `${names} · ${d.where}`;
     const count = n > 1 ? `<span class="n">${n}</span>` : "";
-    return `<button class="marker${still}${n > 1 ? " stack" : ""}" data-entity="${esc(d.entity)}" style="${this._at(p)};--c:${d.color}" title="${esc(label)}" aria-label="${esc(n > 1 ? `${n} devices: ${names}` : d.name)} in ${esc(d.where)}"><ha-icon icon="${esc(d.icon)}"></ha-icon>${count}</button>`;
+    const stackAttr = n > 1 && key ? ` data-stack="${esc(key)}" aria-expanded="false"` : "";
+    return `<button class="marker${still}${n > 1 ? " stack" : ""}" data-entity="${esc(d.entity)}"${stackAttr} style="${this._at(p)};--c:${d.color}" title="${esc(label)}" aria-label="${esc(n > 1 ? `${n} devices: ${names}` : d.name)} in ${esc(d.where)}"><ha-icon icon="${esc(d.icon)}"></ha-icon>${count}</button>`;
   }
 
   _rowHtml(d) {
@@ -642,11 +680,15 @@ class WoodbineFloorPlanCard extends HTMLElement {
   }
 
   connectedCallback() {
+    // a click anywhere outside the card closes an opened stack too
+    this._outside = (ev) => { if (this._open && !ev.composedPath().includes(this)) this._setOpen(null); };
+    document.addEventListener("click", this._outside, true);
     // refresh "x min ago" without waiting for a state change
     this._timer = setInterval(() => this._render(), 60000);
   }
   disconnectedCallback() {
     clearInterval(this._timer);
+    document.removeEventListener("click", this._outside, true);
   }
 }
 
@@ -677,6 +719,9 @@ const STYLE = `
   .marker ha-icon { --mdc-icon-size: 15px; display: flex; width: 15px; height: 15px; }
   .marker.still::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 2px dashed var(--c); opacity: .9; pointer-events: none; }
   .marker.stack { box-shadow: 4px -4px 0 -1px var(--card-background-color, #fff), 4px -4px 0 1px var(--c), 0 1px 3px rgba(0,0,0,.35); }
+  .marker.fan { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))); z-index: 2; animation: fan-in .18s ease-out; }
+  @keyframes fan-in { from { transform: translate(-50%, -50%) scale(.6); opacity: 0; } }
+  .fan-ring { position: absolute; width: calc(var(--r) * 2); height: calc(var(--r) * 2); transform: translate(-50%, -50%); border-radius: 50%; background: var(--card-background-color, #fff); border: 1.5px solid var(--c); opacity: .92; box-shadow: 0 2px 8px rgba(0,0,0,.25); z-index: 1; pointer-events: none; }
   .marker .n { position: absolute; bottom: -8px; right: -10px; min-width: 15px; height: 15px; padding: 0 3px; box-sizing: border-box; border-radius: 8px; background: var(--card-background-color, #fff); color: var(--primary-text-color); border: 1.5px solid var(--c); font-size: 10px; font-weight: 700; line-height: 12px; text-align: center; }
   .marker.more { background: var(--secondary-text-color); font-size: 11px; font-weight: 600; cursor: default; }
   .list, .off { margin-top: 8px; border-top: 1px solid var(--divider-color); padding-top: 4px; }
