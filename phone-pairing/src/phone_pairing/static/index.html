@@ -10,12 +10,18 @@
     --bg: #fafafa; --card: #fff; --text: #212121; --muted: #616161;
     --line: #e0e0e0; --accent: #03a9f4; --accent-text: #fff;
     --warn-bg: #fff4e5; --warn: #8a4b00; --danger: #c62828; --ok: #2e7d32;
+    --k-phone-bg: #e3f2fd; --k-phone: #1565c0; --k-work-bg: #fff3e0; --k-work: #b45309;
+    --k-watch-bg: #fce4ec; --k-watch: #ad1457; --k-tablet-bg: #e8f5e9; --k-tablet: #2e7d32;
+    --avatar-bg: #ede7f6; --avatar: #5e35b1;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #111; --card: #1c1c1c; --text: #e1e1e1; --muted: #9e9e9e;
       --line: #333; --accent: #4fc3f7; --accent-text: #00121a;
       --warn-bg: #3a2a10; --warn: #ffcc80; --danger: #ef9a9a; --ok: #a5d6a7;
+      --k-phone-bg: #0d2a45; --k-phone: #90caf9; --k-work-bg: #3a2610; --k-work: #ffcc80;
+      --k-watch-bg: #3d1424; --k-watch: #f48fb1; --k-tablet-bg: #15301a; --k-tablet: #a5d6a7;
+      --avatar-bg: #2a2140; --avatar: #b39ddb;
     }
   }
   * { box-sizing: border-box; }
@@ -50,6 +56,22 @@
   .msg:empty { display: none; }
   .msg.err { color: var(--danger); }
   .empty { color: var(--muted); }
+  .icon { flex: none; display: inline-grid; place-items: center; width: 36px; height: 36px;
+          border-radius: 50%; background: var(--k-phone-bg); color: var(--k-phone); }
+  .icon svg { width: 20px; height: 20px; }
+  .icon.small { width: 28px; height: 28px; }
+  .icon.small svg { width: 16px; height: 16px; }
+  .icon.k-work_phone { background: var(--k-work-bg); color: var(--k-work); }
+  .icon.k-watch { background: var(--k-watch-bg); color: var(--k-watch); }
+  .icon.k-tablet { background: var(--k-tablet-bg); color: var(--k-tablet); }
+  .group { margin: 0 0 20px; }
+  .group-head { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; flex-wrap: wrap; }
+  .avatar { flex: none; display: inline-grid; place-items: center; width: 40px; height: 40px;
+            border-radius: 50%; background: var(--avatar-bg); color: var(--avatar); font-weight: 700; }
+  .avatar.nobody { background: var(--line); color: var(--muted); }
+  .group-name { font-weight: 700; font-size: 17px; flex: 1 1 auto; min-width: 0; }
+  .chips { display: flex; gap: 4px; }
+  .group .card { margin-left: 12px; }
   footer { color: var(--muted); font-size: 12px; text-align: center; margin: 24px 0 8px; }
 </style>
 </head>
@@ -122,8 +144,30 @@ function pairedLabel(ts) {
 }
 
 const KIND_NAMES = { phone: "Phone", work_phone: "Work phone", watch: "Watch", tablet: "iPad or tablet" };
-const KIND_VERBS = { phone: "Carried by", work_phone: "Carried by", watch: "Worn by", tablet: "Used by" };
 const KIND_PLURAL = { phone: "phones", work_phone: "work phones", watch: "watches", tablet: "iPads or tablets" };
+
+// Small line icons per kind (static markup, no user data).
+const KIND_SVG = {
+  phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+  work_phone: '<rect x="4.5" y="2.5" width="9" height="17" rx="2.2"/><path d="M8 16.5h2"/>' +
+    '<rect x="13" y="13.5" width="8.5" height="7" rx="1.4"/><path d="M15.6 13.5v-1.4h3.3v1.4M13 16.6h8.5"/>',
+  watch: '<rect x="6.5" y="7" width="11" height="10" rx="3"/>' +
+    '<path d="M9 7l.8-4.5h4.4L15 7M9 17l.8 4.5h4.4L15 17M12 9.8v2.4l1.6 1"/>',
+  tablet: '<rect x="3.5" y="4" width="17" height="16" rx="2.5"/><path d="M11 17h2"/>',
+};
+
+function kindIcon(kind, small) {
+  const k = KIND_SVG[kind] ? kind : "phone";
+  const span = el("span", { class: "icon k-" + k + (small ? " small" : ""),
+    role: "img", "aria-label": KIND_NAMES[k] || "Phone", title: KIND_NAMES[k] || "Phone" });
+  span.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + KIND_SVG[k] + "</svg>";
+  return span;
+}
+
+function initials(name) {
+  return name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join("") || "?";
+}
 
 function guessKind(name) {
   if (/\bwatch/i.test(name)) return "watch";
@@ -197,6 +241,7 @@ async function removePhone(phone, msg) {
 
 function card(phone) {
   const head = el("div", { class: "row" },
+    phone.named && !editing.has(phone.device_id) ? kindIcon(phone.kind) : null,
     el("span", { class: "title" }, phone.name),
     el("span", { class: "pill" + (phone.state === "home" ? " home" : "") }, stateLabel(phone.state)));
   if (!phone.named || editing.has(phone.device_id)) {
@@ -204,13 +249,11 @@ function card(phone) {
       phone.named ? null : el("div", { class: "sub" }, pairedLabel(phone.paired_at)), form(phone));
   }
   const msg = el("div", { class: "msg" });
-  const who = phone.person_ids.length ? phone.person_ids.map(personName).join(", ") : "Nobody";
   const kindText = (KIND_NAMES[phone.kind] || "Phone") + (phone.kind_set ? "" : " (from its name)");
+  const role = !phone.person_ids.length ? "Room only"
+    : phone.linked ? "Decides home/away" : "Owner only (room tracking)";
   return el("div", { class: "card", "data-device": phone.device_id }, head,
-    el("div", { class: "sub" }, kindText),
-    el("div", { class: "sub" }, (KIND_VERBS[phone.kind] || "Carried by") + ": " + who),
-    phone.person_ids.length ? el("div", { class: "sub" }, phone.linked
-      ? "Decides home/away" : "Owner only (room tracking)") : null, msg,
+    el("div", { class: "sub" }, kindText + " · " + role), msg,
     el("div", { class: "actions" },
       el("button", { type: "button", class: "danger", onclick: () => removePhone(phone, msg) }, "Remove"),
       el("button", { type: "button", onclick: () => { editing.add(phone.device_id); render(); } }, "Edit")));
@@ -252,6 +295,30 @@ function stationCard(st) {
       el("div", { class: "actions" }, fresh, toggle, rename)));
 }
 
+// Tracked devices grouped by owner (people first, A-Z), then "Nobody".
+function groups(named) {
+  const order = view.kinds || Object.keys(KIND_NAMES);
+  const byKind = (a, b) => order.indexOf(a.kind) - order.indexOf(b.kind)
+    || a.name.localeCompare(b.name);
+  const out = [];
+  const section = (id, title, avatar, devices) => {
+    devices.sort(byKind);
+    const kinds = [...new Set(devices.map(d => d.kind))];
+    out.push(el("section", { class: "group", "data-owner": id },
+      el("div", { class: "group-head" }, avatar, el("span", { class: "group-name" }, title),
+        el("span", { class: "chips" }, ...kinds.map(k => kindIcon(k, true)))),
+      ...devices.map(card)));
+  };
+  for (const p of view.people) {
+    const mine = named.filter(d => d.person_ids[0] === p.id);
+    if (mine.length) section(p.id, p.name, el("span", { class: "avatar" }, initials(p.name)), mine);
+  }
+  const nobody = named.filter(d => !d.person_ids.length
+    || !view.people.some(p => p.id === d.person_ids[0]));
+  if (nobody.length) section("", "Nobody (shared)", el("span", { class: "avatar nobody" }, "–"), nobody);
+  return out;
+}
+
 function render() {
   const stations = view.stations || [];
   document.getElementById("stations-box").hidden = stations.length === 0;
@@ -261,7 +328,7 @@ function render() {
   const newBox = document.getElementById("new");
   newBox.replaceChildren(...(fresh.length ? fresh.map(card)
     : [el("p", { class: "empty" }, "Nothing waiting. Pair a phone, watch or iPad at WoodbinePair and it shows up here.")]));
-  document.getElementById("named").replaceChildren(...(named.length ? named.map(card)
+  document.getElementById("named").replaceChildren(...(named.length ? groups(named)
     : [el("p", { class: "empty" }, "No named devices yet.")]));
   const warnings = view.people.flatMap(p => (p.conflicts || []).map(c => {
     const names = c.trackers.map(t => (view.phones.find(x => x.tracker === t) || { name: t }).name);

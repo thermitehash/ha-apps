@@ -1,5 +1,16 @@
 # Phone Pairing: decisions made without asking
 
+## 0.3.1
+
+1. **Icons are small inline line drawings, not emoji or an icon font.**
+   Emoji have no work phone or iPad and look different on every device; an
+   icon font would be a download through ingress. Each kind has its own
+   pastel colour, with dark-mode versions.
+2. **Inside a person's group the card drops "Carried by / Worn by"**: the
+   header already says whose it is. The card says kind and role instead.
+3. **Groups: people A–Z, then Nobody; devices by kind (phone, work phone,
+   watch, iPad), then name.** Only people who own a device get a group.
+
 ## 0.3.0
 
 1. **Kind is a Home Assistant label on the device** ("Phone", "Work phone",
