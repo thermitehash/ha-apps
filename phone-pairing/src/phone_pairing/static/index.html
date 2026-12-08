@@ -70,6 +70,7 @@
   details.beacons { margin: 0 0 14px; }
   .status { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
   .moved { font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .moved.live { color: var(--text); font-weight: 700; }
   .item > button { flex: none; padding: 4px 10px; font-size: 13px; }
   details.beacons summary { cursor: pointer; color: var(--muted); font-size: 14px; padding: 4px 0; }
   .group { margin: 0 0 14px; }
@@ -245,6 +246,21 @@ function ago(iso) {
 
 // Time since the device last moved (room change, else home/away change);
 // while Bermuda can't hear it, how long it has been quiet.
+// Moved within this long counts as live (the same window as "worn" for a
+// watch): the text turns green and bold.
+const LIVE_MS = 15 * 60000;
+function isLive(phone) {
+  const t = Date.parse(phone.moved_at || "");
+  return phone.seen !== false && !isNaN(t) && Date.now() - t < LIVE_MS;
+}
+function movedClass(phone) { return "moved" + (isLive(phone) ? " live" : ""); }
+// A live row is lightly shaded with its owner's colour (green for Nobody).
+function liveShade(phone, color) {
+  if (!isLive(phone)) return null;
+  const c = color ? (COLOR_HEX[color] || color) : "var(--ok)";
+  return "background: color-mix(in srgb, " + c + " 14%, var(--card))";
+}
+
 function movedText(phone) {
   const when = ago(phone.moved_at);
   if (!when) return null;
@@ -438,14 +454,15 @@ function row(phone, color) {
     title: "Edit or remove " + phone.name,
     onclick: () => { editing.add(phone.device_id); render(); } });
   edit.innerHTML = PENCIL;
-  return el("div", { class: "item", "data-device": phone.device_id },
+  return el("div", { class: "item", "data-device": phone.device_id,
+      style: liveShade(phone, color) },
     kindIcon(phone.kind, "small", color),
     el("div", { class: "meta" },
       el("div", { class: "name" }, phone.name),
       el("div", { class: "what" }, kindText + " · " + role)),
     el("div", { class: "status" },
       el("span", { class: "pill" + (phone.state === "home" ? " home" : "") }, stateLabel(phone.state)),
-      movedText(phone) ? el("span", { class: "moved" }, movedText(phone)) : null),
+      movedText(phone) ? el("span", { class: movedClass(phone) }, movedText(phone)) : null),
     edit);
 }
 
@@ -502,7 +519,7 @@ function beaconList() {
         el("div", { class: "what" }, b.tesla ? "Tesla (car's own Bluetooth)" : "iBeacon")),
       el("div", { class: "status" },
         el("span", { class: "pill" + (b.state === "home" ? " home" : "") }, stateLabel(b.state)),
-        movedText(b) ? el("span", { class: "moved" }, movedText(b)) : null),
+        movedText(b) ? el("span", { class: movedClass(b) }, movedText(b)) : null),
       el("button", { type: "button", onclick: () => { editing.add(b.device_id); render(); } },
         "It's a car"));
   });

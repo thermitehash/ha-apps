@@ -320,6 +320,18 @@ async def test_grouped_by_person(rig: Rig, scheme: str) -> None:
                 '[data-device="dev_ipad"] .icon'
             ).get_attribute("style")
             assert not nobody_style
+            # Moved 3 min ago = live (green, bold); 12 min = still live; 95 = not.
+            live = await page.locator(".moved.live").evaluate_all(
+                "els => els.map(e => e.closest('[data-device]').dataset.device)"
+            )
+            assert sorted(live) == ["dev_jphone", "dev_work"]
+            shade = await heather.locator('[data-device="dev_work"]').get_attribute(
+                "style"
+            )
+            assert "color-mix" in (shade or "")
+            assert not await heather.locator(
+                '[data-device="dev_hwatch"]'
+            ).get_attribute("style")
             work = await heather.locator('[data-device="dev_work"]').inner_text()
             assert "moved 12m" in work
             ipad = await page.locator('[data-device="dev_ipad"]').inner_text()
