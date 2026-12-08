@@ -10,7 +10,7 @@
  *
  * No build step, no dependencies. Follows the Home Assistant theme (light/dark).
  */
-const VERSION = "0.1.1";
+const VERSION = "0.1.2";
 
 // ---------- Geometry comes from the card config (`floors:`), never from this file,
 // so a house layout stays inside Home Assistant (behind its login) and out of
@@ -29,6 +29,11 @@ const KIND_ICONS = {
   recycling: "mdi:recycle",
   tag: "mdi:tag",
 };
+
+// Which device tops a person's stack in a room: the presence priority
+// (same as Phone Pairing's room_priority): a worn watch, then personal phone,
+// work phone, tablet. A watch that hasn't moved (not worn) drops below those.
+const STACK_ORDER = ["worn watch", "phone", "work phone", "tablet", "watch"];
 
 const AWAY_STATES = new Set(["unknown", "unavailable", "not_home", "away", "", "none"]);
 
@@ -131,6 +136,8 @@ class WoodbineFloorPlanCard extends HTMLElement {
       show_list: true,
       still_after: 15, // minutes without moving before a marker gets the "still" ring; 0 turns it off
       move_threshold: 8, // shift in median Bermuda distance (its unit, ft here) that counts as moving within a room
+      stack: true, // one marker per person per room, with a count, instead of one per device
+      settle: 10, // minutes: a marker shows the room the device spent the most of this window in, so it doesn't flicker; 0 = live
       ...config,
     };
     this._floors = normalizeFloors(config.floors);
@@ -262,9 +269,11 @@ class WoodbineFloorPlanCard extends HTMLElement {
         d.away = true;
         d.where = st.state === "not_home" || String(st.state).toLowerCase() === "away" ? "Away" : "Not seen";
       } else {
-        const areaId = this._areaIdForState(st);
+        const settled = this._settled && this._settled[e.entity];
+        const shown = settled && settled !== st.state ? { state: settled, attributes: {} } : st;
+        const areaId = this._areaIdForState(shown);
         const hit = areaId && roomIdx[areaId];
-        d.where = st.state;
+        d.where = shown.state;
         if (hit) {
           d.floor = hit.floor;
           d.room = hit.room;
@@ -354,7 +363,7 @@ class WoodbineFloorPlanCard extends HTMLElement {
     if (!this._hass || !this._config || !this.shadowRoot) return;
     const devices = this._devices();
     this._refreshSwing(devices);
-    const sig = JSON.stringify([this._tab, devices.map((d) => [d.entity, d.where, d.floor, d.room && d.room.name, d.xy, d.icon, d.color, this._isStill(d)])]);
+    const sig = JSON.stringify([this._tab, this._open || null, devices.map((d) => [d.entity, d.where, d.floor, d.room && d.room.name, d.xy, d.icon, d.color, this._isStill(d)])]);
     if (sig === this._rendered) return;
     this._rendered = sig;
 
@@ -390,8 +399,26 @@ class WoodbineFloorPlanCard extends HTMLElement {
 
     this.shadowRoot.querySelectorAll("[data-tab]").forEach((b) =>
       b.addEventListener("click", () => { this._tab = b.dataset.tab; this._rendered = ""; this._render(); }));
+    // A stack opens (fans out) on click; any other click closes it again.
+    this.shadowRoot.querySelectorAll("[data-stack]").forEach((el) =>
+      el.addEventListener("click", (ev) => { ev.stopPropagation(); this._setOpen(el.dataset.stack); }));
     this.shadowRoot.querySelectorAll("[data-entity]").forEach((el) =>
-      el.addEventListener("click", () => this._moreInfo(el.dataset.entity)));
+      el.addEventListener("click", (ev) => {
+        if (el.dataset.stack) return;
+        ev.stopPropagation();
+        if (!el.classList.contains("fan")) this._setOpen(null); // a fanned-out device keeps its stack open
+        this._moreInfo(el.dataset.entity);
+      }));
+    const card = this.shadowRoot.querySelector("ha-card");
+    if (card) card.addEventListener("click", () => this._setOpen(null));
+  }
+
+  _setOpen(key) {
+    const next = key && key !== this._open ? key : null;
+    if (next === (this._open || null)) return;
+    this._open = next;
+    this._rendered = "";
+    this._render();
   }
 
   _floorHtml(f, devs, heading) {
@@ -431,12 +458,19 @@ class WoodbineFloorPlanCard extends HTMLElement {
     }
 
     const markers = [];
-    for (const [room, list] of byRoom) {
+    for (const [room, devList] of byRoom) {
+      const list = this._stacks(devList);
       const { pos, shown, overflow } = this._slots(room, list.length);
-      list.slice(0, shown).forEach((d, i) => markers.push(this._markerHtml(d, pos[i])));
+      const ri = f.rooms.indexOf(room);
+      list.slice(0, shown).forEach((g, i) => {
+        const key = `${f.id}|${ri}|${g[0].owner || g[0].entity}`;
+        if (g.length > 1 && this._open === key) markers.push(this._fanHtml(g, pos[i]));
+        else markers.push(this._markerHtml(g[0], pos[i], g, key));
+      });
       if (overflow > 0) {
         const p = pos[pos.length - 1];
-        markers.push(`<div class="marker more" style="${this._at(p)}" title="${esc(list.slice(shown).map((d) => d.name).join(", "))}">+${overflow}</div>`);
+        const rest = list.slice(shown).flat();
+        markers.push(`<div class="marker more" style="${this._at(p)}" title="${esc(rest.map((d) => d.name).join(", "))}">+${rest.length}</div>`);
       }
     }
     for (const d of free) markers.push(this._markerHtml(d, d.xy));
@@ -486,29 +520,40 @@ class WoodbineFloorPlanCard extends HTMLElement {
     return !(typeof swing === "number" && swing >= Number(this._config.move_threshold));
   }
 
+  // The device's own Bermuda distance sensor. Its entity id is not always
+  // <name>_distance (HA adds _2 on a clash), so look it up on the same device.
   _distanceEntity(areaEntity) {
+    const hass = this._hass;
     const id = areaEntity.replace(/_area$/, "_distance");
-    return id !== areaEntity && this._hass.states[id] ? id : null;
+    if (id !== areaEntity && hass.states[id]) return id;
+    const ent = hass.entities && hass.entities[areaEntity];
+    if (!ent || !ent.device_id) return null;
+    const hit = Object.values(hass.entities).find((x) => x.device_id === ent.device_id && x.platform === "bermuda" &&
+      /^sensor\..*_distance(_\d+)?$/.test(x.entity_id) && hass.states[x.entity_id]);
+    return hit ? hit.entity_id : null;
   }
 
   // Distance swing (max - min) per area sensor over the last `still_after` minutes,
   // from the recorder. Refreshed at most once a minute.
   async _refreshSwing(devices) {
-    const mins = Number(this._config.still_after);
-    if (!mins || this._swingBusy || (this._swingAt && Date.now() - this._swingAt < 60000)) return;
-    const pairs = devices.map((d) => [d.entity, this._distanceEntity(d.entity)]).filter((p) => p[1]);
-    if (!pairs.length) return;
+    const mins = Number(this._config.still_after) || 0;
+    const settle = Number(this._config.settle) || 0;
+    if ((!mins && !settle) || this._swingBusy || (this._swingAt && Date.now() - this._swingAt < 60000)) return;
+    const pairs = mins ? devices.map((d) => [d.entity, this._distanceEntity(d.entity)]).filter((p) => p[1]) : [];
+    const areas = settle ? devices.filter((d) => !d.xy).map((d) => d.entity) : [];
+    if (!pairs.length && !areas.length) return;
     this._swingBusy = true;
     this._swingAt = Date.now();
     try {
       const res = await this._hass.callWS({
         type: "history/history_during_period",
-        start_time: new Date(Date.now() - mins * 60000).toISOString(),
-        entity_ids: pairs.map((p) => p[1]),
+        start_time: new Date(Date.now() - Math.max(mins, settle) * 60000).toISOString(),
+        entity_ids: [...new Set([...pairs.map((p) => p[1]), ...areas])],
         include_start_time_state: true,
         minimal_response: true,
         no_attributes: true,
       });
+      this._settled = this._settleAreas(res, areas, settle);
       // Bermuda distance from a single far proxy jitters by 10-40 ft with the device
       // lying still, so raw max-min is useless. Split the window into 3 slices and
       // compare the slice medians: a real move shifts the median, jitter doesn't.
@@ -520,7 +565,7 @@ class WoodbineFloorPlanCard extends HTMLElement {
         return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2;
       };
       const swing = {};
-      for (const [area, dist] of pairs) {
+      for (const [area, dist] of mins ? pairs : []) {
         const buckets = [[], [], []];
         for (const h of res[dist] || []) {
           const v = parseFloat(h.s);
@@ -541,9 +586,82 @@ class WoodbineFloorPlanCard extends HTMLElement {
     }
   }
 
-  _markerHtml(d, p) {
-    const still = this._isStill(d) ? " still" : "";
-    return `<button class="marker${still}" data-entity="${esc(d.entity)}" style="${this._at(p)};--c:${d.color}" title="${esc(d.name)} · ${esc(d.where)}" aria-label="${esc(d.name)} in ${esc(d.where)}"><ha-icon icon="${esc(d.icon)}"></ha-icon></button>`;
+  // Bermuda picks the nearest scanner on every advert, so with few, far-apart
+  // scanners a device can flip rooms every minute. Show the room it spent the
+  // most time in over the last `settle` minutes instead (ties go to the newest).
+  _settleAreas(res, areas, settle) {
+    const out = {};
+    if (!settle) return out;
+    const now = Date.now();
+    const from = now - settle * 60000;
+    for (const id of areas) {
+      const rows = res[id] || [];
+      if (!rows.length) continue;
+      const time = {};
+      let last = null;
+      rows.forEach((h, i) => {
+        const t0 = Math.max(from, this._rowTime(h, from));
+        const next = rows[i + 1];
+        const t1 = next ? Math.max(from, this._rowTime(next, from)) : now;
+        if (t1 > t0) time[h.s] = (time[h.s] || 0) + (t1 - t0);
+        last = h.s;
+      });
+      let best = last;
+      for (const [s, ms] of Object.entries(time)) if (ms > (time[best] || 0)) best = s;
+      out[id] = best;
+    }
+    return out;
+  }
+
+  _rowTime(h, fallback) {
+    const v = typeof h.lc === "number" ? h.lc : h.lu; // lc = when this state began
+    const t = typeof v === "number" ? v * 1000 : Date.parse(h.lc || h.lu || "");
+    return Number.isFinite(t) ? t : fallback;
+  }
+
+  // A person's devices in one room become one stack (first by STACK_ORDER);
+  // devices with no owner stay on their own.
+  _stacks(list) {
+    if (this._config.stack === false) return list.map((d) => [d]);
+    const by = new Map();
+    const out = [];
+    for (const d of list) {
+      if (!d.owner) { out.push([d]); continue; }
+      if (!by.has(d.owner)) { const g = []; by.set(d.owner, g); out.push(g); }
+      by.get(d.owner).push(d);
+    }
+    const rank = (d) => {
+      const k = d.kind === "watch" && !this._isStill(d) ? "worn watch" : d.kind;
+      const i = STACK_ORDER.indexOf(k);
+      return i < 0 ? STACK_ORDER.length : i;
+    };
+    for (const g of out) g.sort((a, b) => rank(a) - rank(b));
+    return out;
+  }
+
+  // An opened stack: every device on its own marker, in a ring around the spot.
+  _fanHtml(g, p) {
+    const n = g.length;
+    const r = n <= 2 ? 18 : n <= 4 ? 24 : 30; // px
+    const ring = `<div class="fan-ring" style="${this._at(p)};--r:${r + 17}px;--c:${g[0].color}"></div>`;
+    return ring + g.map((d, i) => {
+      const a = (n === 2 ? Math.PI : -Math.PI / 2) + (2 * Math.PI * i) / n; // 2 side by side, more round from the top
+      const dx = (r * Math.cos(a)).toFixed(1);
+      const dy = (r * Math.sin(a)).toFixed(1);
+      const still = this._isStill(d) ? " still" : "";
+      return `<button class="marker fan${still}" data-entity="${esc(d.entity)}" style="${this._at(p)};--c:${d.color};--dx:${dx}px;--dy:${dy}px" title="${esc(d.name)} · ${esc(d.where)}" aria-label="${esc(d.name)} in ${esc(d.where)}"><ha-icon icon="${esc(d.icon)}"></ha-icon></button>`;
+    }).join("");
+  }
+
+  _markerHtml(d, p, group, key) {
+    const g = group || [d];
+    const n = g.length;
+    const still = g.every((x) => this._isStill(x)) ? " still" : "";
+    const names = g.map((x) => x.name).join(", ");
+    const label = `${names} · ${d.where}`;
+    const count = n > 1 ? `<span class="n">${n}</span>` : "";
+    const stackAttr = n > 1 && key ? ` data-stack="${esc(key)}" aria-expanded="false"` : "";
+    return `<button class="marker${still}${n > 1 ? " stack" : ""}" data-entity="${esc(d.entity)}"${stackAttr} style="${this._at(p)};--c:${d.color}" title="${esc(label)}" aria-label="${esc(n > 1 ? `${n} devices: ${names}` : d.name)} in ${esc(d.where)}"><ha-icon icon="${esc(d.icon)}"></ha-icon>${count}</button>`;
   }
 
   _rowHtml(d) {
@@ -562,11 +680,15 @@ class WoodbineFloorPlanCard extends HTMLElement {
   }
 
   connectedCallback() {
+    // a click anywhere outside the card closes an opened stack too
+    this._outside = (ev) => { if (this._open && !ev.composedPath().includes(this)) this._setOpen(null); };
+    document.addEventListener("click", this._outside, true);
     // refresh "x min ago" without waiting for a state change
     this._timer = setInterval(() => this._render(), 60000);
   }
   disconnectedCallback() {
     clearInterval(this._timer);
+    document.removeEventListener("click", this._outside, true);
   }
 }
 
@@ -596,6 +718,11 @@ const STYLE = `
   .marker { position: absolute; transform: translate(-50%, -50%); width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--card-background-color, #fff); background: var(--c); color: #fff; display: grid; place-items: center; padding: 0; cursor: pointer; box-shadow: 0 1px 3px rgba(0,0,0,.35); transition: left .6s ease, top .6s ease; }
   .marker ha-icon { --mdc-icon-size: 15px; display: flex; width: 15px; height: 15px; }
   .marker.still::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 2px dashed var(--c); opacity: .9; pointer-events: none; }
+  .marker.stack { box-shadow: 4px -4px 0 -1px var(--card-background-color, #fff), 4px -4px 0 1px var(--c), 0 1px 3px rgba(0,0,0,.35); }
+  .marker.fan { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))); z-index: 2; animation: fan-in .18s ease-out; }
+  @keyframes fan-in { from { transform: translate(-50%, -50%) scale(.6); opacity: 0; } }
+  .fan-ring { position: absolute; width: calc(var(--r) * 2); height: calc(var(--r) * 2); transform: translate(-50%, -50%); border-radius: 50%; background: var(--card-background-color, #fff); border: 1.5px solid var(--c); opacity: .92; box-shadow: 0 2px 8px rgba(0,0,0,.25); z-index: 1; pointer-events: none; }
+  .marker .n { position: absolute; bottom: -8px; right: -10px; min-width: 15px; height: 15px; padding: 0 3px; box-sizing: border-box; border-radius: 8px; background: var(--card-background-color, #fff); color: var(--primary-text-color); border: 1.5px solid var(--c); font-size: 10px; font-weight: 700; line-height: 12px; text-align: center; }
   .marker.more { background: var(--secondary-text-color); font-size: 11px; font-weight: 600; cursor: default; }
   .list, .off { margin-top: 8px; border-top: 1px solid var(--divider-color); padding-top: 4px; }
   .off-title { font-size: .8rem; color: var(--secondary-text-color); padding: 4px 4px 0; }

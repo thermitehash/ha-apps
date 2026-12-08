@@ -52,10 +52,43 @@ const out = process.env.OUT || path.join(__dirname, "..", "screenshots");
   const stillOk = await p.evaluate(() => {
     const r = document.querySelector("woodbine-floor-plan-card").shadowRoot;
     const has = (id) => r.querySelector(`.marker[data-entity="${id}"]`).classList.contains("still");
-    return has("sensor.kid_ipad_area") && !has("sensor.alex_work_phone_area") && !has("sensor.alex_iphone_area");
+    return has("sensor.kid_ipad_area") && !has("sensor.alex_work_phone_area") && !has("sensor.alex_watch_area");
   });
   failed ||= !stillOk;
   console.log(`still ring: ${stillOk ? "OK" : "FAIL"}`);
+  // stack: Alex's phone + watch in one room -> one marker, count 2, moving watch on top
+  const stackOk = await p.evaluate(() => {
+    const r = document.querySelector("woodbine-floor-plan-card").shadowRoot;
+    const m = r.querySelector('.marker[data-entity="sensor.alex_watch_area"]');
+    return !!m && m.classList.contains("stack") && m.querySelector(".n").textContent === "2" &&
+      !r.querySelector('.marker[data-entity="sensor.alex_iphone_area"]');
+  });
+  failed ||= !stackOk;
+  console.log(`stack (count, watch on top): ${stackOk ? "OK" : "FAIL"}`);
+  // tap a stack: it fans out; tap a fanned device: its info opens and the fan stays;
+  // tap anywhere else: it restacks
+  const card = "woodbine-floor-plan-card";
+  await p.evaluate(() => { window.__info = []; document.addEventListener("hass-more-info", (e) => window.__info.push(e.detail.entityId)); });
+  await p.locator(`${card} .marker.stack`).first().click();
+  await p.waitForTimeout(300);
+  const fanCount = await p.locator(`${card} .marker.fan`).count();
+  await p.screenshot({ path: path.join(out, "stack-open-390-light.png"), clip: { x: 0, y: 0, width: 390, height: 520 } });
+  await p.locator(`${card} .marker.fan[data-entity="sensor.alex_iphone_area"]`).click();
+  const info = await p.evaluate(() => window.__info.slice());
+  const stillOpen = await p.locator(`${card} .marker.fan`).count();
+  await p.mouse.click(5, 5);
+  await p.waitForTimeout(100);
+  const closed = await p.locator(`${card} .marker.fan`).count();
+  const fanOk = fanCount === 2 && info.join() === "sensor.alex_iphone_area" && stillOpen === 2 && closed === 0;
+  failed ||= !fanOk;
+  console.log(`stack opens/info/restacks: ${fanOk ? "OK" : "FAIL"}`, { fanCount, info, stillOpen, closed });
+  // settle: a device flipping Living Room <-> Office, mostly Living Room, shows in Living Room
+  const settleOk = await p.evaluate(() => {
+    const m = document.querySelector("woodbine-floor-plan-card").shadowRoot.querySelector('.marker[data-entity="sensor.flap_ipad_area"]');
+    return !!m && m.getAttribute("title").endsWith("Living Room");
+  });
+  failed ||= !settleOk;
+  console.log(`settle (no flicker): ${settleOk ? "OK" : "FAIL"}`);
   const xyOk = process.env.CARD_JSON ? !!style : !!style && style.includes("left:10.465%") && style.includes("top:63.514%");
   failed ||= !xyOk;
   console.log(`x/y placement: ${xyOk ? "OK" : "FAIL"} ${style}`);
