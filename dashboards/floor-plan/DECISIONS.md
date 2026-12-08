@@ -60,3 +60,18 @@
 - 2026-12-08: Tapping a stack fans its devices out in a ring (Heather asked);
   tapping a fanned device opens its info and leaves the fan open so the next
   one can be checked; tapping anywhere else, in or outside the card, restacks.
+- 2026-12-08: Marker spacing in screen pixels (Heather: "Messy" on a phone,
+  where a 26 px marker is ~5 ft and 5.6 ft spacing let stacks, rings and
+  count badges collide). The card measures the plan's px-per-foot after each
+  render (and on resize) and spaces markers 44 px apart, tightening to 38 or
+  34 px only when a room would otherwise overflow; markers stay 17 px inside
+  the room and above its label. Lighter still ring and stack offset. An open
+  fan is pulled inside the plan so it isn't clipped at an outside wall.
+- 2026-12-08: Signal details (Heather: hover should show signal strength and
+  distance from the room sensor; "anything else useful?"). Added: nearest
+  sensor's name, last heard, time in this room, and last room for devices off
+  the plan. The same text is a third line in the device list because phones
+  have no hover. Signal words: strong >= -65 dBm, fair >= -80, weak below
+  (rough indoor BLE bands, not calibrated). Values change every few seconds,
+  so they are patched into the existing markers instead of re-rendering,
+  which would close an open fan. Distances under 10 shown to 0.1, else whole.

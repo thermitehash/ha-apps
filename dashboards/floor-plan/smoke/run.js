@@ -85,10 +85,22 @@ const out = process.env.OUT || path.join(__dirname, "..", "screenshots");
   // settle: a device flipping Living Room <-> Office, mostly Living Room, shows in Living Room
   const settleOk = await p.evaluate(() => {
     const m = document.querySelector("woodbine-floor-plan-card").shadowRoot.querySelector('.marker[data-entity="sensor.flap_ipad_area"]');
-    return !!m && m.getAttribute("title").endsWith("Living Room");
+    return !!m && m.getAttribute("title").split("\n")[0].endsWith("Living Room");
   });
   failed ||= !settleOk;
   console.log(`settle (no flicker): ${settleOk ? "OK" : "FAIL"}`);
+  // hover text + list: distance from the nearest room sensor, signal, last heard
+  const detail = await p.evaluate(() => {
+    const r = document.querySelector("woodbine-floor-plan-card").shadowRoot;
+    const m = r.querySelector('.marker[data-entity="sensor.kid_ipad_area"]');
+    const row = r.querySelector('.row[data-entity="sensor.kid_ipad_area"] .detail');
+    return { title: m && m.getAttribute("title"), row: row ? row.textContent : null };
+  });
+  const want = "13 ft from Hall proxy · -71 dBm (fair)";
+  const detailOk = !!detail.title && detail.title.includes(want) && /heard (just now|\d+ min ago)/.test(detail.title) &&
+    /in this room for \d+ h/.test(detail.title) && (detail.row === null || detail.row.startsWith(want));
+  failed ||= !detailOk;
+  console.log(`signal details: ${detailOk ? "OK" : "FAIL"}`, detail);
   const xyOk = process.env.CARD_JSON ? !!style : !!style && style.includes("left:10.465%") && style.includes("top:63.514%");
   failed ||= !xyOk;
   console.log(`x/y placement: ${xyOk ? "OK" : "FAIL"} ${style}`);

@@ -33,6 +33,14 @@ made-up house in `example-dashboard.yaml`.
   between two rooms every minute. The marker shows the room the device spent
   the most time in over the last `settle` minutes (10 by default), so a
   brief flip doesn't move it. More room proxies are the real fix.
+- **Signal details.** Hover a marker (or read the line under each device in
+  the list, which phones show since they have no hover) for the distance to
+  the nearest room sensor and which sensor that is, its signal in dBm
+  (strong from -65, fair to -80, weak below), when it was last heard, and
+  how long it has been in this room; for a device off the plan, the last
+  room it was seen in. Needs Bermuda's "Nearest RSSI", "Nearest Scanner"
+  and "Area Last Seen" sensors, which Bermuda creates disabled: enable them
+  per device (Settings > Entities). Without them only the distance shows.
 - Tap a marker or a row for the device's history. Away / not seen devices
   are listed under "Not on the plan". Follows the HA theme (light and dark).
 
@@ -40,7 +48,7 @@ made-up house in `example-dashboard.yaml`.
 
 1. Copy `woodbine-floor-plan-card.js` to `/config/www/`.
 2. Settings > Dashboards > ⋮ > Resources > Add resource:
-   `/local/woodbine-floor-plan-card.js?v=0.1.2`, JavaScript module.
+   `/local/woodbine-floor-plan-card.js?v=0.1.3`, JavaScript module.
 3. Add a dashboard and paste `example-dashboard.yaml` in the raw configuration
    editor, then replace `floors:` with your own house.
 
