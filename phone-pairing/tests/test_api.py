@@ -37,6 +37,8 @@ async def test_list_only_private_ble_devices_new_first(rig: Rig) -> None:
         "kind_set": False,
         "source": "private_ble_device",
         "state": "home",
+        "moved_at": None,
+        "seen": True,
         "person_ids": [],
         "linked": False,
         "entry_id": "entry_new",
@@ -659,7 +661,16 @@ async def claim(rig: Rig, device_id: str, **body: Any) -> Any:
 async def test_unclaimed_beacons_listed_apart(rig: Rig) -> None:
     add_beacons(rig.fake.data)
     body = await (await rig.client.get("/api/phones")).json()
-    assert [b["name"] for b in body["beacons"]] == ["GS-81B0AE", "Luna", "Serenity"]
+    names = [b["name"] for b in body["beacons"]]
+    # The Tesla gone since Nov 20 is hidden (unavailable over 7 days).
+    assert names == ["GS-81B0AE", "Luna", "S7c56cf3c403ff624C 90D4", "Serenity"]
+    tesla = {b["name"]: b["tesla"] for b in body["beacons"]}
+    assert tesla == {
+        "GS-81B0AE": False,
+        "Luna": False,
+        "S7c56cf3c403ff624C 90D4": True,
+        "Serenity": False,
+    }
     assert not any(p["tracker"] == SERENITY for p in body["phones"])
     assert "car" in body["kinds"]
 
@@ -676,7 +687,11 @@ async def test_claim_car_owner_only(rig: Rig) -> None:
         False,
         True,
     )
-    assert [b["name"] for b in body["beacons"]] == ["GS-81B0AE", "Luna"]
+    assert [b["name"] for b in body["beacons"]] == [
+        "GS-81B0AE",
+        "Luna",
+        "S7c56cf3c403ff624C 90D4",
+    ]
     dev = next(d for d in rig.fake.data["devices"] if d["id"] == "dev_serenity")
     assert dev["labels"] == ["car", "owner_heather_smith"]
     label = next(lab for lab in rig.fake.data["labels"] if lab["label_id"] == "car")
@@ -719,4 +734,39 @@ async def test_remove_car_keeps_beacon(rig: Rig) -> None:
     body = await resp.json()
     assert "Serenity" in [b["name"] for b in body["beacons"]]
     assert not any(k == "DELETE entry" for k, _ in rig.fake.calls)
-    assert rig.fake.data["devices"][-1]["id"] == "dev_gs"
+    assert rig.fake.data["devices"][-1]["id"] == "dev_gone"
+
+
+async def test_movement_from_bermuda_area_else_tracker(rig: Rig) -> None:
+    data = rig.fake.data
+    for ent in data["entities"]:
+        if ent["entity_id"] == TRACKER_NEW:
+            ent["unique_id"] = "secretirk_device_tracker"
+    data["entities"].append(
+        {
+            "entity_id": "sensor.new_phone_area",
+            "platform": "bermuda",
+            "device_id": "bermuda_new",
+            "unique_id": "secretirk",
+        }
+    )
+    data["states"].append(
+        {
+            "entity_id": "sensor.new_phone_area",
+            "state": "unknown",
+            "last_changed": "2026-12-08T06:47:41-06:00",
+        }
+    )
+    for st in data["states"]:
+        if st["entity_id"] == TRACKER_NAMED:
+            st["last_changed"] = "2026-12-08T05:00:00-06:00"
+    resp = await rig.client.get("/api/phones")
+    text = await resp.text()
+    assert "secretirk" not in text  # the address (IRK) never reaches the page
+    phones = {p["device_id"]: p for p in (await resp.json())["phones"]}
+    new, named = phones["dev_new"], phones["dev_named"]
+    assert (new["moved_at"], new["seen"]) == ("2026-12-08T06:47:41-06:00", False)
+    assert (named["moved_at"], named["seen"]) == ("2026-12-08T05:00:00-06:00", True)
+    data["states"][-1]["state"] = "Master Bedroom"
+    body = await (await rig.client.get("/api/phones")).json()
+    assert next(p for p in body["phones"] if p["device_id"] == "dev_new")["seen"]

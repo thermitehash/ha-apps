@@ -1,5 +1,16 @@
 # Phone Pairing: decisions made without asking
 
+## 0.3.4
+
+1. **"Moved" = last room change**, from Bermuda's Area sensor (the same
+   signal the worn-watch rule will use). Signal-strength jitter isn't
+   counted as movement. With only two Bluetooth listeners today, rooms are
+   coarse, so "moved" is too until the room proxies are in.
+2. **Short form under the pill** ("moved 12m", "not seen 10h") keeps each
+   row two lines at 390 px.
+3. **Stale beacons are hidden, not deleted**: unavailable over 7 days.
+   They come back if heard again. Nothing is removed from Home Assistant.
+
 ## 0.3.3
 
 1. **Car is only for iBeacon devices, and an iBeacon is only ever a car.**

@@ -6,6 +6,7 @@ screenshots.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 import os
 from pathlib import Path
 
@@ -240,7 +241,10 @@ def _household(rig: Rig) -> None:
             "description": "[phone-pairing owner jenna]",
         },
     ]
-    for dev, suffix, name, owner in extra:
+    now = datetime.now(UTC)
+    for minutes, (dev, suffix, name, owner) in zip(
+        (12, 95, 3, 600), extra, strict=True
+    ):
         tracker = f"device_tracker.private_ble_device_{suffix}"
         rig.fake.data["devices"].append(
             {
@@ -253,10 +257,31 @@ def _household(rig: Rig) -> None:
                 ),
             }
         )
-        rig.fake.data["entities"].append(
-            {"entity_id": tracker, "platform": "private_ble_device", "device_id": dev}
-        )
-        rig.fake.data["states"].append({"entity_id": tracker, "state": "home"})
+        rig.fake.data["entities"] += [
+            {
+                "entity_id": tracker,
+                "platform": "private_ble_device",
+                "device_id": dev,
+                "unique_id": f"irk{suffix}_device_tracker",
+            },
+            # Bermuda's Area sensor for the same device (same address).
+            {
+                "entity_id": f"sensor.{dev}_area",
+                "platform": "bermuda",
+                "device_id": f"bermuda_{dev}",
+                "unique_id": f"irk{suffix}",
+            },
+        ]
+        changed = (now - timedelta(minutes=minutes)).isoformat()
+        rig.fake.data["states"] += [
+            {"entity_id": tracker, "state": "home", "last_changed": changed},
+            {
+                "entity_id": f"sensor.{dev}_area",
+                # The iPad is out of range: Bermuda reports no area.
+                "state": "unknown" if dev == "dev_ipad" else "Master Bedroom",
+                "last_changed": changed,
+            },
+        ]
     rig.fake.data["persons"][1]["device_trackers"].append(
         "device_tracker.private_ble_device_a3"
     )
@@ -286,6 +311,10 @@ async def test_grouped_by_person(rig: Rig, scheme: str) -> None:
                 "els => els.map(e => e.dataset.device)"
             )
             assert devices == ["dev_named", "dev_work", "dev_hwatch"]
+            work = await heather.locator('[data-device="dev_work"]').inner_text()
+            assert "moved 12m" in work
+            ipad = await page.locator('[data-device="dev_ipad"]').inner_text()
+            assert "not seen 10h" in ipad
             labels = await heather.locator(".chips .icon").evaluate_all(
                 "els => els.map(e => e.getAttribute('aria-label'))"
             )
@@ -331,7 +360,7 @@ async def test_claim_car_beacon(rig: Rig, scheme: str) -> None:
             await page.goto(url)
             box = page.locator("details.beacons")
             await box.wait_for()
-            assert "Car beacons (3 not set up)" in await box.inner_text()
+            assert "Other Bluetooth beacons (4)" in await box.inner_text()
             await box.locator("summary").click()
             beacon = page.locator('[data-beacon="dev_serenity"]')
             await beacon.get_by_role("button", name="It's a car").click()
@@ -349,7 +378,9 @@ async def test_claim_car_beacon(rig: Rig, scheme: str) -> None:
             car = page.locator('[data-owner="heather"] [data-device="dev_serenity"]')
             await car.wait_for()
             assert "Car · never home/away" in await car.inner_text()
-            assert "2 not set up" in await page.locator("details.beacons").inner_text()
+            assert "beacons (3)" in await page.locator("details.beacons").inner_text()
+            tesla = page.locator('[data-beacon="dev_tesla"]')
+            assert "Tesla (car's own Bluetooth)" in await tesla.inner_text()
             width = await page.evaluate("document.documentElement.scrollWidth")
             assert width <= 390, "horizontal scroll"
             if SHOTS:

@@ -68,6 +68,8 @@
   .icon.k-tablet { background: var(--k-tablet-bg); color: var(--k-tablet); }
   .icon.k-car { background: var(--k-car-bg); color: var(--k-car); }
   details.beacons { margin: 0 0 14px; }
+  .status { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+  .moved { font-size: 11px; color: var(--muted); white-space: nowrap; }
   .item > button { flex: none; padding: 4px 10px; font-size: 13px; }
   details.beacons summary { cursor: pointer; color: var(--muted); font-size: 14px; padding: 4px 0; }
   .group { margin: 0 0 14px; }
@@ -230,6 +232,25 @@ function guessKind(name) {
   return "phone";
 }
 
+// "12m", "3h", "2d" since an ISO time; null when there's no time.
+function ago(iso) {
+  const t = Date.parse(iso || "");
+  if (isNaN(t)) return null;
+  const min = Math.max(0, Math.floor((Date.now() - t) / 60000));
+  return min < 1 ? "just now" : min < 60 ? min + "m ago"
+    : min < 48 * 60 ? Math.floor(min / 60) + "h ago" : Math.floor(min / 1440) + "d ago";
+}
+
+// Time since the device last moved (room change, else home/away change);
+// while Bermuda can't hear it, how long it has been quiet.
+function movedText(phone) {
+  const when = ago(phone.moved_at);
+  if (!when) return null;
+  const span = when.replace(" ago", "");
+  if (phone.seen === false) return when === "just now" ? "just went quiet" : "not seen " + span;
+  return when === "just now" ? "moved just now" : "moved " + span;
+}
+
 function stateLabel(s) {
   return s === "home" ? "Home" : s === "not_home" ? "Away" : s;
 }
@@ -329,7 +350,7 @@ function form(phone) {
 
 async function removePhone(phone, msg) {
   const ask = phone.source === "ibeacon"
-    ? "Stop showing " + phone.name + " as a car? The beacon stays tracked and goes back to Car beacons."
+    ? "Stop showing " + phone.name + " as a car? The beacon stays tracked and goes back to Other Bluetooth beacons."
     : "Stop tracking " + phone.name + "? Use this for a replaced phone. " +
       "Pairing it again at WoodbinePair brings it back.";
   if (!confirm(ask)) return;
@@ -420,7 +441,9 @@ function row(phone) {
     el("div", { class: "meta" },
       el("div", { class: "name" }, phone.name),
       el("div", { class: "what" }, kindText + " · " + role)),
-    el("span", { class: "pill" + (phone.state === "home" ? " home" : "") }, stateLabel(phone.state)),
+    el("div", { class: "status" },
+      el("span", { class: "pill" + (phone.state === "home" ? " home" : "") }, stateLabel(phone.state)),
+      movedText(phone) ? el("span", { class: "moved" }, movedText(phone)) : null),
     edit);
 }
 
@@ -456,8 +479,9 @@ function groups(named) {
   return out;
 }
 
-// iBeacons not claimed as a car yet (car beacons, and any other beacon the
-// iBeacon integration found): "It's a car" opens the form to claim one.
+// iBeacons not claimed as a car (a car beacon, a Tesla's own signal, or a
+// neighbour's beacon; ones gone for over 7 days are hidden by the server):
+// "It's a car" opens the form to claim one.
 let beaconsOpen = false;
 function beaconList() {
   const beacons = view.beacons || [];
@@ -473,14 +497,16 @@ function beaconList() {
     return el("div", { class: "item", "data-beacon": b.device_id },
       kindIcon("car", "small"),
       el("div", { class: "meta" }, el("div", { class: "name" }, b.name),
-        el("div", { class: "what" }, "iBeacon")),
-      el("span", { class: "pill" + (b.state === "home" ? " home" : "") }, stateLabel(b.state)),
+        el("div", { class: "what" }, b.tesla ? "Tesla (car's own Bluetooth)" : "iBeacon")),
+      el("div", { class: "status" },
+        el("span", { class: "pill" + (b.state === "home" ? " home" : "") }, stateLabel(b.state)),
+        movedText(b) ? el("span", { class: "moved" }, movedText(b)) : null),
       el("button", { type: "button", onclick: () => { editing.add(b.device_id); render(); } },
         "It's a car"));
   });
   return [el("details", { class: "beacons", open: open || beaconsOpen,
       ontoggle: (ev) => { beaconsOpen = ev.target.open; } },
-    el("summary", {}, "Car beacons (" + beacons.length + " not set up)"),
+    el("summary", {}, "Other Bluetooth beacons (" + beacons.length + ")"),
     el("div", { class: "list" }, ...items))];
 }
 

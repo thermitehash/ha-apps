@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.4
+
+- **Time since last movement on each row** (Heather): under Home/Away,
+  "moved 12m" = when the device last changed room (Bermuda's Area sensor,
+  matched to the Private BLE device by address, which never reaches the
+  page); "not seen 10h" while Bermuda can't hear it. Without a Bermuda
+  sensor (cars) it's the last home/away change. Updates with the page.
+- **"Car beacons" is now "Other Bluetooth beacons"**: the iBeacon
+  integration also hears beacons that aren't cars. A Tesla's own signal
+  (Tesla's iBeacon UUID) is labelled "Tesla (car's own Bluetooth)", and
+  beacons unavailable for over 7 days (cars that drove past) are hidden.
+
 ## 0.3.3
 
 - **Car beacons owned by their primary driver** (Heather). iBeacon devices
