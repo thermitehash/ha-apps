@@ -52,10 +52,19 @@ const out = process.env.OUT || path.join(__dirname, "..", "screenshots");
   const stillOk = await p.evaluate(() => {
     const r = document.querySelector("woodbine-floor-plan-card").shadowRoot;
     const has = (id) => r.querySelector(`.marker[data-entity="${id}"]`).classList.contains("still");
-    return has("sensor.kid_ipad_area") && !has("sensor.alex_work_phone_area") && !has("sensor.alex_iphone_area");
+    return has("sensor.kid_ipad_area") && !has("sensor.alex_work_phone_area") && !has("sensor.alex_watch_area");
   });
   failed ||= !stillOk;
   console.log(`still ring: ${stillOk ? "OK" : "FAIL"}`);
+  // stack: Alex's phone + watch in one room -> one marker, count 2, moving watch on top
+  const stackOk = await p.evaluate(() => {
+    const r = document.querySelector("woodbine-floor-plan-card").shadowRoot;
+    const m = r.querySelector('.marker[data-entity="sensor.alex_watch_area"]');
+    return !!m && m.classList.contains("stack") && m.querySelector(".n").textContent === "2" &&
+      !r.querySelector('.marker[data-entity="sensor.alex_iphone_area"]');
+  });
+  failed ||= !stackOk;
+  console.log(`stack (count, watch on top): ${stackOk ? "OK" : "FAIL"}`);
   // settle: a device flipping Living Room <-> Office, mostly Living Room, shows in Living Room
   const settleOk = await p.evaluate(() => {
     const m = document.querySelector("woodbine-floor-plan-card").shadowRoot.querySelector('.marker[data-entity="sensor.flap_ipad_area"]');

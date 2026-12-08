@@ -52,3 +52,8 @@
   raised from 20 (default) to 40 for the same reason; revert by setting it
   back to 20 (Bermuda > Configure > Global settings). Keep the distance
   sensor lookup either way.
+- 2026-12-08: Stacks (Heather asked): one marker per owner per room with a
+  count badge; devices without an owner stay single. Top icon in presence
+  order (Heather): worn watch > personal phone > work phone > tablet; a
+  still (not worn) watch ranks last. Tapping a stack opens the top device;
+  every device is still listed under the plan.

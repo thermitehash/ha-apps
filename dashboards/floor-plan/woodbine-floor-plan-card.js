@@ -30,6 +30,11 @@ const KIND_ICONS = {
   tag: "mdi:tag",
 };
 
+// Which device tops a person's stack in a room: the presence priority
+// (same as Phone Pairing's room_priority): a worn watch, then personal phone,
+// work phone, tablet. A watch that hasn't moved (not worn) drops below those.
+const STACK_ORDER = ["worn watch", "phone", "work phone", "tablet", "watch"];
+
 const AWAY_STATES = new Set(["unknown", "unavailable", "not_home", "away", "", "none"]);
 
 function normalizeFloors(floors) {
@@ -131,6 +136,7 @@ class WoodbineFloorPlanCard extends HTMLElement {
       show_list: true,
       still_after: 15, // minutes without moving before a marker gets the "still" ring; 0 turns it off
       move_threshold: 8, // shift in median Bermuda distance (its unit, ft here) that counts as moving within a room
+      stack: true, // one marker per person per room, with a count, instead of one per device
       settle: 10, // minutes: a marker shows the room the device spent the most of this window in, so it doesn't flicker; 0 = live
       ...config,
     };
@@ -434,12 +440,14 @@ class WoodbineFloorPlanCard extends HTMLElement {
     }
 
     const markers = [];
-    for (const [room, list] of byRoom) {
+    for (const [room, devList] of byRoom) {
+      const list = this._stacks(devList);
       const { pos, shown, overflow } = this._slots(room, list.length);
-      list.slice(0, shown).forEach((d, i) => markers.push(this._markerHtml(d, pos[i])));
+      list.slice(0, shown).forEach((g, i) => markers.push(this._markerHtml(g[0], pos[i], g)));
       if (overflow > 0) {
         const p = pos[pos.length - 1];
-        markers.push(`<div class="marker more" style="${this._at(p)}" title="${esc(list.slice(shown).map((d) => d.name).join(", "))}">+${overflow}</div>`);
+        const rest = list.slice(shown).flat();
+        markers.push(`<div class="marker more" style="${this._at(p)}" title="${esc(rest.map((d) => d.name).join(", "))}">+${rest.length}</div>`);
       }
     }
     for (const d of free) markers.push(this._markerHtml(d, d.xy));
@@ -588,9 +596,34 @@ class WoodbineFloorPlanCard extends HTMLElement {
     return Number.isFinite(t) ? t : fallback;
   }
 
-  _markerHtml(d, p) {
-    const still = this._isStill(d) ? " still" : "";
-    return `<button class="marker${still}" data-entity="${esc(d.entity)}" style="${this._at(p)};--c:${d.color}" title="${esc(d.name)} · ${esc(d.where)}" aria-label="${esc(d.name)} in ${esc(d.where)}"><ha-icon icon="${esc(d.icon)}"></ha-icon></button>`;
+  // A person's devices in one room become one stack (first by STACK_ORDER);
+  // devices with no owner stay on their own.
+  _stacks(list) {
+    if (this._config.stack === false) return list.map((d) => [d]);
+    const by = new Map();
+    const out = [];
+    for (const d of list) {
+      if (!d.owner) { out.push([d]); continue; }
+      if (!by.has(d.owner)) { const g = []; by.set(d.owner, g); out.push(g); }
+      by.get(d.owner).push(d);
+    }
+    const rank = (d) => {
+      const k = d.kind === "watch" && !this._isStill(d) ? "worn watch" : d.kind;
+      const i = STACK_ORDER.indexOf(k);
+      return i < 0 ? STACK_ORDER.length : i;
+    };
+    for (const g of out) g.sort((a, b) => rank(a) - rank(b));
+    return out;
+  }
+
+  _markerHtml(d, p, group) {
+    const g = group || [d];
+    const n = g.length;
+    const still = g.every((x) => this._isStill(x)) ? " still" : "";
+    const names = g.map((x) => x.name).join(", ");
+    const label = `${names} · ${d.where}`;
+    const count = n > 1 ? `<span class="n">${n}</span>` : "";
+    return `<button class="marker${still}${n > 1 ? " stack" : ""}" data-entity="${esc(d.entity)}" style="${this._at(p)};--c:${d.color}" title="${esc(label)}" aria-label="${esc(n > 1 ? `${n} devices: ${names}` : d.name)} in ${esc(d.where)}"><ha-icon icon="${esc(d.icon)}"></ha-icon>${count}</button>`;
   }
 
   _rowHtml(d) {
@@ -643,6 +676,8 @@ const STYLE = `
   .marker { position: absolute; transform: translate(-50%, -50%); width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--card-background-color, #fff); background: var(--c); color: #fff; display: grid; place-items: center; padding: 0; cursor: pointer; box-shadow: 0 1px 3px rgba(0,0,0,.35); transition: left .6s ease, top .6s ease; }
   .marker ha-icon { --mdc-icon-size: 15px; display: flex; width: 15px; height: 15px; }
   .marker.still::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 2px dashed var(--c); opacity: .9; pointer-events: none; }
+  .marker.stack { box-shadow: 4px -4px 0 -1px var(--card-background-color, #fff), 4px -4px 0 1px var(--c), 0 1px 3px rgba(0,0,0,.35); }
+  .marker .n { position: absolute; bottom: -8px; right: -10px; min-width: 15px; height: 15px; padding: 0 3px; box-sizing: border-box; border-radius: 8px; background: var(--card-background-color, #fff); color: var(--primary-text-color); border: 1.5px solid var(--c); font-size: 10px; font-weight: 700; line-height: 12px; text-align: center; }
   .marker.more { background: var(--secondary-text-color); font-size: 11px; font-weight: 600; cursor: default; }
   .list, .off { margin-top: 8px; border-top: 1px solid var(--divider-color); padding-top: 4px; }
   .off-title { font-size: .8rem; color: var(--secondary-text-color); padding: 4px 4px 0; }
