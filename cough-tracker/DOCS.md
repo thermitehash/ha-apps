@@ -89,6 +89,26 @@ covers. Expect under-counting; compare nights with each other.
   sends one notification when a night ends.
 - [`dashboards/cough-tracker-card.yaml`](dashboards/cough-tracker-card.yaml):
   tonight's numbers, a table of the last 14 nights, coughs per night and per hour.
+- [`dashboards/cough-graph-card.js`](dashboards/cough-graph-card.js): a live
+  chart of coughs per 10 minutes, time across the bottom from the start of
+  the session to now, paused time shaded. To install it:
+  1. Copy the file to `/config/www/cough-graph-card.js`.
+  2. Settings → Dashboards → ⋮ → Resources → Add resource:
+     `/local/cough-graph-card.js?v=0.1.1`, type JavaScript module.
+  3. Add a manual card:
+
+     ```yaml
+     type: custom:cough-graph-card
+     entity: sensor.cough_tracker_<room>_coughs
+     visibility:
+       - condition: state
+         entity: sensor.cough_tracker_<room>_status
+         state_not: idle
+     ```
+
+  The `visibility` block shows the chart only while a session is running
+  or paused. Screenshots: [light](dashboards/screenshots/cough-graph-390-light.png),
+  [dark](dashboards/screenshots/cough-graph-390-dark.png).
 
 ## Load on the host
 

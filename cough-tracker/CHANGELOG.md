@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.1
+
+- Coughs per 10 minutes for the current session (`slots`, `slot_start`,
+  `slot_minutes`, `gaps`, `updated` attributes on the coughs sensor), slots
+  aligned to the clock at :00, :10, :20.
+- New live chart card, `dashboards/cough-graph-card.js`: one bar per 10
+  minutes, time on the x-axis from the start of the session to now, so the
+  axis grows through the night. Paused time is shaded.
+
 ## 0.1.0
 
 - First release. Counts coughs from a camera's microphone with the YAMNet

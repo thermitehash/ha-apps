@@ -33,7 +33,7 @@ sneezes can occasionally count.
 3. Configure a room (see [DOCS.md](DOCS.md)), start the app.
 
 Optional: the [morning summary blueprint](blueprints/morning-summary.yaml)
-and the [dashboard card](dashboards/cough-tracker-card.yaml).
+the [dashboard card](dashboards/cough-tracker-card.yaml) and the live [cough graph card](dashboards/cough-graph-card.js) (coughs per 10 minutes, see DOCS).
 
 ## Privacy
 

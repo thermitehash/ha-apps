@@ -1,0 +1,40 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{margin:0;font-family:Roboto,-apple-system,"Segoe UI",sans-serif;background:var(--primary-background-color)}
+.light{--primary-background-color:#fafafa;--card-background-color:#fff;--primary-text-color:#212121;--secondary-text-color:#727272;--divider-color:rgba(0,0,0,.12)}
+.dark{--primary-background-color:#111111;--card-background-color:#1c1c1c;--primary-text-color:#e1e1e1;--secondary-text-color:#9b9b9b;--divider-color:rgba(225,225,225,.12)}
+.wrap{padding:8px;display:grid;gap:8px}
+ha-card{display:block;background:var(--card-background-color);border-radius:12px;border:1px solid var(--divider-color)}
+</style></head><body><div class="wrap" id="w"></div>
+<script>customElements.define('ha-card',class extends HTMLElement{});</script>
+<script src="../cough-graph-card.js"></script>
+<script>
+// Sample sessions: "long" (started ~4.5 h ago, one 15-minute pause),
+// "short" (started 12 minutes ago), "idle" (finished, after the morning), "empty".
+const q=new URLSearchParams(location.search);
+document.body.className=q.get('theme')||'light';
+const now=Date.now();
+const iso=t=>new Date(t).toISOString();
+const slot0=m=>{const d=new Date(now-m*60000);d.setMinutes(Math.floor(d.getMinutes()/10)*10,0,0);return d.getTime();};
+function attrs(startMin,slots,gaps){const s=slot0(startMin);return{start:iso(now-startMin*60000),episodes:Math.ceil(slots.reduce((a,b)=>a+b,0)/3),slot_minutes:10,slot_start:iso(s),slots,gaps:gaps.map(([a,b])=>[iso(s+a*60000),iso(s+b*60000)]),updated:iso(now)};}
+const long=[3,1,0,0,2,5,8,4,1,0,0,0,0,0,0,1,0,0,2,0,0,0,0,1,0,0,0];
+const sets={
+ long:{status:'listening',hour:3,a:attrs(265,long,[[95,110]])},
+ short:{status:'listening',hour:1,a:attrs(12,[1,0],[])},
+ idle:{status:'idle',hour:0,a:Object.assign(attrs(600,long.concat(long.slice(0,30)),[[95,110]]),{updated:iso(now-30*60000)})},
+ empty:{status:'idle',hour:0,a:{}},
+};
+for(const [room,v] of Object.entries(sets)){
+ const states={};
+ const total=(v.a.slots||[]).reduce((x,y)=>x+y,0);
+ states[`sensor.cough_tracker_${room}_coughs`]={state:String(total),attributes:v.a};
+ states[`sensor.cough_tracker_${room}_status`]={state:v.status,attributes:{}};
+ states[`sensor.cough_tracker_${room}_coughs_last_hour`]={state:String(v.hour),attributes:{}};
+ const c=document.createElement('cough-graph-card');c.id=room;
+ document.getElementById('w').append(c);
+ c.setConfig({type:'custom:cough-graph-card',entity:`sensor.cough_tracker_${room}_coughs`,title:room==='long'?undefined:`Coughs (${room})`});
+ c.hass={states};
+}
+let bad=false;try{document.createElement('cough-graph-card').setConfig({entity:'sensor.other'});bad=true}catch(e){}
+window.__badConfigAccepted=bad;
+</script></body></html>

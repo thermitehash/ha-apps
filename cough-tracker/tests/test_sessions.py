@@ -91,3 +91,18 @@ def test_corrupt_file_starts_fresh(tmp_path: Path) -> None:
     path.write_text("{not json")
     store = Store(path, keep_days=90)
     assert store.current is None and store.history == []
+
+
+def test_ten_minute_slots_and_gaps() -> None:
+    s = Session(start=ts(7, 19, 4), kind=NIGHT)
+    s.listen(ts(7, 19, 4))
+    s.coughs += [ts(7, 19, 5), ts(7, 19, 9, 59), ts(7, 19, 25), ts(7, 20, 1)]
+    s.pause(ts(7, 19, 40))
+    s.listen(ts(7, 19, 55))
+    out = summarize(s, ts(7, 20, 3), TZ, 30)
+    # Slots start at 19:00 (aligned), through the slot holding 20:03.
+    assert out["slot_start"].startswith("2026-12-07T19:00:00")
+    assert out["slot_minutes"] == 10
+    assert out["slots"] == [2, 0, 1, 0, 0, 0, 1]
+    assert out["gaps"] == [["2026-12-07T19:40:00-06:00", "2026-12-07T19:55:00-06:00"]]
+    assert out["updated"].startswith("2026-12-07T20:03")
