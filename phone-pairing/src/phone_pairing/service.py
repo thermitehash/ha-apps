@@ -51,6 +51,42 @@ HOME_AWAY_KIND = "phone"
 #: then the work phone, then an iPad. Room logic isn't built yet; the page
 #: model carries this so it has one source.
 ROOM_PRIORITY = ("watch_moving", "phone", "work_phone", "tablet")
+#: Home Assistant's named label colours offered for people (the owner
+#: label's ``color``; the floor plan dashboard reads the same field).
+PERSON_COLORS = (
+    "red",
+    "pink",
+    "purple",
+    "deep-purple",
+    "indigo",
+    "blue",
+    "light-blue",
+    "cyan",
+    "teal",
+    "green",
+    "light-green",
+    "lime",
+    "amber",
+    "orange",
+    "deep-orange",
+    "brown",
+    "blue-grey",
+)
+#: First-name defaults Heather has already seen on the floor plan.
+DEFAULT_COLORS = {
+    "adeline": "blue",
+    "eleanor": "deep-orange",
+    "heather": "purple",
+    "jenna": "green",
+}
+
+
+def default_color(name: str) -> str | None:
+    """Return the default colour for a person's first name, if there is one."""
+    first = (name.split() or [""])[0].casefold()
+    return DEFAULT_COLORS.get(first)
+
+
 _WATCH_RE = re.compile(r"\bwatch", re.IGNORECASE)
 _TABLET_RE = re.compile(r"\b(ipad|tablet)", re.IGNORECASE)
 _WORK_RE = re.compile(r"\bwork\b", re.IGNORECASE)
@@ -112,6 +148,15 @@ class Snapshot:
             if label_id:
                 found[kind] = str(label_id)
         return found
+
+    def owner_colors(self) -> dict[str, str]:
+        """``person_id -> colour`` from their owner label (when set)."""
+        by_id = {str(lab.get("label_id")): lab for lab in self.labels}
+        return {
+            pid: str(by_id[lid]["color"])
+            for pid, lid in self.owner_label_ids().items()
+            if by_id.get(lid, {}).get("color")
+        }
 
     def owner_label_ids(self) -> dict[str, str]:
         """``person_id -> label_id`` for the owner labels that exist."""
@@ -266,6 +311,7 @@ def build_view(snap: Snapshot) -> dict[str, Any]:
             p["name"].casefold() if p["named"] else -(p["paired_at"] or 0),
         )
     )
+    colors = snap.owner_colors()
     people = []
     for person in sorted(snap.persons, key=lambda p: str(p.get("name", "")).casefold()):
         owned = [p for p in phones if person["id"] in p["person_ids"]]
@@ -276,6 +322,9 @@ def build_view(snap: Snapshot) -> dict[str, Any]:
             {
                 "id": person["id"],
                 "name": person.get("name", ""),
+                # Their owner label's colour, else the default it will get.
+                "color": colors.get(person["id"])
+                or default_color(str(person.get("name") or "")),
                 "phones": [p["tracker"] for p in owned],
                 "linked": [p["tracker"] for p in owned if p["linked"]],
                 # One device of each kind is fine; two of a kind is not.
@@ -291,6 +340,7 @@ def build_view(snap: Snapshot) -> dict[str, Any]:
         "people": people,
         "kinds": list(KINDS),
         "home_away_kind": HOME_AWAY_KIND,
+        "colors": list(PERSON_COLORS),
         "room_priority": list(ROOM_PRIORITY),
         "stations": _stations_view(snap),
     }
@@ -321,10 +371,12 @@ async def _owner_label_id(conn: Commands, snap: Snapshot, person_id: str) -> str
         return existing
     person = next(p for p in snap.persons if p["id"] == person_id)
     name = str(person.get("name") or person_id)
+    extra = {"color": c} if (c := default_color(name)) else {}
     created = await conn.command(
         "config/label_registry/create",
         name=f"Owner: {name}",
         icon="mdi:account-tag",
+        **extra,
         description=(
             f"Devices {name} carries or wears (Phone Pairing). "
             f"[phone-pairing owner {person_id}]"
@@ -337,16 +389,44 @@ async def _owner_label_id(conn: Commands, snap: Snapshot, person_id: str) -> str
     return str(label_id)
 
 
+def _check_save(  # noqa: PLR0917
+    snap: Snapshot,
+    device: dict[str, Any],
+    persons: dict[str, dict[str, Any]],
+    person_id: str | None,
+    kind: str | None,
+    color: str | None,
+) -> None:
+    """Raise if a save is missing a required kind or colour."""
+    if kind is not None and kind not in KINDS:
+        raise PairingError("Pick phone, work phone, watch or tablet.")
+    if color is not None and color not in PERSON_COLORS:
+        raise PairingError("Pick one of the colours shown.")
+    if kind is None and not (device.get("name_by_user") or "").strip():
+        raise PairingError("Choose a kind.")
+    if (
+        person_id is not None
+        and color is None
+        and person_id not in snap.owner_colors()
+        and not default_color(str(persons[person_id].get("name") or ""))
+    ):
+        raise PairingError(f"Pick a colour for {persons[person_id].get('name')}.")
+
+
 async def save(
     conn: Commands,
     device_id: str,
     name: str,
     person_id: str | None,
+    *,
     kind: str | None = None,
+    color: str | None = None,
 ) -> dict[str, Any]:
     """Rename the device, set its kind and owner (``person_id``; None = nobody).
 
-    ``kind`` None leaves the kind label as it is. Only a phone is also put in
+    ``kind`` None leaves the kind label as it is; a device being named for
+    the first time must get one. ``color`` sets the owner's colour, and is
+    required when the owner has none yet (no default for their name). Only a phone is also put in
     the owner's ``device_trackers``; every other kind is taken out of all.
     """
     name = " ".join(name.split())
@@ -361,10 +441,9 @@ async def save(
     persons = {p["id"]: p for p in snap.persons}
     if person_id is not None and person_id not in persons:
         raise PairingError("That person no longer exists.")
-    if kind is not None and kind not in KINDS:
-        raise PairingError("Pick phone, work phone, watch or tablet.")
-
     device = next(d for d in snap.devices if d.get("id") == device_id)
+    _check_save(snap, device, persons, person_id, kind, color)
+
     current = list(device.get("labels") or [])
     label_kinds = snap.kind_label_ids()
     effective = kind or device_kind(device, label_kinds)[0]
@@ -376,7 +455,12 @@ async def save(
     owner_labels = set(snap.owner_label_ids().values())
     labels = [lab for lab in labels if lab not in owner_labels]
     if person_id is not None:
-        labels.append(await _owner_label_id(conn, snap, person_id))
+        owner_label = await _owner_label_id(conn, snap, person_id)
+        labels.append(owner_label)
+        if color is not None:
+            await conn.command(
+                "config/label_registry/update", label_id=owner_label, color=color
+            )
     update: dict[str, Any] = {"name_by_user": name}
     if labels != current:
         update["labels"] = labels
@@ -392,6 +476,18 @@ async def save(
     return build_view(await read(conn))
 
 
+async def set_color(conn: Commands, person_id: str, color: str) -> dict[str, Any]:
+    """Set a person's colour on their owner label (created if needed)."""
+    if color not in PERSON_COLORS:
+        raise PairingError("Pick one of the colours shown.")
+    snap = await read(conn)
+    if person_id not in {p["id"] for p in snap.persons}:
+        raise PairingError("That person no longer exists.")
+    label_id = await _owner_label_id(conn, snap, person_id)
+    await conn.command("config/label_registry/update", label_id=label_id, color=color)
+    return build_view(await read(conn))
+
+
 async def migrate(conn: Commands) -> list[str]:
     """Bring links made before 0.3.0 in line; run once at app start.
 
@@ -401,10 +497,19 @@ async def migrate(conn: Commands) -> list[str]:
     decides home/away. Returns one line per change, for the log.
     """
     snap = await read(conn)
+    changes: list[str] = []
+    names = {p["id"]: str(p.get("name") or "") for p in snap.persons}
+    colors = snap.owner_colors()
+    for pid, label_id in snap.owner_label_ids().items():
+        color = default_color(names.get(pid, ""))
+        if pid in names and pid not in colors and color:
+            await conn.command(
+                "config/label_registry/update", label_id=label_id, color=color
+            )
+            changes.append(f"{names[pid]}: colour set to {color}")
     device_of = {t: d for d, t in _trackers(snap).items()}
     devices = {d.get("id"): d for d in snap.devices}
     label_kinds = snap.kind_label_ids()
-    changes: list[str] = []
     for person in snap.persons:
         current = list(person.get("device_trackers") or [])
         keep = list(current)

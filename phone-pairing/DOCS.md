@@ -19,8 +19,11 @@ watch).
 2. Within a minute Home Assistant shows a **Name the new phone** notification
    with a link to this page.
 3. On the page, under **New**, the card with the matching **Paired** time:
-   type a name, check **Kind** (it follows the name: "…Watch" picks Watch),
-   pick the **Owner**, **Save**.
+   type a name, choose a **Kind** (typing a name fills in a guess: "…Watch"
+   picks Watch), choose the **Owner** (a person, or **Nobody** for a shared
+   device), **Save**. Kind and owner are required for a new device. The
+   first time someone gets a device, pick a **colour** for them if they
+   don't have one yet.
 
 ## Owner and home/away
 
@@ -46,6 +49,13 @@ first time; found again by the `[phone-pairing owner <person id>]` tag in
 its description, so renaming the label is fine). One device of each kind per
 owner: owning two of the **same kind** (two phones, two watches) shows a
 warning until one is set to Nobody, its kind is corrected, or it's removed.
+
+**Person colours:** each person has a colour, stored as the colour of their
+`Owner:` label (so the floor plan dashboard and Home Assistant's label chips
+use the same one). Tap a person's initials under **Tracked** to change it.
+Defaults: Adeline blue, Eleanor deep orange, Heather purple, Jenna green;
+anyone else is asked the first time a device is given to them. Changing the
+label's colour in Settings → Labels works too.
 
 **Upgrading from 0.2.x:** when the app starts it checks every person's
 tracked devices. Each Private BLE device there gets that person's owner

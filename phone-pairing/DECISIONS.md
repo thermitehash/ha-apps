@@ -1,5 +1,28 @@
 # Phone Pairing: decisions made without asking
 
+## 0.3.2
+
+1. **Icons are Material Design Icons paths** (Heather's picks, shared with
+   the floor plan dashboard), inlined in the page: no icon font download
+   through ingress. Replaces 0.3.1's hand-drawn icons (0.3.1 decision 1).
+2. **Remove moved behind the pencil** (inside the edit form). It's rare and
+   destructive, so it shouldn't sit on every row.
+3. **The New section keeps full cards**: a new device needs the whole form
+   anyway.
+4. **"Required fields on add" read as kind + owner (and colour when the
+   owner has none)**; name was already required. Owner is required but
+   "Nobody (shared device)" counts as an answer. Editing a named device
+   keeps its current values, so nothing new is asked there.
+5. **Colour lives on the owner label** (agreed with the floor plan thread),
+   from Home Assistant's named label colours, so it shows in HA's own UI and
+   needs no extra storage. Known family members get defaults so nobody is
+   asked for them; a new person (guest, babysitter) is asked once.
+6. **A device that already has an owner** (linked before it was named)
+   keeps that owner preselected; only Kind starts at "Choose…".
+7. **Car beacons are not in this release.** iBeacon trackers aren't Private
+   BLE devices (Remove would delete the wrong integration entry), so a Car
+   kind for them is a separate change.
+
 ## 0.3.1
 
 1. **Icons are small inline line drawings, not emoji or an icon font.**

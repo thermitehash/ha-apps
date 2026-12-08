@@ -20,13 +20,17 @@ person, or to nobody.
   their tracked devices, so a watch on its charger or an iPad on the couch
   never keeps them "home". The others are owner-only, for room tracking
   (worn watch first, then phone, work phone, iPad).
+- **Kind and owner are required** when naming a new device (owner can be
+  Nobody).
+- **Person colours**: tap a person's initials to pick their colour (stored
+  on their `Owner:` label, shared with the floor plan dashboard).
 - **Nobody (shared device)** keeps a device tracked (its room
   still shows) without linking it to a person, so a device left at home never
   marks anyone home.
-- **Tracked** groups named devices by person, with a cute icon for each
-  kind they own (phone, work phone, watch, iPad) and **Nobody (shared)**
-  last; **Edit** changes
-  either, **Remove** stops tracking a replaced phone (unlinks it and deletes
+- **Tracked** groups named devices by person in a compact list (one row
+  each, with an icon per kind: phone, work phone, watch, iPad) and
+  **Nobody (shared)** last. The pencil opens the edit form, where
+  **Remove** stops tracking a replaced phone (unlinks it and deletes
   its Private BLE Device entry; pairing again brings it back).
 - A person owning two devices of the same kind (two phones, two watches)
   gets a warning on the page.

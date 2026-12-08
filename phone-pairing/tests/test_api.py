@@ -82,7 +82,7 @@ async def test_new_devices_newest_first(rig: Rig) -> None:
 async def test_save_renames_and_links_person(rig: Rig) -> None:
     resp = await rig.client.post(
         "/api/phones/dev_new",
-        json={"name": "  Grandma's   iPhone ", "person_id": "jenna"},
+        json={"name": "  Grandma's   iPhone ", "person_id": "jenna", "kind": "phone"},
         headers=headers(rig),
     )
     assert resp.status == 200
@@ -111,7 +111,7 @@ async def test_save_nobody_unlinks_and_keeps_other_trackers(rig: Rig) -> None:
 async def test_save_moves_link_between_people(rig: Rig) -> None:
     resp = await rig.client.post(
         "/api/phones/dev_named",
-        json={"name": "Guest phone", "person_id": "guest"},
+        json={"name": "Guest phone", "person_id": "guest", "color": "teal"},
         headers=headers(rig),
     )
     assert resp.status == 200
@@ -426,7 +426,7 @@ async def test_save_kind_switches_label_and_reuses_existing(rig: Rig) -> None:
 
 async def test_save_without_kind_leaves_labels(rig: Rig) -> None:
     resp = await rig.client.post(
-        "/api/phones/dev_new", json={"name": "Grandma's iPhone"}, headers=headers(rig)
+        "/api/phones/dev_named", json={"name": "Work phone"}, headers=headers(rig)
     )
     assert resp.status == 200
     update = next(f for k, f in rig.fake.calls if k == "config/device_registry/update")
@@ -564,3 +564,83 @@ async def test_migrate_moves_watch_out_of_home_away(rig: Rig) -> None:
     # Running it again changes nothing.
     async with rig.page.ha.connect() as conn:
         assert await service.migrate(conn) == []
+
+
+async def test_new_device_needs_a_kind(rig: Rig) -> None:
+    resp = await rig.client.post(
+        "/api/phones/dev_new",
+        json={"name": "Grandma's iPhone", "person_id": None},
+        headers=headers(rig),
+    )
+    assert resp.status == 400
+    assert (await resp.json())["error"] == "Choose a kind."
+    assert not any(k == "config/device_registry/update" for k, _ in rig.fake.calls)
+
+
+async def test_person_without_colour_needs_one(rig: Rig) -> None:
+    resp = await rig.client.post(
+        "/api/phones/dev_named",
+        json={"name": "Guest phone", "person_id": "guest"},
+        headers=headers(rig),
+    )
+    assert resp.status == 400
+    assert (await resp.json())["error"] == "Pick a colour for Guest."
+    resp = await rig.client.post(
+        "/api/phones/dev_named",
+        json={"name": "Guest phone", "person_id": "guest", "color": "plaid"},
+        headers=headers(rig),
+    )
+    assert resp.status == 400
+    assert (await resp.json())["error"] == "Pick one of the colours shown."
+
+
+async def test_owner_label_gets_default_colour(rig: Rig) -> None:
+    resp = await rig.client.post(
+        "/api/phones/dev_new",
+        json={"name": "Jenna's iPad", "person_id": "jenna", "kind": "tablet"},
+        headers=headers(rig),
+    )
+    assert resp.status == 200
+    label = next(
+        lab for lab in rig.fake.data["labels"] if lab["label_id"] == "owner_jenna_smith"
+    )
+    assert label["color"] == "green"
+    body = await resp.json()
+    jenna = next(p for p in body["people"] if p["id"] == "jenna")
+    assert jenna["color"] == "green"
+
+
+async def test_set_colour_endpoint(rig: Rig) -> None:
+    resp = await rig.client.post(
+        "/api/people/guest/color", json={"color": "teal"}, headers=headers(rig)
+    )
+    assert resp.status == 200
+    guest = next(p for p in (await resp.json())["people"] if p["id"] == "guest")
+    assert guest["color"] == "teal"
+    resp = await rig.client.post(
+        "/api/people/guest/color", json={"color": "plaid"}, headers=headers(rig)
+    )
+    assert resp.status == 400
+    resp = await rig.client.post(
+        "/api/people/nobody-here/color", json={"color": "teal"}, headers=headers(rig)
+    )
+    assert resp.status == 400
+    resp = await rig.client.post("/api/people/guest/color", json={"color": "teal"})
+    assert resp.status == 403
+
+
+async def test_migrate_sets_default_colour(rig: Rig) -> None:
+    rig.fake.data["labels"].append(
+        {
+            "label_id": "owner_jenna_smith",
+            "name": "Owner: Jenna Smith",
+            "description": "Devices Jenna carries. [phone-pairing owner jenna]",
+        }
+    )
+    async with rig.page.ha.connect() as conn:
+        changes = await service.migrate(conn)
+    assert changes[0] == "Jenna Smith: colour set to green"
+    label = next(
+        lab for lab in rig.fake.data["labels"] if lab["label_id"] == "owner_jenna_smith"
+    )
+    assert label["color"] == "green"
