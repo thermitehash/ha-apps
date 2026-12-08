@@ -1,0 +1,27 @@
+<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{margin:0;font-family:Roboto,-apple-system,"Segoe UI",sans-serif;background:var(--primary-background-color)}
+.light{--primary-background-color:#fafafa;--card-background-color:#fff;--primary-text-color:#212121;--secondary-text-color:#727272;--primary-color:#03a9f4;--divider-color:rgba(0,0,0,.12);--secondary-background-color:#e5e5e5;--text-primary-color:#fff}
+.dark{--primary-background-color:#111111;--card-background-color:#1c1c1c;--primary-text-color:#e1e1e1;--secondary-text-color:#9b9b9b;--primary-color:#03a9f4;--divider-color:rgba(225,225,225,.12);--secondary-background-color:#282828;--text-primary-color:#fff}
+.wrap{padding:8px}
+ha-card{display:block;background:var(--card-background-color);border-radius:12px;border:1px solid var(--divider-color)}
+</style></head><body><div class="wrap"><woodbine-floor-plan-card id="c"></woodbine-floor-plan-card></div>
+<script>
+const ICONS=__ICONS__;
+customElements.define('ha-card',class extends HTMLElement{});
+customElements.define('ha-icon',class extends HTMLElement{connectedCallback(){const p=ICONS[this.getAttribute('icon')]||'';const s=getComputedStyle(this).getPropertyValue('--mdc-icon-size')||'24px';this.innerHTML=`<svg viewBox="0 0 24 24" style="width:var(--mdc-icon-size,24px);height:var(--mdc-icon-size,24px)"><path fill="currentColor" d="${p}"/></svg>`}});
+</script>
+<script src="../woodbine-floor-plan-card.js"></script>
+<script>
+document.body.className=new URLSearchParams(location.search).get('theme')||'light';
+const now=Date.now();const ago=m=>new Date(now-m*60000).toISOString();
+const areas={living_room:'Living Room',kitchen:'Kitchen',entry:'Entry',dining_room:'Dining Room',office:'Office',bedroom_1:'Bedroom 1',bedroom_2:'Bedroom 2',hallway:'Hallway',bathroom:'Bathroom',main_bedroom:'Main Bedroom',garage:'Garage'};
+const devs=[['alex_iphone','Alex’s iPhone','Main Bedroom',3,['phone']],['alex_watch','Alex’s Apple Watch','Main Bedroom',2,['watch']],['alex_work_phone','Alex’s Work iPhone','Office',40,['work_phone']],['sam_iphone','Sam’s iPhone','Kitchen',12,['phone']],['kid_ipad','Riley’s iPad','Bedroom 2',95,['tablet']],['kid2_ipad','Jordan’s iPad','Living Room',220,[]],['car1','Car iBeacon','Garage',600,['car']],['car2','Second car iBeacon','unknown',300,['car']]];
+const states={},entities={},devices={};
+for(const [k,n,a,m,l] of devs){const id=`sensor.${k}_area`;states[id]={entity_id:id,state:a,attributes:{friendly_name:n+' Area'},last_changed:ago(m)};entities[id]={entity_id:id,platform:'bermuda',device_id:'d_'+k,labels:[]};devices['d_'+k]={id:'d_'+k,name:n,name_by_user:null,labels:l};}
+if(new URLSearchParams(location.search).get('xy')){states['sensor.trash_can_area']={entity_id:'sensor.trash_can_area',state:'Garage',attributes:{friendly_name:'Trash can Area',x:3,y:6,z:0},last_changed:ago(5)};entities['sensor.trash_can_area']={platform:'bermuda',labels:[]};}
+const hass={states,entities,devices,areas:Object.fromEntries(Object.entries(areas).map(([id,name])=>[id,{area_id:id,name}])),callWS:async()=>[{label_id:'phone',name:'Phone'},{label_id:'watch',name:'Watch'},{label_id:'work_phone',name:'Work phone'},{label_id:'tablet',name:'Tablet'},{label_id:'car',name:'Car'}]};
+const c=document.getElementById('c');
+const cfg=JSON.parse(new URLSearchParams(location.search).get('cfg')||'{}');
+c.setConfig(Object.assign(window.CARD_CONFIG||{"type": "custom:woodbine-floor-plan-card", "title": "Where devices are", "layout": "stacked", "floors": [{"id": "upstairs", "name": "Upstairs", "z_min": 8, "outline": [[0, 0], [40, 0], [40, 28], [0, 28]], "stairs": [18, 10, 22, 20], "rooms": [{"name": "Bedroom 1", "area": "bedroom_1", "rect": [0, 14, 16, 28]}, {"name": "Bedroom 2", "area": "bedroom_2", "rect": [0, 0, 16, 14]}, {"name": "Hall", "area": "hallway", "rect": [16, 0, 24, 28]}, {"name": "Bath", "area": "bathroom", "rect": [24, 0, 40, 10]}, {"name": "Main bedroom", "area": "main_bedroom", "rect": [24, 10, 40, 28]}]}, {"id": "main", "name": "Main floor", "z_min": -3, "outline": [[0, 0], [40, 0], [40, 28], [0, 28]], "stairs": [18, 10, 22, 20], "rooms": [{"name": "Living room", "area": "living_room", "rect": [0, 0, 18, 18]}, {"name": "Kitchen", "area": "kitchen", "rect": [0, 18, 18, 28]}, {"name": "Entry", "area": "entry", "rect": [18, 0, 24, 28]}, {"name": "Dining", "area": "dining_room", "rect": [24, 14, 40, 28]}, {"name": "Office", "area": "office", "rect": [24, 0, 40, 14]}, {"name": "Porch", "rect": [10, -6, 30, 0], "style": "porch"}]}]},cfg));c.hass=hass;
+</script></body></html>

@@ -1,0 +1,86 @@
+# Woodbine floor plan card
+
+A Home Assistant dashboard card that shows a simplified plan of each floor
+with a marker where each tracked device is right now. The screenshots use the
+made-up house in `example-dashboard.yaml`.
+
+![Stacked, light](screenshots/stacked-390-light.png)
+![Stacked, dark](screenshots/stacked-390-dark.png)
+
+- **Room level today.** Every Bermuda `sensor.<device>_area` is found
+  automatically and drawn in the room for its Home Assistant area. Several
+  devices in one room sit side by side; more than fit show as "+N".
+- **Exact spots later.** If the sensor (or the entity named in `position`)
+  has numeric `x`, `y`, `z` attributes in feet, the marker is drawn at that
+  spot, on the floor picked by `z`. Coordinates are the ones in
+  your `floors:` geometry (feet; x along the front, y toward the back, z above
+  the main floor), the same frame you use for your Bluetooth proxy anchors.
+- **Colour = person, icon = kind.** Owner comes from the device name
+  ("Alex's iPhone"); kind from the Phone Pairing device label (Phone, Work
+  phone, Watch, Tablet; also Car, Trash can), else guessed from the name.
+- Tap a marker or a row for the device's history. Away / not seen devices
+  are listed under "Not on the plan". Follows the HA theme (light and dark).
+
+## Install
+
+1. Copy `woodbine-floor-plan-card.js` to `/config/www/`.
+2. Settings > Dashboards > ⋮ > Resources > Add resource:
+   `/local/woodbine-floor-plan-card.js?v=0.1.0`, JavaScript module.
+3. Add a dashboard and paste `example-dashboard.yaml` in the raw configuration
+   editor, then replace `floors:` with your own house.
+
+The house layout lives only in the dashboard config, which Home Assistant
+serves to signed-in users. Don't put it in a file under `/config/www`:
+everything there is readable without signing in.
+
+## Options
+
+| Option | Default | What it does |
+|---|---|---|
+| `title` | `Where devices are` | Card heading (empty to hide) |
+| `layout` | `stacked` | `stacked` = all floors, `tabs` = one floor with a switcher |
+| `floors` | required | Floors top to bottom, see below |
+| `default_floor` | middle floor | Floor shown first with `layout: tabs` |
+| `entities` | all Bermuda area sensors | List of entity ids, or objects with `entity`, `name`, `owner`, `kind`, `icon`, `color`, `position` |
+| `exclude` | `[]` | Entity ids to leave out |
+| `colors` | auto | Owner name to colour, e.g. `{Alex: "#7c3aed"}` |
+| `show_list` | `true` | List of devices under the plans |
+
+### `floors`
+
+```yaml
+floors:
+  - id: main
+    name: Main floor
+    z_min: -3            # lowest z (ft) that counts as this floor, for x/y/z positions
+    outline: [[0, 0], [40, 0], [40, 28], [0, 28]]   # exterior walls, drawn bold
+    stairs: [18, 10, 22, 20]                        # xmin, ymin, xmax, ymax
+    rooms:
+      - name: Kitchen          # label; leave out to use the area's name
+        area: kitchen          # Home Assistant area_id; devices in it go here
+        rect: [0, 18, 18, 28]  # or poly: [[x, y], ...] (+ marker_rect: where markers sit)
+      - name: Porch
+        rect: [10, -6, 30, 0]
+        style: porch           # porch | open (open to below) | solid | closet
+        # label_at: [x, y]     # move the label; label: false hides it
+```
+
+Two rooms can share an area (for example an open dining area mapped to the
+kitchen's area): devices go to the first one listed.
+
+## Smoke test
+
+```
+cd smoke && npm i --no-save @mdi/js@7 && node run.js
+```
+
+`CARD_JSON=<card config as JSON> OUT=<dir> node run.js` renders your own
+floors instead. Renders sample data at 390×844 in light and dark, both layouts, fails on a
+page error or horizontal overflow, checks x/y placement, and refreshes the
+screenshots.
+
+## Privacy
+
+Runs entirely in the browser from Home Assistant's own state. Nothing leaves
+the house, and the card file holds no floor plan: yours stays in your
+dashboard config.
