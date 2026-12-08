@@ -5,11 +5,13 @@
 Room tracking with Bermuda needs each iPhone's identity key (IRK) in
 **Private BLE Device**. The pairing station (an AtomS3 Lite running the IRK
 capture package, advertising as **WoodbinePair**) captures the key when a
-phone pairs with it, and a Home Assistant automation adds the phone to Private
-BLE Device on its own. Phone Pairing is where you then **name** the device and
-decide **who carries it**, on one page.
+phone pairs with it, and the app adds the phone to Private BLE Device on its
+own. Phone Pairing is where you then **name** the device, say whether it's a
+**phone, watch or iPad**, and decide **who carries or wears it**, on one
+page. Apple Watches pair the same way as phones (Settings → Bluetooth on the
+watch).
 
-## Pairing a phone or iPad
+## Pairing a phone, watch or iPad
 
 1. On the device: **Settings → Bluetooth → WoodbinePair → Pair**. Wait about
    10 seconds, then **ⓘ → Forget This Device** (forgetting doesn't affect
@@ -17,19 +19,55 @@ decide **who carries it**, on one page.
 2. Within a minute Home Assistant shows a **Name the new phone** notification
    with a link to this page.
 3. On the page, under **New**, the card with the matching **Paired** time:
-   type a name, pick the person, **Save**.
+   type a name, check **Kind** (it follows the name: "…Watch" picks Watch),
+   pick the person, **Save**.
 
 ## Who to link
 
-Link a device to a person only if it's the device they **always carry**
-(their main phone). Pick **Nobody** for:
+Link to a person the phone they **always carry** and, if they wear one, their
+**watch**. One device of each kind per person: a phone plus a watch is the
+normal case for someone who often leaves the phone in another room. Pick
+**Nobody** for:
 
 - work phones that sometimes stay at home,
-- iPads and other shared or left-behind devices.
+- shared iPads and other left-behind devices.
 
 Those still show which room they are in (Bermuda), but never mark anyone home.
-If a person ends up linked to two tracked devices, the page shows a warning
-until one is set to Nobody or removed.
+If a person ends up linked to two devices of the **same kind** (two phones,
+two watches), the page shows a warning until one is set to Nobody, its kind is
+corrected, or it's removed.
+
+## Device kind
+
+Each device is a **Phone**, **Watch** or **iPad or tablet**. Saving stores
+it as a Home Assistant label on the device (`Phone`, `Watch` or `Tablet`,
+created the first time it's needed; an existing label with that name is
+reused). Automations can read it, for example
+`device_attr(device_id('device_tracker.private_ble_device_xxxxxx'), 'labels')`.
+
+A device without one of those labels (anything saved before 0.3.0) gets its
+kind from its name: "watch" → Watch, "iPad" or "tablet" → iPad or tablet,
+anything else → Phone. Its card says "(from its name)" until you **Edit** and
+**Save** it.
+
+## The reminder automation
+
+**IRK Capture: remind to name tracked phones** raises "Name the new device"
+for unnamed devices and `phone_dup_<person>` when a person has two tracked
+devices. From 0.3.0 its duplicate check should use the same one-per-kind rule
+as the page. The updated automation is in
+[`automations/remind-to-name-tracked-phones.yaml`](automations/remind-to-name-tracked-phones.yaml):
+open the automation, **⋮ → Edit in YAML**, replace everything with that file's
+contents, **Save**. Same id and notification ids, so open notices update in
+place.
+
+## Next: worn watches and room presence
+
+Planned once Bermuda room proxies are installed: a watch counts as **worn**
+when its Bermuda area or distance changed in the last 10–15 minutes (a watch
+on a charger doesn't move), and a person's room follows whichever of their
+phone or watch moved most recently. The device kind labels are what that
+logic will key on.
 
 ## Replacing a phone
 
@@ -37,8 +75,8 @@ Pair the new phone and name it. On the old phone's card under **Tracked**,
 press **Remove**: it's unlinked from its person and its Private BLE Device
 entry is deleted. If you remove the wrong one, pair it again.
 
-Pairing the same phone again is harmless: the automation reports it as
-already tracked and nothing changes.
+Pairing the same phone again is harmless: the app reports it as already
+tracked and nothing changes.
 
 ## What it needs
 
@@ -100,7 +138,8 @@ name tracked phones**: it raises the "Name the new phone" notification.
 The page is served through ingress only (connections from anything but the
 Supervisor's ingress proxy are refused) and every change needs the token the
 page was loaded with. The app uses Core's websocket API with the Supervisor
-token: `config/device_registry/update` (name), `person/update` (tracked
-devices) and, for **Remove**, Core's REST call that deletes a config entry.
+token: `config/device_registry/update` (name and kind label),
+`config/label_registry/create` (the first time a kind is used),
+`person/update` (tracked devices) and, for **Remove**, Core's REST call that deletes a config entry.
 Nothing is cached; the page re-reads Home Assistant every 10 seconds while
 it's visible and you're not typing.

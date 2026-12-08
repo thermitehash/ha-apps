@@ -83,6 +83,9 @@ def sample() -> dict[str, Any]:
                 "device_id": "dev_station",
             },
         ],
+        "labels": [
+            {"label_id": "llm", "name": "LLM", "icon": "mdi:robot"},
+        ],
         "persons": [
             {
                 "id": "heather",
@@ -219,10 +222,26 @@ class FakeHA:
             return {"storage": copy.deepcopy(d["persons"]), "config": []}
         if kind == "get_states":
             return copy.deepcopy(d["states"])
+        if kind == "config/label_registry/list":
+            return copy.deepcopy(d["labels"])
+        if kind == "config/label_registry/create":
+            label_id = fields["name"].lower().replace(" ", "_")
+            while any(lab["label_id"] == label_id for lab in d["labels"]):
+                label_id += "_2"
+            label = {"label_id": label_id, **fields}
+            d["labels"].append(label)
+            return copy.deepcopy(label)
         if kind == "config/device_registry/update":
             for dev in d["devices"]:
                 if dev["id"] == fields["device_id"]:
                     dev["name_by_user"] = fields["name_by_user"]
+                    if "labels" in fields:
+                        unknown = set(fields["labels"]) - {
+                            lab["label_id"] for lab in d["labels"]
+                        }
+                        if unknown:
+                            raise ValueError(f"unknown labels {unknown}")
+                        dev["labels"] = list(fields["labels"])
                     return dev
             raise ValueError("device not found")
         if kind == "call_service":

@@ -1,5 +1,33 @@
 # Phone Pairing: decisions made without asking
 
+## 0.3.0
+
+1. **Kind is a Home Assistant label on the device** ("Phone", "Watch",
+   "Tablet"), not app storage. The reminder automation, Bermuda dashboards
+   and the planned "worn" logic can all read a label; app storage would be
+   invisible to them and lost on reinstall. Labels are matched by name (case
+   ignored), so one Heather already made called "Watch" is reused, not
+   duplicated; the app creates a missing one only when a device is saved with
+   that kind.
+2. **No kind label → guessed from the name** ("watch" → Watch, "ipad" or
+   "tablet" → Tablet, else Phone), both in the app and the automation. So the
+   warning for Heather's iPhone + Apple Watch clears on install with no
+   action, and nobody has to re-save every device. The card shows "(from its
+   name)" until the kind is saved.
+3. **Three kinds: Phone, Watch, iPad or tablet.** Tablet is offered because
+   iPads pair at the station too; the page still recommends Nobody for shared
+   iPads. No "Other" kind until something else pairs.
+4. **One per kind per person; the rule warns, it never blocks.** Two phones
+   is still a valid (if unusual) setup during a phone swap, so Save never
+   refuses it.
+5. **The phone_dup notification id is unchanged** (`phone_dup_<person>`), so
+   an open notice is replaced or dismissed in place by the new automation.
+6. **"Worn" detection is not in this release.** It needs Bermuda room
+   proxies (not installed yet) to tell a watch moving from one left on a
+   charger; see "Next" in DOCS.md.
+7. **Saving without `kind`** (an older page still open in a tab) leaves the
+   device's labels alone instead of resetting them.
+
 ## 0.2.0
 
 1. **Auto-add moved into the app** (Heather asked to replace the token and

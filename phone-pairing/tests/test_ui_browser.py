@@ -51,7 +51,7 @@ async def test_page(rig: Rig, scheme: str, size: tuple[int, int]) -> None:
                     path=f"{SHOTS}/phone-pairing-{size[0]}-{scheme}.png", full_page=True
                 )
             await card.locator("input").fill("Grandma's iPhone")
-            await card.locator("select").select_option("jenna")
+            await card.locator("#p-dev_new-person").select_option("jenna")
             await card.locator("button.primary").click()
             named = page.locator('[data-device="dev_new"]')
             await page.get_by_text("Carried by: Jenna Smith").wait_for()
@@ -79,7 +79,9 @@ async def test_two_phones_warning_and_validation(rig: Rig) -> None:
             await page.goto(url)
             warn = page.locator(".warn")
             await warn.wait_for()
-            assert "Jenna Smith is linked to" in await warn.inner_text()
+            text = await warn.inner_text()
+            assert "Jenna Smith is linked to 2 phones" in text
+            assert "One phone and one watch per person is fine" in text
             if SHOTS:
                 await page.screenshot(
                     path=f"{SHOTS}/phone-pairing-390-two-phones.png", full_page=True
@@ -112,3 +114,70 @@ async def test_station_controls(rig: Rig) -> None:
             await card.get_by_text("Phones see it as Woodbine 2").wait_for()
         finally:
             await browser.close()
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+async def test_phone_and_watch(rig: Rig, scheme: str) -> None:
+    """A watch linked next to the phone: no warning; kind follows the name."""
+    rig.fake.data["devices"].append(
+        {
+            "id": "dev_watch",
+            "name": "Private BLE Device 77aa77",
+            "name_by_user": "Heather's Apple Watch",
+            "config_entries": ["entry_watch"],
+            "created_at": 1796600000.0,
+        }
+    )
+    rig.fake.data["entities"].append(
+        {
+            "entity_id": "device_tracker.private_ble_device_77aa77",
+            "platform": "private_ble_device",
+            "device_id": "dev_watch",
+        }
+    )
+    rig.fake.data["states"].append(
+        {"entity_id": "device_tracker.private_ble_device_77aa77", "state": "home"}
+    )
+    rig.fake.data["persons"][0]["device_trackers"].append(
+        "device_tracker.private_ble_device_77aa77"
+    )
+    url = str(rig.client.make_url("/"))
+    async with playwright_api.async_playwright() as pw:
+        browser = await pw.chromium.launch()
+        try:
+            page = await browser.new_page(
+                viewport={"width": 390, "height": 844}, color_scheme=scheme
+            )
+            errors: list[str] = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            await page.goto(url)
+            watch = page.locator('[data-device="dev_watch"]')
+            await watch.wait_for()
+            text = await watch.inner_text()
+            assert "Watch (from its name)" in text
+            assert "Worn by: Heather Smith" in text
+            assert await page.locator(".warn").count() == 0
+            # A new device named "…Watch" switches Kind to Watch by itself.
+            card = page.locator('[data-device="dev_new"]')
+            await card.locator("input").fill("Jenna's Apple Watch")
+            assert await card.locator("select").first.input_value() == "watch"
+            await card.locator("select").nth(1).select_option("jenna")
+            if SHOTS:
+                await page.screenshot(
+                    path=f"{SHOTS}/phone-pairing-390-watch-{scheme}.png", full_page=True
+                )
+            width = await page.evaluate("document.documentElement.scrollWidth")
+            assert width <= 390, "horizontal scroll"
+            await card.locator("button.primary").click()
+            await page.get_by_text("Worn by: Jenna Smith").wait_for()
+            await watch.get_by_role("button", name="Edit").click()
+            await watch.locator("select").first.select_option("watch")
+            await watch.locator("button.primary").click()
+            await watch.get_by_text("Worn by: Heather Smith").wait_for()
+            assert "(from its name)" not in await watch.inner_text()
+            assert errors == []
+        finally:
+            await browser.close()
+    labels = {d["id"]: d.get("labels") for d in rig.fake.data["devices"]}
+    assert labels["dev_new"] == ["watch"]
+    assert labels["dev_watch"] == ["watch"]

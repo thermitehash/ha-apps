@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.3.0
+
+**Watches: link a person's phone and their watch without a warning.**
+
+- New **Kind** on every device: **Phone**, **Watch** or **iPad or tablet**.
+  It's saved as a Home Assistant label on the device (`Phone`, `Watch`,
+  `Tablet`; created the first time one is used), so automations can read it.
+  Devices saved before 0.3.0 get their kind from their name ("…Watch" →
+  Watch, "…iPad" → iPad or tablet, anything else → Phone) until you save
+  them, and the card says "(from its name)".
+- While you type a new device's name, Kind follows it ("Jenna's Apple Watch"
+  picks Watch) until you choose a kind yourself.
+- **Fix: the "only the device they always carry" warning fired for a phone
+  plus a watch.** A person may now be linked to one device of each kind. The
+  warning shows only for two of the same kind ("Jenna Smith is linked to 2
+  phones …"), and says a phone plus a watch is fine.
+- Cards say **Carried by** (phone), **Worn by** (watch) or **Used by**
+  (tablet). Page copy covers watches and iPads.
+- `automations/remind-to-name-tracked-phones.yaml`: the matching version of
+  the "remind to name tracked phones" automation, whose `phone_dup_<person>`
+  notice uses the same one-per-kind rule. Paste it over the existing
+  automation (DOCS.md, "The reminder automation").
+
 ## 0.2.1
 
 - **Fix: the page showed "Connection closed (ERROR)" on a real Home
