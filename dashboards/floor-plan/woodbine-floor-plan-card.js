@@ -10,7 +10,7 @@
  *
  * No build step, no dependencies. Follows the Home Assistant theme (light/dark).
  */
-const VERSION = "0.1.0";
+const VERSION = "0.1.1";
 
 // ---------- Geometry comes from the card config (`floors:`), never from this file,
 // so a house layout stays inside Home Assistant (behind its login) and out of
@@ -21,11 +21,12 @@ const PALETTE = ["#2a78d6", "#c2410c", "#7c3aed", "#0f8a5f", "#be185d", "#a16207
 
 const KIND_ICONS = {
   phone: "mdi:cellphone",
-  "work phone": "mdi:cellphone-key",
+  "work phone": "mdi:briefcase",
   watch: "mdi:watch-variant",
   tablet: "mdi:tablet",
   car: "mdi:car",
-  "trash can": "mdi:trash-can",
+  "trash can": "mdi:trash-can-outline",
+  recycling: "mdi:recycle",
   tag: "mdi:tag",
 };
 
@@ -90,6 +91,14 @@ function relTime(iso) {
   return `${Math.round(s / 86400)} d ago`;
 }
 
+// HA label colours are theme names ("deep-orange") or hex values.
+function cssColor(c) {
+  const v = String(c).trim();
+  if (/^#|^rgb|^hsl|^var\(/i.test(v)) return v;
+  return `var(--${v}-color, ${v})`;
+}
+
+// Fallback only: the owner from "Name's …" when the device has no owner label.
 function ownerOf(name) {
   const m = String(name).match(/^(.+?)[’']s\b/);
   return m ? m[1].trim() : null;
@@ -102,7 +111,8 @@ function guessKind(name) {
   if (n.includes("work") && (n.includes("phone") || n.includes("iphone"))) return "work phone";
   if (n.includes("phone")) return "phone";
   if (n.includes("ibeacon") || n.includes("car")) return "car";
-  if (n.includes("trash") || n.includes("recycl")) return "trash can";
+  if (n.includes("recycl")) return "recycling";
+  if (n.includes("trash")) return "trash can";
   return "tag";
 }
 
@@ -154,6 +164,16 @@ class WoodbineFloorPlanCard extends HTMLElement {
     try {
       const labels = await this._hass.callWS({ type: "config/label_registry/list" });
       this._labels = Object.fromEntries(labels.map((l) => [l.label_id, l.name]));
+      // Phone Pairing owner labels: "Owner: <name>", tagged "[phone-pairing owner <person>]"
+      // in the description; the label's colour is the person's colour.
+      this._ownerLabels = {};
+      for (const l of labels) {
+        const tagged = /\[phone-pairing owner [^\]\s]+\]/.test(String(l.description || ""));
+        const m = String(l.name || "").match(/^Owner:\s*(.+)$/i);
+        if (tagged || m) {
+          this._ownerLabels[l.label_id] = { name: (m ? m[1] : l.name).trim(), color: l.color || null };
+        }
+      }
       this._rendered = "";
       this._render();
     } catch (e) {
@@ -211,16 +231,22 @@ class WoodbineFloorPlanCard extends HTMLElement {
     const out = [];
     const list = this._trackedEntities();
     // stable colours: sort owners by name
-    const ownerNames = [...new Set(list.map((e) => {
-      const st = hass.states[e.entity];
-      return e.owner || ownerOf(this._deviceName(e.entity, st));
-    }).filter(Boolean))].sort();
-    for (const o of ownerNames) ownerColors[o] = owners[o] || PALETTE[next++ % PALETTE.length];
+    const ownerFor = (e, name) => {
+      if (e.owner) return { name: e.owner };
+      return this._ownerFromLabels(e.entity) || (ownerOf(name) ? { name: ownerOf(name) } : null);
+    };
+    const found = list.map((e) => ownerFor(e, e.name || this._deviceName(e.entity, hass.states[e.entity]))).filter(Boolean);
+    const labelColor = {};
+    for (const o of found) if (o.color && !labelColor[o.name]) labelColor[o.name] = cssColor(o.color);
+    const ownerNames = [...new Set(found.map((o) => o.name))].sort();
+    // config colours > Phone Pairing label colour > palette (alphabetical, stable)
+    for (const o of ownerNames) ownerColors[o] = owners[o] || labelColor[o] || PALETTE[next++ % PALETTE.length];
 
     for (const e of list) {
       const st = hass.states[e.entity];
       const name = e.name || this._deviceName(e.entity, st);
-      const owner = e.owner || ownerOf(name);
+      const o = ownerFor(e, name);
+      const owner = o ? o.name : null;
       const kind = (e.kind || this._kindFromLabels(e.entity) || guessKind(name)).toLowerCase();
       const icon = e.icon || KIND_ICONS[kind] || "mdi:map-marker";
       const color = e.color || (owner ? ownerColors[owner] : "#6b7280");
@@ -256,6 +282,17 @@ class WoodbineFloorPlanCard extends HTMLElement {
     const dev = ent && ent.device_id && hass.devices && hass.devices[ent.device_id];
     if (dev) return dev.name_by_user || dev.name;
     return String(st.attributes.friendly_name || entityId).replace(/\s+Area$/i, "");
+  }
+
+  _ownerFromLabels(entityId) {
+    const hass = this._hass;
+    if (!this._ownerLabels) return null;
+    const ent = hass.entities && hass.entities[entityId];
+    const dev = ent && ent.device_id && hass.devices && hass.devices[ent.device_id];
+    for (const id of [...((dev && dev.labels) || []), ...((ent && ent.labels) || [])]) {
+      if (this._ownerLabels[id]) return this._ownerLabels[id];
+    }
+    return null;
   }
 
   _kindFromLabels(entityId) {

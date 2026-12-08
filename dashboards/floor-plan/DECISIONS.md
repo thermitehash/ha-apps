@@ -25,3 +25,7 @@
   the plan" instead of being hidden.
 - 2026-12-07: Lives in ha-apps (dashboards/floor-plan/) next to the BLE
   presence configs it depends on, rather than a new repo.
+- 2026-12-07: Marker icons chosen by Heather from a sheet of options:
+  Phone mdi:cellphone, Work phone mdi:briefcase, Watch mdi:watch-variant,
+  Tablet mdi:tablet, Car mdi:car, Trash can mdi:trash-can-outline,
+  Recycling mdi:recycle. Phone Pairing uses the same set.

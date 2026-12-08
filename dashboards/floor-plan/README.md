@@ -17,7 +17,7 @@ made-up house in `example-dashboard.yaml`.
   the main floor), the same frame you use for your Bluetooth proxy anchors.
 - **Colour = person, icon = kind.** Owner comes from the device name
   ("Alex's iPhone"); kind from the Phone Pairing device label (Phone, Work
-  phone, Watch, Tablet; also Car, Trash can), else guessed from the name.
+  phone, Watch, Tablet; also Car, Trash can, Recycling), else guessed from the name.
 - Tap a marker or a row for the device's history. Away / not seen devices
   are listed under "Not on the plan". Follows the HA theme (light and dark).
 
@@ -25,7 +25,7 @@ made-up house in `example-dashboard.yaml`.
 
 1. Copy `woodbine-floor-plan-card.js` to `/config/www/`.
 2. Settings > Dashboards > ⋮ > Resources > Add resource:
-   `/local/woodbine-floor-plan-card.js?v=0.1.0`, JavaScript module.
+   `/local/woodbine-floor-plan-card.js?v=0.1.1`, JavaScript module.
 3. Add a dashboard and paste `example-dashboard.yaml` in the raw configuration
    editor, then replace `floors:` with your own house.
 
