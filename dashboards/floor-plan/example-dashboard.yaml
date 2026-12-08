@@ -1,0 +1,42 @@
+# Example "Floor plan" dashboard for a made-up two-storey house.
+# Settings > Dashboards > Add dashboard > New dashboard from scratch, then
+# ⋮ > Edit > ⋮ > Raw configuration editor, paste, and change the floors to
+# your own house (feet; x along the front, y toward the back).
+# Needs the card resource: /local/woodbine-floor-plan-card.js?v=0.1.0 (JavaScript module)
+title: Floor plan
+views:
+  - title: Floor plan
+    path: floor-plan
+    icon: mdi:floor-plan
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        cards:
+          - type: custom:woodbine-floor-plan-card
+            title: Where devices are
+            layout: stacked
+            floors:
+              - id: upstairs
+                name: Upstairs
+                z_min: 8
+                outline: [[0, 0], [40, 0], [40, 28], [0, 28]]
+                stairs: [18, 10, 22, 20]
+                rooms:
+                  - { name: Bedroom 1, area: bedroom_1, rect: [0, 14, 16, 28] }
+                  - { name: Bedroom 2, area: bedroom_2, rect: [0, 0, 16, 14] }
+                  - { name: Hall, area: hallway, rect: [16, 0, 24, 28] }
+                  - { name: Bath, area: bathroom, rect: [24, 0, 40, 10] }
+                  - { name: Main bedroom, area: main_bedroom, rect: [24, 10, 40, 28] }
+              - id: main
+                name: Main floor
+                z_min: -3
+                outline: [[0, 0], [40, 0], [40, 28], [0, 28]]
+                stairs: [18, 10, 22, 20]
+                rooms:
+                  - { name: Living room, area: living_room, rect: [0, 0, 18, 18] }
+                  - { name: Kitchen, area: kitchen, rect: [0, 18, 18, 28] }
+                  - { name: Entry, area: entry, rect: [18, 0, 24, 28] }
+                  - { name: Dining, area: dining_room, rect: [24, 14, 40, 28] }
+                  - { name: Office, area: office, rect: [24, 0, 40, 14] }
+                  - { name: Porch, rect: [10, -6, 30, 0], style: porch }

@@ -19,6 +19,12 @@ Home Assistant apps by thermitehash.
 | [BLE room presence](esphome/ble-presence/) | M5Stack ATOM Lite / AtomS3 Lite Bluetooth proxies for Bermuda, plus an iPhone identity-key capture helper. |
 | [Mini Scales](esphome/mini-scales/) | M5Stack Mini Scales (U177) weight sensor package for an ATOM's Grove port. |
 
+## Dashboards
+
+| Card | What it does |
+|---|---|
+| [Floor plan](dashboards/floor-plan/) | Simplified plan of each floor with a marker where each Bermuda-tracked device is right now. |
+
 ## What it does
 
 Pantry Hub keeps your Grocy stock in step with what's actually in the pantry.
