@@ -56,9 +56,10 @@
 <body>
 <main>
   <h1>Phone Pairing</h1>
-  <p class="lead">Name each phone or iPad paired at <strong>WoodbinePair</strong>. Link it to a
-    person only if it is the device they always carry. Leave work phones and iPads with
-    <em>Nobody</em>: they still show which room they're in, but never mark anyone home.</p>
+  <p class="lead">Name each phone, watch or iPad paired at <strong>WoodbinePair</strong>, say what
+    kind it is and who owns it. Only a person's <strong>phone</strong> decides whether they're
+    home; a watch, work phone or iPad is owner-only (for room tracking), so one left on a
+    charger never keeps anyone "home". Shared devices: <em>Nobody</em>.</p>
   <div id="error" class="msg err" role="alert"></div>
   <div id="warnings"></div>
   <h2>New</h2>
@@ -120,6 +121,17 @@ function pairedLabel(ts) {
   return "Paired " + time + " " + day;
 }
 
+const KIND_NAMES = { phone: "Phone", work_phone: "Work phone", watch: "Watch", tablet: "iPad or tablet" };
+const KIND_VERBS = { phone: "Carried by", work_phone: "Carried by", watch: "Worn by", tablet: "Used by" };
+const KIND_PLURAL = { phone: "phones", work_phone: "work phones", watch: "watches", tablet: "iPads or tablets" };
+
+function guessKind(name) {
+  if (/\bwatch/i.test(name)) return "watch";
+  if (/\b(ipad|tablet)/i.test(name)) return "tablet";
+  if (/\bwork\b/i.test(name)) return "work_phone";
+  return "phone";
+}
+
 function stateLabel(s) {
   return s === "home" ? "Home" : s === "not_home" ? "Away" : s;
 }
@@ -128,10 +140,27 @@ function form(phone) {
   const id = "p-" + phone.device_id;
   const name = el("input", { id: id + "-name", maxlength: "80", autocomplete: "off",
     placeholder: "e.g. Grandma's iPhone", value: phone.named ? phone.name : "" });
+  const kinds = view.kinds || ["phone", "work_phone", "watch", "tablet"];
+  const kind = el("select", { id: id + "-kind" },
+    ...kinds.map(k => el("option", { value: k, selected: phone.kind === k }, KIND_NAMES[k] || k)));
+  // Until they pick a kind themselves, follow the name ("…Watch" -> Watch).
+  let kindTouched = phone.kind_set;
+  kind.addEventListener("change", () => { kindTouched = true; });
+  name.addEventListener("input", () => { if (!kindTouched) kind.value = guessKind(name.value); });
   const select = el("select", { id: id + "-person" },
-    el("option", { value: "" }, "Nobody (work phone, iPad, shared)"),
+    el("option", { value: "" }, "Nobody (shared device)"),
     ...view.people.map(p => el("option",
       { value: p.id, selected: phone.person_ids[0] === p.id }, p.name)));
+  const hint = el("div", { class: "sub" });
+  const explain = () => {
+    const who = select.value ? personName(select.value) : null;
+    hint.textContent = !who ? "Tracked for its room only; never marks anyone home."
+      : kind.value === "phone" ? "Decides " + who + "'s home/away."
+      : "Owner only: room tracking, never " + who + "'s home/away.";
+  };
+  kind.addEventListener("change", explain);
+  select.addEventListener("change", explain);
+  name.addEventListener("input", explain);
   const msg = el("div", { class: "msg" });
   const save = el("button", { class: "primary", type: "submit" }, "Save");
   const f = el("form", { onsubmit: async (ev) => {
@@ -139,7 +168,7 @@ function form(phone) {
       save.disabled = true; msg.className = "msg"; msg.textContent = "Saving…";
       try {
         view = await api("/api/phones/" + phone.device_id,
-          { name: name.value, person_id: select.value || null });
+          { name: name.value, kind: kind.value, person_id: select.value || null });
         editing.delete(phone.device_id);
         render();
       } catch (e) {
@@ -147,12 +176,14 @@ function form(phone) {
       }
     } },
     el("label", { for: name.id }, "Name"), name,
-    el("label", { for: select.id }, "Person who always carries it"), select,
+    el("label", { for: kind.id }, "Kind"), kind,
+    el("label", { for: select.id }, "Owner (who carries or wears it)"), select, hint,
     msg,
     el("div", { class: "actions" },
       phone.named ? el("button", { type: "button", onclick: () => {
         editing.delete(phone.device_id); render(); } }, "Cancel") : null,
       save));
+  explain();
   return f;
 }
 
@@ -174,8 +205,12 @@ function card(phone) {
   }
   const msg = el("div", { class: "msg" });
   const who = phone.person_ids.length ? phone.person_ids.map(personName).join(", ") : "Nobody";
+  const kindText = (KIND_NAMES[phone.kind] || "Phone") + (phone.kind_set ? "" : " (from its name)");
   return el("div", { class: "card", "data-device": phone.device_id }, head,
-    el("div", { class: "sub" }, "Carried by: " + who), msg,
+    el("div", { class: "sub" }, kindText),
+    el("div", { class: "sub" }, (KIND_VERBS[phone.kind] || "Carried by") + ": " + who),
+    phone.person_ids.length ? el("div", { class: "sub" }, phone.linked
+      ? "Decides home/away" : "Owner only (room tracking)") : null, msg,
     el("div", { class: "actions" },
       el("button", { type: "button", class: "danger", onclick: () => removePhone(phone, msg) }, "Remove"),
       el("button", { type: "button", onclick: () => { editing.add(phone.device_id); render(); } }, "Edit")));
@@ -225,15 +260,19 @@ function render() {
   const named = view.phones.filter(p => p.named);
   const newBox = document.getElementById("new");
   newBox.replaceChildren(...(fresh.length ? fresh.map(card)
-    : [el("p", { class: "empty" }, "Nothing waiting. Pair a phone at WoodbinePair and it shows up here.")]));
+    : [el("p", { class: "empty" }, "Nothing waiting. Pair a phone, watch or iPad at WoodbinePair and it shows up here.")]));
   document.getElementById("named").replaceChildren(...(named.length ? named.map(card)
     : [el("p", { class: "empty" }, "No named devices yet.")]));
-  const warnings = view.people.filter(p => p.phones.length > 1).map(p => {
-    const names = p.phones.map(t => (view.phones.find(x => x.tracker === t) || { name: t }).name);
-    return el("div", { class: "warn", role: "status" },
-      p.name + " is linked to " + names.join(" and ") + ". Only the device they always carry " +
-      "should be linked: edit the other one and set it to Nobody, or remove it if it was replaced.");
-  });
+  const warnings = view.people.flatMap(p => (p.conflicts || []).map(c => {
+    const names = c.trackers.map(t => (view.phones.find(x => x.tracker === t) || { name: t }).name);
+    const plural = KIND_PLURAL[c.kind] || "devices";
+    const one = (KIND_NAMES[c.kind] || "device").toLowerCase();
+    return el("div", { class: "warn", role: "status", "data-conflict": p.id + ":" + c.kind },
+      p.name + " is linked to " + c.trackers.length + " " + plural + ": " + names.join(" and ") +
+      ". Link only the " + one + " they always " + (c.kind === "watch" ? "wear" : "carry") +
+      ": edit the other one and set it to Nobody (or fix its kind), or remove it if it was replaced. " +
+      "One phone and one watch per person is fine.");
+  }));
   document.getElementById("warnings").replaceChildren(...warnings);
 }
 

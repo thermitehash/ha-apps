@@ -1,23 +1,32 @@
 # Phone Pairing
 
-One page in the Home Assistant sidebar to name the phones and iPads captured
-by the IRK pairing station (**WoodbinePair**, see
+One page in the Home Assistant sidebar to name the phones, watches and iPads
+captured by the IRK pairing station (**WoodbinePair**, see
 [`esphome/ble-presence/`](../esphome/ble-presence/)) and link each one to a
 person, or to nobody.
 
-![Phone Pairing at 390×844, light](../docs/screenshots/phone-pairing-390-light.png)
+| Light | Dark |
+|---|---|
+| ![Phone Pairing at 390×844, light](../docs/screenshots/phone-pairing-390-watch-light.png) | ![Phone Pairing at 390×844, dark](../docs/screenshots/phone-pairing-390-watch-dark.png) |
 
 - **New** lists devices just added to Private BLE Device, newest first, with
   the time they were paired (one phone pairs at a time, so the time tells
-  them apart). Type a name, pick the person who always carries it, **Save**:
-  the device is renamed and linked in one step.
-- **Nobody (work phone, iPad, shared)** keeps a device tracked (its room
+  them apart). Type a name, check the **Kind** (Phone, Work phone, Watch or
+  iPad or tablet; it follows the name), pick the person who carries or wears it,
+  **Save**: the device is renamed, labelled and linked in one step.
+- **Owner for every device, home/away from the phone only**: a person can
+  own a phone, a work phone, a watch and an iPad. Only the phone goes into
+  their tracked devices, so a watch on its charger or an iPad on the couch
+  never keeps them "home". The others are owner-only, for room tracking
+  (worn watch first, then phone, work phone, iPad).
+- **Nobody (shared device)** keeps a device tracked (its room
   still shows) without linking it to a person, so a device left at home never
   marks anyone home.
 - **Tracked** lists named devices with who carries them; **Edit** changes
   either, **Remove** stops tracking a replaced phone (unlinks it and deletes
   its Private BLE Device entry; pairing again brings it back).
-- A person linked to more than one tracked device gets a warning on the page.
+- A person owning two devices of the same kind (two phones, two watches)
+  gets a warning on the page.
 - **Pairing station** card: status, Bluetooth name, start/stop advertising
   and a new address, without opening ESPHome.
 - **Adds captured phones automatically**: when the station captures a phone,
@@ -36,8 +45,9 @@ built on the device (no prebuilt image).
 ## Privacy
 
 The app talks only to your own Home Assistant, through the Supervisor. It
-reads the device and entity registries, people and states, and writes only
-the device name, people's tracked devices, adds captured phones to Private
+reads the device, entity and label registries, people and states, and writes
+only the device name, its kind and owner labels, people's tracked devices (phones
+only), adds captured phones to Private
 BLE Device, presses the station's refresh button and (on **Remove**) deletes a
 Private BLE Device entry. It passes each captured identity key (IRK) straight
 to Private BLE Device and never logs, stores or shows it; it sends nothing to

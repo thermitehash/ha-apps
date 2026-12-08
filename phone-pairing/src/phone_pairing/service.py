@@ -1,11 +1,21 @@
 """What the page shows and what Save/Remove do.
 
 A "phone" is a device of the ``private_ble_device`` integration (one per
-captured IRK; phones and iPads alike). It is *named* once ``name_by_user`` is
-set. It is *linked* when its ``device_tracker`` entity is in a person's
-``device_trackers``. Only the device a person always carries should be linked;
-work phones and iPads stay unlinked so a device left at home never marks
-someone home.
+captured IRK; phones, watches and iPads alike). It is *named* once
+``name_by_user`` is set.
+
+Each device has a *kind*: phone, work phone, watch or tablet, stored as a
+Home Assistant label on the device ("Phone", "Work phone", "Watch",
+"Tablet") so automations can read it; a device without one is guessed from
+its name.
+
+Each device has at most one *owner*, stored as an "Owner: <name>" label on
+the device. Only a **phone** is also *linked* (put in the owner's
+``device_trackers``), because Home Assistant marks a person home while any
+linked Bluetooth tracker is home: a watch on its charger, a work phone or an
+iPad left at home would keep them "home" all day. Watches, work phones and
+tablets are owner-only, for room logic to read (``ROOM_PRIORITY``). One
+device of each kind per owner; two of a kind is what the warning is for.
 """
 
 from __future__ import annotations
@@ -18,6 +28,45 @@ DOMAIN = "private_ble_device"
 MAX_NAME = 80
 #: The IRK capture component keeps at most 12 of these characters.
 STATION_NAME_RE = re.compile(r"^[A-Za-z0-9 _-]{1,12}$")
+#: Device kinds, in the order the page offers them.
+KINDS = ("phone", "work_phone", "watch", "tablet")
+#: The label that marks each kind (matched by name, case ignored).
+KIND_LABELS = {
+    "phone": {"name": "Phone", "icon": "mdi:cellphone"},
+    "work_phone": {"name": "Work phone", "icon": "mdi:cellphone-key"},
+    "watch": {"name": "Watch", "icon": "mdi:watch"},
+    "tablet": {"name": "Tablet", "icon": "mdi:tablet"},
+}
+KIND_LABEL_DESCRIPTION = (
+    "Device kind for Phone Pairing (Private BLE Device). One of each kind "
+    "may be linked to a person."
+)
+#: Owner labels carry this tag (with the person's id) in their description,
+#: so they're found even if the person or label is renamed.
+OWNER_TAG_RE = re.compile(r"\[phone-pairing owner ([^\]\s]+)\]")
+#: Only this kind goes into a person's device_trackers (decides home/away).
+HOME_AWAY_KIND = "phone"
+#: Which owned device a person's room follows, best first (Heather,
+#: 2026-12-08): a watch that moved recently (worn), then the personal phone,
+#: then the work phone, then an iPad. Room logic isn't built yet; the page
+#: model carries this so it has one source.
+ROOM_PRIORITY = ("watch_moving", "phone", "work_phone", "tablet")
+_WATCH_RE = re.compile(r"\bwatch", re.IGNORECASE)
+_TABLET_RE = re.compile(r"\b(ipad|tablet)", re.IGNORECASE)
+_WORK_RE = re.compile(r"\bwork\b", re.IGNORECASE)
+
+
+def guess_kind(name: str) -> str:
+    """Kind from a device name: "…Watch" -> watch, "…iPad" -> tablet, "Work…" -> work_phone."""
+    if _WATCH_RE.search(name):
+        return "watch"
+    if _TABLET_RE.search(name):
+        return "tablet"
+    if _WORK_RE.search(name):
+        return "work_phone"
+    return "phone"
+
+
 #: entity_id suffix -> role, for the pairing station's ESPHome entities.
 STATION_ROLES = {
     ("button.", "refresh_ble_identity"): "refresh",
@@ -49,6 +98,29 @@ class Snapshot:
     entities: list[dict[str, Any]]
     persons: list[dict[str, Any]]
     states: dict[str, dict[str, Any]]
+    labels: list[dict[str, Any]]
+
+    def kind_label_ids(self) -> dict[str, str]:
+        """``kind -> label_id`` for the kind labels that exist."""
+        by_name = {
+            str(lab.get("name") or "").casefold(): lab.get("label_id")
+            for lab in self.labels
+        }
+        found = {}
+        for kind, spec in KIND_LABELS.items():
+            label_id = by_name.get(spec["name"].casefold())
+            if label_id:
+                found[kind] = str(label_id)
+        return found
+
+    def owner_label_ids(self) -> dict[str, str]:
+        """``person_id -> label_id`` for the owner labels that exist."""
+        found: dict[str, str] = {}
+        for lab in self.labels:
+            match = OWNER_TAG_RE.search(str(lab.get("description") or ""))
+            if match and lab.get("label_id"):
+                found.setdefault(match.group(1), str(lab["label_id"]))
+        return found
 
 
 async def read(conn: Commands) -> Snapshot:
@@ -57,6 +129,7 @@ async def read(conn: Commands) -> Snapshot:
     entities = await conn.command("config/entity_registry/list")
     persons = await conn.command("person/list")
     states = await conn.command("get_states")
+    labels = await conn.command("config/label_registry/list")
     return Snapshot(
         devices=[d for d in devices or [] if isinstance(d, dict)],
         entities=[e for e in entities or [] if isinstance(e, dict)],
@@ -70,7 +143,20 @@ async def read(conn: Commands) -> Snapshot:
             for s in states or []
             if isinstance(s, dict) and isinstance(s.get("entity_id"), str)
         },
+        labels=[lab for lab in labels or [] if isinstance(lab, dict)],
     )
+
+
+def device_kind(
+    device: dict[str, Any], label_kinds: dict[str, str]
+) -> tuple[str, bool]:
+    """``(kind, set)``: from its kind label, else guessed from its name."""
+    labels = set(device.get("labels") or [])
+    for kind, label_id in label_kinds.items():
+        if label_id in labels:
+            return kind, True
+    name = device.get("name_by_user") or device.get("name") or ""
+    return guess_kind(str(name)), False
 
 
 def _trackers(snap: Snapshot) -> dict[str, str]:
@@ -132,10 +218,13 @@ def _stations_view(snap: Snapshot) -> list[dict[str, Any]]:
 def build_view(snap: Snapshot) -> dict[str, Any]:
     """Build the page model: new devices first, then named ones, plus people."""
     trackers = _trackers(snap)
-    owner: dict[str, list[str]] = {}
+    linked_to: dict[str, list[str]] = {}
     for person in snap.persons:
         for tracker in person.get("device_trackers") or []:
-            owner.setdefault(tracker, []).append(person["id"])
+            linked_to.setdefault(tracker, []).append(person["id"])
+    label_owner = {v: k for k, v in snap.owner_label_ids().items()}
+    person_ids = {p["id"] for p in snap.persons}
+    label_kinds = snap.kind_label_ids()
     phones = []
     for device in snap.devices:
         device_id = device.get("id")
@@ -144,14 +233,26 @@ def build_view(snap: Snapshot) -> dict[str, Any]:
         tracker = trackers[device_id]
         state = snap.states.get(tracker, {}).get("state", "unknown")
         name_by_user = (device.get("name_by_user") or "").strip()
+        kind, kind_set = device_kind(device, label_kinds)
+        owners = [
+            label_owner[lab]
+            for lab in device.get("labels") or []
+            if lab in label_owner and label_owner[lab] in person_ids
+        ]
+        # Linked before 0.3.0 (no owner label yet) still counts as owned.
+        owners += [pid for pid in linked_to.get(tracker, []) if pid not in owners]
         phones.append(
             {
                 "device_id": device_id,
                 "tracker": tracker,
                 "name": name_by_user or device.get("name") or tracker,
                 "named": bool(name_by_user),
+                "kind": kind,
+                "kind_set": kind_set,
                 "state": state,
-                "person_ids": owner.get(tracker, []),
+                "person_ids": owners,
+                # In a person's device_trackers: decides their home/away.
+                "linked": bool(linked_to.get(tracker)),
                 "entry_id": next(iter(device.get("config_entries") or []), None),
                 # When Private BLE Device created it = when it was paired at the
                 # station; one phone pairs at a time, so this tells them apart.
@@ -165,20 +266,89 @@ def build_view(snap: Snapshot) -> dict[str, Any]:
             p["name"].casefold() if p["named"] else -(p["paired_at"] or 0),
         )
     )
-    tracker_set = set(trackers.values())
     people = []
     for person in sorted(snap.persons, key=lambda p: str(p.get("name", "")).casefold()):
-        linked = [t for t in person.get("device_trackers") or [] if t in tracker_set]
+        owned = [p for p in phones if person["id"] in p["person_ids"]]
+        by_kind: dict[str, list[str]] = {}
+        for phone in owned:
+            by_kind.setdefault(phone["kind"], []).append(phone["tracker"])
         people.append(
-            {"id": person["id"], "name": person.get("name", ""), "phones": linked}
+            {
+                "id": person["id"],
+                "name": person.get("name", ""),
+                "phones": [p["tracker"] for p in owned],
+                "linked": [p["tracker"] for p in owned if p["linked"]],
+                # One device of each kind is fine; two of a kind is not.
+                "conflicts": [
+                    {"kind": k, "trackers": by_kind[k]}
+                    for k in KINDS
+                    if len(by_kind.get(k, [])) > 1
+                ],
+            }
         )
-    return {"phones": phones, "people": people, "stations": _stations_view(snap)}
+    return {
+        "phones": phones,
+        "people": people,
+        "kinds": list(KINDS),
+        "home_away_kind": HOME_AWAY_KIND,
+        "room_priority": list(ROOM_PRIORITY),
+        "stations": _stations_view(snap),
+    }
+
+
+async def _kind_label_id(conn: Commands, snap: Snapshot, kind: str) -> str:
+    """Return the label for ``kind``, creating it the first time."""
+    existing = snap.kind_label_ids().get(kind)
+    if existing:
+        return existing
+    spec = KIND_LABELS[kind]
+    created = await conn.command(
+        "config/label_registry/create",
+        name=spec["name"],
+        icon=spec["icon"],
+        description=KIND_LABEL_DESCRIPTION,
+    )
+    label_id = (created or {}).get("label_id") if isinstance(created, dict) else None
+    if not label_id:
+        raise PairingError(f"Home Assistant didn't create the {spec['name']} label.")
+    return str(label_id)
+
+
+async def _owner_label_id(conn: Commands, snap: Snapshot, person_id: str) -> str:
+    """Return the owner label for ``person_id``, creating it the first time."""
+    existing = snap.owner_label_ids().get(person_id)
+    if existing:
+        return existing
+    person = next(p for p in snap.persons if p["id"] == person_id)
+    name = str(person.get("name") or person_id)
+    created = await conn.command(
+        "config/label_registry/create",
+        name=f"Owner: {name}",
+        icon="mdi:account-tag",
+        description=(
+            f"Devices {name} carries or wears (Phone Pairing). "
+            f"[phone-pairing owner {person_id}]"
+        ),
+    )
+    label_id = (created or {}).get("label_id") if isinstance(created, dict) else None
+    if not label_id:
+        raise PairingError(f"Home Assistant didn't create the owner label for {name}.")
+    snap.labels.append(dict(created))
+    return str(label_id)
 
 
 async def save(
-    conn: Commands, device_id: str, name: str, person_id: str | None
+    conn: Commands,
+    device_id: str,
+    name: str,
+    person_id: str | None,
+    kind: str | None = None,
 ) -> dict[str, Any]:
-    """Rename the device and link it to ``person_id`` (None = nobody)."""
+    """Rename the device, set its kind and owner (``person_id``; None = nobody).
+
+    ``kind`` None leaves the kind label as it is. Only a phone is also put in
+    the owner's ``device_trackers``; every other kind is taken out of all.
+    """
     name = " ".join(name.split())
     if not name:
         raise PairingError("Give the device a name.")
@@ -191,18 +361,81 @@ async def save(
     persons = {p["id"]: p for p in snap.persons}
     if person_id is not None and person_id not in persons:
         raise PairingError("That person no longer exists.")
+    if kind is not None and kind not in KINDS:
+        raise PairingError("Pick phone, work phone, watch or tablet.")
 
-    await conn.command(
-        "config/device_registry/update", device_id=device_id, name_by_user=name
-    )
+    device = next(d for d in snap.devices if d.get("id") == device_id)
+    current = list(device.get("labels") or [])
+    label_kinds = snap.kind_label_ids()
+    effective = kind or device_kind(device, label_kinds)[0]
+    labels = list(current)
+    if kind is not None:
+        wanted_kind = await _kind_label_id(conn, snap, kind)
+        labels = [lab for lab in labels if lab not in set(label_kinds.values())]
+        labels.append(wanted_kind)
+    owner_labels = set(snap.owner_label_ids().values())
+    labels = [lab for lab in labels if lab not in owner_labels]
+    if person_id is not None:
+        labels.append(await _owner_label_id(conn, snap, person_id))
+    update: dict[str, Any] = {"name_by_user": name}
+    if labels != current:
+        update["labels"] = labels
+    await conn.command("config/device_registry/update", device_id=device_id, **update)
+    link_to = person_id if effective == HOME_AWAY_KIND else None
     for pid, person in persons.items():
-        current = list(person.get("device_trackers") or [])
-        wanted = [t for t in current if t != tracker]
-        if pid == person_id:
+        trackers_now = list(person.get("device_trackers") or [])
+        wanted = [t for t in trackers_now if t != tracker]
+        if pid == link_to:
             wanted.append(tracker)
-        if wanted != current:
+        if wanted != trackers_now:
             await conn.command("person/update", person_id=pid, device_trackers=wanted)
     return build_view(await read(conn))
+
+
+async def migrate(conn: Commands) -> list[str]:
+    """Bring links made before 0.3.0 in line; run once at app start.
+
+    Every Private BLE device in a person's ``device_trackers`` gets that
+    person's owner label. One whose kind isn't a phone (a watch, work phone
+    or tablet) is then taken out of ``device_trackers``, so it no longer
+    decides home/away. Returns one line per change, for the log.
+    """
+    snap = await read(conn)
+    device_of = {t: d for d, t in _trackers(snap).items()}
+    devices = {d.get("id"): d for d in snap.devices}
+    label_kinds = snap.kind_label_ids()
+    changes: list[str] = []
+    for person in snap.persons:
+        current = list(person.get("device_trackers") or [])
+        keep = list(current)
+        for tracker in current:
+            device = devices.get(device_of.get(tracker))
+            if device is None:
+                continue
+            name = device.get("name_by_user") or device.get("name") or tracker
+            owner_label = await _owner_label_id(conn, snap, person["id"])
+            labels = list(device.get("labels") or [])
+            if owner_label not in labels:
+                labels.append(owner_label)
+                await conn.command(
+                    "config/device_registry/update",
+                    device_id=device["id"],
+                    labels=labels,
+                )
+                device["labels"] = labels
+                changes.append(f"{name}: owner set to {person.get('name')}")
+            kind = device_kind(device, label_kinds)[0]
+            if kind != HOME_AWAY_KIND:
+                keep.remove(tracker)
+                changes.append(
+                    f"{name} ({kind.replace('_', ' ')}) no longer decides "
+                    f"{person.get('name')}'s home/away"
+                )
+        if keep != current:
+            await conn.command(
+                "person/update", person_id=person["id"], device_trackers=keep
+            )
+    return changes
 
 
 async def remove(conn: Commands, device_id: str) -> dict[str, Any]:

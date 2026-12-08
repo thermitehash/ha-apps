@@ -1,5 +1,51 @@
 # Phone Pairing: decisions made without asking
 
+## 0.3.0
+
+1. **Kind is a Home Assistant label on the device** ("Phone", "Work phone",
+   "Watch", "Tablet"), not app storage. The reminder automation, Bermuda dashboards
+   and the planned "worn" logic can all read a label; app storage would be
+   invisible to them and lost on reinstall. Labels are matched by name (case
+   ignored), so one Heather already made called "Watch" is reused, not
+   duplicated; the app creates a missing one only when a device is saved with
+   that kind.
+2. **No kind label → guessed from the name** ("watch" → Watch, "ipad" or
+   "tablet" → Tablet, "work" → Work phone, else Phone), both in the app and the automation. So the
+   warning for Heather's iPhone + Apple Watch clears on install with no
+   action, and nobody has to re-save every device. The card shows "(from its
+   name)" until the kind is saved.
+3. **Four kinds: Phone, Work phone, Watch, iPad or tablet.** Work phone was
+   Heather's ask. Tablet is offered because iPads pair at the station too.
+   A work phone can be owned alongside the personal phone without a warning
+   (one per kind) and never decides home/away. Name guess: "work" as a
+   whole word ("Homework iPad" stays a tablet). No "Other" kind until something else pairs.
+4. **One per kind per owner; the rule warns, it never blocks.** Two phones
+   is still a valid (if unusual) setup during a phone swap, so Save never
+   refuses it.
+5. **The phone_dup notification id is unchanged** (`phone_dup_<person>`), so
+   an open notice is replaced or dismissed in place by the new automation.
+6. **"Worn" detection is not in this release.** It needs Bermuda room
+   proxies (not installed yet) to tell a watch moving from one left on a
+   charger; see "How a person's location is decided" in DOCS.md.
+7. **Only Phone joins `person.device_trackers`; every kind gets an owner
+   label** (coordinator design, in line with Heather's rule that only the
+   always-carried device decides home/away). Home Assistant's person logic
+   prefers any *home* Bluetooth tracker over GPS, so a watch, work phone or
+   iPad left at home would pin the person "home". Owner = `Owner: <name>`
+   label, found by a `[phone-pairing owner <person id>]` tag in its
+   description so renames don't break it.
+8. **Migration runs at every app start**, not once: it's idempotent, and it
+   also catches a watch someone adds to a person by hand. It only ever
+   removes non-phone Private BLE trackers from `device_trackers` and adds
+   owner labels; Companion-app trackers and phones are untouched.
+9. **Room priority (Heather, 2026-12-08): worn watch > personal phone > work
+   phone > iPad.** "Worn" = the watch's Bermuda area or distance changed in
+   the last 10–15 minutes. Recorded as `ROOM_PRIORITY` in `service.py` and
+   served as `room_priority` in `/api/phones`; the room logic itself waits for
+   the Bermuda proxies.
+10. **Saving without `kind`** (an older page still open in a tab) leaves the
+   device's labels alone instead of resetting them.
+
 ## 0.2.0
 
 1. **Auto-add moved into the app** (Heather asked to replace the token and

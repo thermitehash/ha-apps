@@ -115,7 +115,7 @@ class PairingWeb:
         return await self._run(op)
 
     async def api_save(self, request: web.Request) -> web.Response:
-        """Rename one device and set (or clear) its person."""
+        """Rename one device, set its kind and set (or clear) its person."""
         device_id = request.match_info["device_id"]
         try:
             body = await request.json()
@@ -125,11 +125,16 @@ class PairingWeb:
             return web.json_response({"error": "Bad request"}, status=400)
         name = body.get("name")
         person = body.get("person_id") or None
-        if not isinstance(name, str) or not (person is None or isinstance(person, str)):
+        kind = body.get("kind") or None
+        if (
+            not isinstance(name, str)
+            or not (person is None or isinstance(person, str))
+            or not (kind is None or isinstance(kind, str))
+        ):
             return web.json_response({"error": "Bad request"}, status=400)
 
         async def op(conn: service.Commands) -> dict[str, Any]:
-            return await service.save(conn, device_id, name, person)
+            return await service.save(conn, device_id, name, person, kind)
 
         return await self._run(op)
 
