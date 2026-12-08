@@ -371,7 +371,7 @@ class WoodbineFloorPlanCard extends HTMLElement {
     const devices = this._devices();
     this._refreshSwing(devices);
     const sig = JSON.stringify([this._tab, this._open || null, devices.map((d) => [d.entity, d.where, d.floor, d.room && d.room.name, d.xy, d.icon, d.color, this._isStill(d)])]);
-    if (sig === this._rendered) return;
+    if (sig === this._rendered) { this._patchDetails(devices); return; }
     this._rendered = sig;
 
     const cfg = this._config;
@@ -405,6 +405,7 @@ class WoodbineFloorPlanCard extends HTMLElement {
       </ha-card>`;
 
     this._measure();
+    this._patchDetails(devices);
 
     this.shadowRoot.querySelectorAll("[data-tab]").forEach((b) =>
       b.addEventListener("click", () => { this._tab = b.dataset.tab; this._rendered = ""; this._render(); }));
@@ -541,17 +542,100 @@ class WoodbineFloorPlanCard extends HTMLElement {
     return !(typeof swing === "number" && swing >= Number(this._config.move_threshold));
   }
 
-  // The device's own Bermuda distance sensor. Its entity id is not always
-  // <name>_distance (HA adds _2 on a clash), so look it up on the same device.
-  _distanceEntity(areaEntity) {
+  // Another Bermuda sensor of the same device, e.g. "distance" or "nearest_rssi".
+  // Its entity id is not always <name>_<suffix> (HA adds _2 on a clash), so look
+  // it up on the same device.
+  _sibling(areaEntity, suffix) {
     const hass = this._hass;
-    const id = areaEntity.replace(/_area$/, "_distance");
+    const id = areaEntity.replace(/_area$/, `_${suffix}`);
     if (id !== areaEntity && hass.states[id]) return id;
     const ent = hass.entities && hass.entities[areaEntity];
     if (!ent || !ent.device_id) return null;
+    const re = new RegExp(`^sensor\\..*_${suffix}(_\\d+)?$`);
     const hit = Object.values(hass.entities).find((x) => x.device_id === ent.device_id && x.platform === "bermuda" &&
-      /^sensor\..*_distance(_\d+)?$/.test(x.entity_id) && hass.states[x.entity_id]);
+      re.test(x.entity_id) && hass.states[x.entity_id]);
     return hit ? hit.entity_id : null;
+  }
+  _distanceEntity(areaEntity) { return this._sibling(areaEntity, "distance"); }
+
+  // Signal details for hover text and the list: distance to the nearest room
+  // sensor, its signal (RSSI), which sensor that is, when it was last heard and
+  // how long the device has been in this room. Bermuda leaves the RSSI and
+  // scanner sensors disabled by default; without them only distance shows.
+  _details(d) {
+    const hass = this._hass;
+    const st = (suffix) => {
+      const id = this._sibling(d.entity, suffix);
+      const s = id && hass.states[id];
+      return s && !["unknown", "unavailable", ""].includes(String(s.state)) ? s : null;
+    };
+    const out = {};
+    const dist = st("distance");
+    const v = dist && Number(dist.state);
+    if (Number.isFinite(v)) out.distance = `${v < 10 ? v.toFixed(1) : Math.round(v)} ${dist.attributes.unit_of_measurement || "m"}`;
+    const rssi = st("nearest_rssi");
+    const r = rssi && Number(rssi.state);
+    if (Number.isFinite(r)) out.signal = `${Math.round(r)} dBm (${r >= -65 ? "strong" : r >= -80 ? "fair" : "weak"})`;
+    const scanner = st("nearest_scanner");
+    if (scanner) out.scanner = String(scanner.state);
+    const heard = [dist, rssi].filter(Boolean).map((s) => new Date(s.last_updated).getTime()).filter(Number.isFinite);
+    if (heard.length) out.heard = relTime(new Date(Math.max(...heard)).toISOString());
+    if (!d.floor) {
+      const last = st("area_last_seen");
+      if (last && last.state !== d.where) out.lastRoom = String(last.state);
+    } else if (d.changed) {
+      out.since = relTime(d.changed).replace(/ ago$/, "");
+    }
+    return out;
+  }
+
+  // "2.6 ft from Garage proxy · -62 dBm (strong)"
+  _signalLine(x) {
+    const a = x.distance ? `${x.distance}${x.scanner ? ` from ${x.scanner}` : ""}` : x.scanner ? `near ${x.scanner}` : "";
+    return [a, x.signal].filter(Boolean).join(" · ");
+  }
+
+  _titleFor(entities) {
+    const all = this._lastDevices || [];
+    const g = entities.map((e) => all.find((d) => d.entity === e)).filter(Boolean);
+    if (!g.length) return "";
+    const top = g[0];
+    if (g.length === 1) {
+      const x = this._details(top);
+      const tail = [x.heard && `heard ${x.heard}`, x.since && (x.since === "just now" ? "just arrived" : `in this room for ${x.since}`),
+        x.lastRoom && `last in ${x.lastRoom}`].filter(Boolean).join(" · ");
+      return [`${top.name} · ${top.where}`, this._signalLine(x), tail].filter(Boolean).join("\n");
+    }
+    return [`${top.where}`, ...g.map((d) => {
+      const line = this._signalLine(this._details(d));
+      return line ? `${d.name}: ${line}` : d.name;
+    })].join("\n");
+  }
+
+  _detailText(d) {
+    const x = this._details(d);
+    return [this._signalLine(x), x.heard && `heard ${x.heard}`, x.lastRoom && `last in ${x.lastRoom}`].filter(Boolean).join(" · ");
+  }
+
+  // Signal values change every few seconds. Patch them into the existing
+  // markers and rows instead of re-rendering (which would close the fan
+  // and restart the marker animations).
+  _patchDetails(devices) {
+    this._lastDevices = devices;
+    const root = this.shadowRoot;
+    if (!root) return;
+    root.querySelectorAll("button.marker[data-entity]").forEach((el) => {
+      const t = this._titleFor((el.dataset.group || el.dataset.entity).split(" "));
+      if (t && el.title !== t) el.title = t;
+    });
+    root.querySelectorAll("button.row[data-entity]").forEach((el) => {
+      const d = devices.find((x) => x.entity === el.dataset.entity);
+      const span = el.querySelector(".detail");
+      if (!d || !span) return;
+      const t = this._detailText(d);
+      if (span.textContent !== t) span.textContent = t;
+      span.hidden = !t;
+    });
   }
 
   // Distance swing (max - min) per area sensor over the last `still_after` minutes,
@@ -685,7 +769,8 @@ class WoodbineFloorPlanCard extends HTMLElement {
     const names = g.map((x) => x.name).join(", ");
     const label = `${names} · ${d.where}`;
     const count = n > 1 ? `<span class="n">${n}</span>` : "";
-    const stackAttr = n > 1 && key ? ` data-stack="${esc(key)}" aria-expanded="false"` : "";
+    const stackAttr = (n > 1 && key ? ` data-stack="${esc(key)}" aria-expanded="false"` : "") +
+      (n > 1 ? ` data-group="${esc(g.map((x) => x.entity).join(" "))}"` : "");
     return `<button class="marker${still}${n > 1 ? " stack" : ""}" data-entity="${esc(d.entity)}"${stackAttr} style="${this._at(p)};--c:${d.color}" title="${esc(label)}" aria-label="${esc(n > 1 ? `${n} devices: ${names}` : d.name)} in ${esc(d.where)}"><ha-icon icon="${esc(d.icon)}"></ha-icon>${count}</button>`;
   }
 
@@ -694,6 +779,7 @@ class WoodbineFloorPlanCard extends HTMLElement {
       <span class="dot${this._isStill(d) && d.floor ? " still" : ""}" style="--c:${d.color}"><ha-icon icon="${esc(d.icon)}"></ha-icon></span>
       <span class="name">${esc(d.name)}</span>
       <span class="where">${esc(d.where)}</span>
+      <span class="detail" hidden></span>
       <span class="when">${esc(relTime(d.changed))}</span>
     </button>`;
   }
@@ -762,6 +848,8 @@ const STYLE = `
   .row .dot ha-icon { --mdc-icon-size: 15px; display: flex; width: 15px; height: 15px; }
   .row .name { font-size: .95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row .where { font-size: .85rem; color: var(--secondary-text-color); grid-column: 2; }
+  .row .detail { font-size: .78rem; color: var(--secondary-text-color); opacity: .85; grid-column: 2; }
+  .row .detail[hidden] { display: none; }
   .row .when { grid-column: 3; grid-row: 1 / span 2; font-size: .8rem; color: var(--secondary-text-color); white-space: nowrap; }
   .off .row { opacity: .75; }
   .empty { color: var(--secondary-text-color); padding: 12px 4px; }
