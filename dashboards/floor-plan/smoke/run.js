@@ -47,12 +47,12 @@ const out = process.env.OUT || path.join(__dirname, "..", "screenshots");
   });
   failed ||= !ownerOk;
   console.log(`owner label colour: ${ownerOk ? "OK" : "FAIL"}`);
-  // "still" ring: 40 min in the office -> ring; 3 min in the bedroom -> none
+  // "still" ring: 95 min in one room, distance swing 1.5 ft -> ring;
+  // 40 min in one room but distance swung 11 ft -> moving, no ring; 3 min -> no ring
   const stillOk = await p.evaluate(() => {
     const r = document.querySelector("woodbine-floor-plan-card").shadowRoot;
-    const a = r.querySelector('.marker[data-entity="sensor.alex_work_phone_area"]');
-    const b = r.querySelector('.marker[data-entity="sensor.alex_iphone_area"]');
-    return !!a && a.classList.contains("still") && !!b && !b.classList.contains("still");
+    const has = (id) => r.querySelector(`.marker[data-entity="${id}"]`).classList.contains("still");
+    return has("sensor.kid_ipad_area") && !has("sensor.alex_work_phone_area") && !has("sensor.alex_iphone_area");
   });
   failed ||= !stillOk;
   console.log(`still ring: ${stillOk ? "OK" : "FAIL"}`);

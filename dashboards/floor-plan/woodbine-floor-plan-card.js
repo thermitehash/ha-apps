@@ -129,7 +129,8 @@ class WoodbineFloorPlanCard extends HTMLElement {
       title: "Where devices are",
       layout: "stacked", // stacked | tabs
       show_list: true,
-      still_after: 15, // minutes in the same room before a marker gets the "still" ring; 0 turns it off
+      still_after: 15, // minutes without moving before a marker gets the "still" ring; 0 turns it off
+      move_threshold: 8, // shift in median Bermuda distance (its unit, ft here) that counts as moving within a room
       ...config,
     };
     this._floors = normalizeFloors(config.floors);
@@ -352,7 +353,8 @@ class WoodbineFloorPlanCard extends HTMLElement {
   _render() {
     if (!this._hass || !this._config || !this.shadowRoot) return;
     const devices = this._devices();
-    const sig = JSON.stringify([this._tab, devices.map((d) => [d.entity, d.where, d.floor, d.room && d.room.name, d.xy, d.icon, d.color, Math.floor((Date.now() - new Date(d.changed)) / 60000)])]);
+    this._refreshSwing(devices);
+    const sig = JSON.stringify([this._tab, devices.map((d) => [d.entity, d.where, d.floor, d.room && d.room.name, d.xy, d.icon, d.color, this._isStill(d)])]);
     if (sig === this._rendered) return;
     this._rendered = sig;
 
@@ -473,11 +475,70 @@ class WoodbineFloorPlanCard extends HTMLElement {
     return `left:${((this._sx(x) / this._W) * 100).toFixed(3)}%;top:${((this._sy(y) / this._H) * 100).toFixed(3)}%`;
   }
 
-  // Hasn't changed room (or x/y) for `still_after` minutes: left on a table, not carried.
+  // Still = no room change for `still_after` minutes AND the median of its Bermuda
+  // distance (sensor.<device>_distance) shifted less than `move_threshold` in that time,
+  // the same "worn/moving" rule Phone Pairing uses. No distance data: room only.
   _isStill(d) {
     const mins = Number(this._config.still_after);
     if (!mins || !d.changed) return false;
-    return Date.now() - new Date(d.changed).getTime() >= mins * 60000;
+    if (Date.now() - new Date(d.changed).getTime() < mins * 60000) return false;
+    const swing = this._swing && this._swing[d.entity];
+    return !(typeof swing === "number" && swing >= Number(this._config.move_threshold));
+  }
+
+  _distanceEntity(areaEntity) {
+    const id = areaEntity.replace(/_area$/, "_distance");
+    return id !== areaEntity && this._hass.states[id] ? id : null;
+  }
+
+  // Distance swing (max - min) per area sensor over the last `still_after` minutes,
+  // from the recorder. Refreshed at most once a minute.
+  async _refreshSwing(devices) {
+    const mins = Number(this._config.still_after);
+    if (!mins || this._swingBusy || (this._swingAt && Date.now() - this._swingAt < 60000)) return;
+    const pairs = devices.map((d) => [d.entity, this._distanceEntity(d.entity)]).filter((p) => p[1]);
+    if (!pairs.length) return;
+    this._swingBusy = true;
+    this._swingAt = Date.now();
+    try {
+      const res = await this._hass.callWS({
+        type: "history/history_during_period",
+        start_time: new Date(Date.now() - mins * 60000).toISOString(),
+        entity_ids: pairs.map((p) => p[1]),
+        include_start_time_state: true,
+        minimal_response: true,
+        no_attributes: true,
+      });
+      // Bermuda distance from a single far proxy jitters by 10-40 ft with the device
+      // lying still, so raw max-min is useless. Split the window into 3 slices and
+      // compare the slice medians: a real move shifts the median, jitter doesn't.
+      const start = Date.now() - mins * 60000;
+      const slice = (mins * 60000) / 3;
+      const median = (a) => {
+        const b = [...a].sort((x, y) => x - y);
+        const m = Math.floor(b.length / 2);
+        return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2;
+      };
+      const swing = {};
+      for (const [area, dist] of pairs) {
+        const buckets = [[], [], []];
+        for (const h of res[dist] || []) {
+          const v = parseFloat(h.s);
+          if (!Number.isFinite(v)) continue;
+          const t = (typeof h.lu === "number" ? h.lu * 1000 : Date.parse(h.lu || h.lc || "")) || start;
+          buckets[Math.min(2, Math.max(0, Math.floor((t - start) / slice)))].push(v);
+        }
+        const meds = buckets.filter((b) => b.length).map(median);
+        if (meds.length >= 2) swing[area] = Math.max(...meds) - Math.min(...meds);
+      }
+      this._swing = swing;
+      this._rendered = "";
+      this._render();
+    } catch (e) {
+      this._swing = null; // no recorder access: fall back to room changes only
+    } finally {
+      this._swingBusy = false;
+    }
   }
 
   _markerHtml(d, p) {
