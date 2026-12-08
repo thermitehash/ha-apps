@@ -1,0 +1,63 @@
+blueprint:
+  name: Cough Tracker morning summary
+  description: >-
+    One notification when a room's night ends: coughs, episodes, coughs per
+    hour, longest quiet stretch, busiest hour and the change from the night
+    before. Counts only; a trend, not medical advice.
+  domain: automation
+  source_url: https://github.com/thermitehash/ha-apps/blob/main/cough-tracker/blueprints/morning-summary.yaml
+  input:
+    last_night:
+      name: Last night sensor
+      description: The room's "Last night coughs" sensor.
+      selector:
+        entity:
+          filter:
+            - integration: mqtt
+              domain: sensor
+    notify_action:
+      name: Notify action
+      description: e.g. notify.mobile_app_your_phone
+      default: notify.notify
+      selector:
+        text:
+    title:
+      name: Title
+      default: Last night's coughs
+      selector:
+        text:
+
+mode: single
+
+triggers:
+  # A finished night changes the "end" attribute even when the count repeats.
+  - trigger: state
+    entity_id: !input last_night
+    attribute: end
+
+conditions:
+  - condition: template
+    value_template: >-
+      {{ trigger.to_state is not none
+         and trigger.to_state.attributes.get('end') is not none
+         and trigger.to_state.state not in ['unknown', 'unavailable'] }}
+
+actions:
+  - variables:
+      a: "{{ trigger.to_state.attributes }}"
+      recent: "{{ a.get('recent', []) }}"
+      previous: "{{ recent[-2] if recent | count > 1 else none }}"
+      busiest: >-
+        {% set h = a.get('hourly', []) | sort(attribute=1, reverse=true) %}
+        {{ h[0] if h and h[0][1] > 0 else none }}
+      hours: "{{ (a.listening_minutes / 60) | round(1) }}"
+  - action: !input notify_action
+    data:
+      title: !input title
+      message: >-
+        {{ a.coughs }} coughs in {{ a.episodes }} episodes over {{ hours }} h
+        ({{ a.coughs_per_hour }}/h). Longest quiet stretch
+        {{ a.longest_quiet_minutes // 60 }} h {{ a.longest_quiet_minutes % 60 }} min.
+        {%- if busiest %} Busiest hour {{ busiest[0] }} ({{ busiest[1] }}).{% endif %}
+        {%- if previous %} Night before: {{ previous.coughs }}
+        ({{ previous.coughs_per_hour }}/h).{% endif %}

@@ -1,0 +1,33 @@
+configuration:
+  rooms:
+    name: Rooms
+    description: >-
+      One entry per room: name, enabled, camera_entity (or stream_url),
+      gate, and optionally its own cough_threshold. The room is heard only
+      while every gate condition holds (e.g. door closed, shade closed,
+      sound machine playing).
+  cough_threshold:
+    name: Cough threshold
+    description: >-
+      Model score (0.05–0.95) a sound must reach to count as a cough. Lower
+      catches more quiet coughs and more false ones. A room can override it.
+  pause_grace_minutes:
+    name: Pause grace (minutes)
+    description: >-
+      How long the gate may be closed (door opened to check in) before the
+      night or nap is ended. Listening stops at once either way.
+  episode_gap_seconds:
+    name: Episode gap (seconds)
+    description: Coughs closer together than this are one coughing episode.
+  night_starts:
+    name: Nights start
+    description: A session that starts at or after this time is a night.
+  night_ends:
+    name: Nights end
+    description: A session that starts before this time is still a night; others are naps.
+  keep_days:
+    name: Keep history (days)
+    description: How long nightly and nap summaries are kept.
+  log_level:
+    name: Log level
+    description: How much the app writes to its log.

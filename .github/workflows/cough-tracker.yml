@@ -1,0 +1,117 @@
+name: Cough Tracker
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "cough-tracker/**"
+      - ".github/workflows/cough-tracker.yml"
+  pull_request:
+    paths:
+      - "cough-tracker/**"
+      - ".github/workflows/cough-tracker.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: cough-tracker
+
+env:
+  YAMNET_URL: https://storage.googleapis.com/mediapipe-models/audio_classifier/yamnet/float32/1/yamnet.tflite
+  YAMNET_SHA256: 4d8b4a53282dc83ef04e3e7dbc4fbc98082e34e44ed798e16c3a0cdd4c584faf
+
+jobs:
+  test:
+    name: Lint, types, tests (with ffmpeg and the real model)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          # Debian trixie's Python, which the app image uses.
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: cough-tracker/pyproject.toml
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: pip install -e ".[dev,model]"
+      - name: YAMNet model (pinned)
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/yamnet.tflite" "$YAMNET_URL"
+          echo "$YAMNET_SHA256  $RUNNER_TEMP/yamnet.tflite" | sha256sum -c -
+      - run: ruff format --check .
+      - run: ruff check .
+      - run: mypy
+      - run: COUGH_TRACKER_MODEL="$RUNNER_TEMP/yamnet.tflite" python -m pytest -q -rs
+
+  app-linter:
+    name: HA app linter
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v5
+      - uses: frenck/action-addon-linter@v2.21
+        with:
+          path: "./cough-tracker"
+
+  image:
+    name: Image builds, loads the model, starts and stops (${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            os: ubuntu-24.04
+          - arch: aarch64
+            os: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker build -t cough-tracker:test .
+      - name: ffmpeg and the model work inside the image
+        run: |
+          docker run --rm --entrypoint ffmpeg cough-tracker:test -hide_banner -version | head -1
+          docker run --rm --entrypoint /opt/venv/bin/python cough-tracker:test -c "
+          import numpy as np
+          from cough_tracker.classifier import YamnetScorer
+          s = YamnetScorer().score(np.zeros(15600, 'float32'))
+          print('silence score', s)
+          assert s < 0.05
+          "
+      - name: Starts with a room, stays idle without Home Assistant, stops on SIGTERM
+        run: |
+          set -euo pipefail
+          docker network create ct
+          docker run -d --name mqtt --network ct eclipse-mosquitto:2 \
+            mosquitto -c /mosquitto-no-auth.conf
+          cat > "$RUNNER_TEMP/options.json" <<'JSON'
+          {"rooms": [{"name": "Test Room", "enabled": true, "camera_entity": "camera.test",
+            "gate": "binary_sensor.door=off, media_player.sound=playing"}],
+           "cough_threshold": 0.25, "pause_grace_minutes": 10, "episode_gap_seconds": 30,
+           "night_starts": "16:00", "night_ends": "04:00", "keep_days": 90, "log_level": "debug"}
+          JSON
+          docker run -d --name ct --network ct \
+            -v "$RUNNER_TEMP/options.json:/data/options.json:ro" \
+            -e SUPERVISOR_TOKEN=smoke -e COUGH_TRACKER_HA_URL=http://127.0.0.1:9/core \
+            -e COUGH_TRACKER_MQTT_HOST=mqtt cough-tracker:test
+          for i in $(seq 1 60); do
+            docker logs ct > /tmp/ct.log 2>&1 || true
+            if grep -q "MQTT connected" /tmp/ct.log \
+              && grep -q "Test Room: listens while" /tmp/ct.log; then ok=1; break; fi
+            sleep 1
+          done
+          cat /tmp/ct.log
+          test "${ok:-0}" = 1
+          # Discovery published, retained.
+          docker run --rm --network ct eclipse-mosquitto:2 mosquitto_sub -h mqtt -C 1 -W 10 \
+            -t homeassistant/device/cough_tracker_test_room/config | grep -q '"Cough Tracker Test Room"'
+          docker stop -t 10 ct
+          docker logs ct > /tmp/ct.log 2>&1
+          tail -5 /tmp/ct.log
+          grep -q "Cough Tracker stopped" /tmp/ct.log

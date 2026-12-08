@@ -1,0 +1,8 @@
+#!/usr/bin/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Start Cough Tracker. Options, MQTT credentials (Supervisor service API) and
+# validation are handled in Python; see DOCS.md.
+# ==============================================================================
+bashio::log.info "Starting Cough Tracker"
+exec /opt/venv/bin/python3 -m cough_tracker
