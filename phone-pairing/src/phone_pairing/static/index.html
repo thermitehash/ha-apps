@@ -12,6 +12,7 @@
     --warn-bg: #fff4e5; --warn: #8a4b00; --danger: #c62828; --ok: #2e7d32;
     --k-phone-bg: #e3f2fd; --k-phone: #1565c0; --k-work-bg: #fff3e0; --k-work: #b45309;
     --k-watch-bg: #fce4ec; --k-watch: #ad1457; --k-tablet-bg: #e8f5e9; --k-tablet: #2e7d32;
+    --k-car-bg: #eceff1; --k-car: #455a64;
     --avatar-bg: #ede7f6; --avatar: #5e35b1;
   }
   @media (prefers-color-scheme: dark) {
@@ -21,6 +22,7 @@
       --warn-bg: #3a2a10; --warn: #ffcc80; --danger: #ef9a9a; --ok: #a5d6a7;
       --k-phone-bg: #0d2a45; --k-phone: #90caf9; --k-work-bg: #3a2610; --k-work: #ffcc80;
       --k-watch-bg: #3d1424; --k-watch: #f48fb1; --k-tablet-bg: #15301a; --k-tablet: #a5d6a7;
+      --k-car-bg: #263238; --k-car: #b0bec5;
       --avatar-bg: #2a2140; --avatar: #b39ddb;
     }
   }
@@ -64,6 +66,10 @@
   .icon.k-work_phone { background: var(--k-work-bg); color: var(--k-work); }
   .icon.k-watch { background: var(--k-watch-bg); color: var(--k-watch); }
   .icon.k-tablet { background: var(--k-tablet-bg); color: var(--k-tablet); }
+  .icon.k-car { background: var(--k-car-bg); color: var(--k-car); }
+  details.beacons { margin: 0 0 14px; }
+  .item > button { flex: none; padding: 4px 10px; font-size: 13px; }
+  details.beacons summary { cursor: pointer; color: var(--muted); font-size: 14px; padding: 4px 0; }
   .group { margin: 0 0 14px; }
   .group-head { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; }
   .avatar { flex: none; display: inline-grid; place-items: center; width: 26px; height: 26px;
@@ -169,18 +175,19 @@ function pairedLabel(ts) {
   return "Paired " + time + " " + day;
 }
 
-const KIND_NAMES = { phone: "Phone", work_phone: "Work phone", watch: "Watch", tablet: "iPad or tablet" };
-const KIND_SHORT = { phone: "Phone", work_phone: "Work phone", watch: "Watch", tablet: "iPad" };
-const KIND_PLURAL = { phone: "phones", work_phone: "work phones", watch: "watches", tablet: "iPads or tablets" };
+const KIND_NAMES = { phone: "Phone", work_phone: "Work phone", watch: "Watch", tablet: "iPad or tablet", car: "Car" };
+const KIND_SHORT = { phone: "Phone", work_phone: "Work phone", watch: "Watch", tablet: "iPad", car: "Car" };
+const KIND_PLURAL = { phone: "phones", work_phone: "work phones", watch: "watches", tablet: "iPads or tablets", car: "cars" };
 
 // Material Design Icons per kind (Heather's picks, 2026-12-08; same as the
 // floor plan dashboard): mdi:cellphone, mdi:briefcase, mdi:watch-variant,
-// mdi:tablet. Path data from @mdi/svg 7.x (Apache-2.0).
+// mdi:tablet, mdi:car. Path data from @mdi/svg 7.x (Apache-2.0).
 const KIND_SVG = {
   phone: "M17,19H7V5H17M17,1H7C5.89,1 5,1.89 5,3V21A2,2 0 0,0 7,23H17A2,2 0 0,0 19,21V3C19,1.89 18.1,1 17,1Z",
   work_phone: "M10,2H14A2,2 0 0,1 16,4V6H20A2,2 0 0,1 22,8V19A2,2 0 0,1 20,21H4C2.89,21 2,20.1 2,19V8C2,6.89 2.89,6 4,6H8V4C8,2.89 8.89,2 10,2M14,6V4H10V6H14Z",
   watch: "M8,0L7.17,5H7A2,2 0 0,0 5,7V17C5,18.11 5.9,19 7,19H7.17L8,24H16L16.83,19H17A2,2 0 0,0 19,17V7C19,5.89 18.1,5 17,5H16.83L16,0H8M7,7H17V17H7V7Z",
   tablet: "M19,18H5V6H19M21,4H3C1.89,4 1,4.89 1,6V18A2,2 0 0,0 3,20H21A2,2 0 0,0 23,18V6C23,4.89 22.1,4 21,4Z",
+  car: "M5,11L6.5,6.5H17.5L19,11M17.5,16A1.5,1.5 0 0,1 16,14.5A1.5,1.5 0 0,1 17.5,13A1.5,1.5 0 0,1 19,14.5A1.5,1.5 0 0,1 17.5,16M6.5,16A1.5,1.5 0 0,1 5,14.5A1.5,1.5 0 0,1 6.5,13A1.5,1.5 0 0,1 8,14.5A1.5,1.5 0 0,1 6.5,16M18.92,6C18.72,5.42 18.16,5 17.5,5H6.5C5.84,5 5.28,5.42 5.08,6L3,12V20A1,1 0 0,0 4,21H5A1,1 0 0,0 6,20V19H18V20A1,1 0 0,0 19,21H20A1,1 0 0,0 21,20V12L18.92,6Z",
 };
 
 function kindIcon(kind, small) {
@@ -229,17 +236,21 @@ function stateLabel(s) {
 
 function form(phone) {
   const id = "p-" + phone.device_id;
+  // A car beacon (iBeacon) is always a car; Private BLE devices never are.
+  const car = phone.source === "ibeacon";
   const name = el("input", { id: id + "-name", maxlength: "80", autocomplete: "off",
-    placeholder: "e.g. Grandma's iPhone", value: phone.named ? phone.name : "" });
-  const kinds = view.kinds || ["phone", "work_phone", "watch", "tablet"];
+    placeholder: car ? "e.g. Serenity" : "e.g. Grandma's iPhone",
+    value: phone.named || car ? phone.name : "" });
+  const kinds = car ? ["car"]
+    : (view.kinds || ["phone", "work_phone", "watch", "tablet"]).filter(k => k !== "car");
   // New devices: kind and owner start unanswered and are required.
   const fresh = !phone.named;
-  const kind = el("select", { id: id + "-kind", required: true },
-    fresh ? el("option", { value: "", disabled: true, selected: true }, "Choose…") : null,
+  const kind = el("select", { id: id + "-kind", required: true, disabled: car },
+    fresh && !car ? el("option", { value: "", disabled: true, selected: true }, "Choose…") : null,
     ...kinds.map(k => el("option", { value: k, selected: !fresh && phone.kind === k },
       KIND_NAMES[k] || k)));
   // Until they pick a kind themselves, follow the name ("…Watch" -> Watch).
-  let kindTouched = !!phone.kind_set;
+  let kindTouched = !!phone.kind_set || car;
   kind.addEventListener("change", () => { kindTouched = true; });
   name.addEventListener("input", () => { if (!kindTouched) kind.value = guessKind(name.value); });
   const select = el("select", { id: id + "-person", required: true },
@@ -269,18 +280,25 @@ function form(phone) {
   const explain = () => {
     const who = select.value && select.value !== NOBODY ? personName(select.value) : null;
     hint.textContent = !select.value ? ""
+      : car ? (who ? "Shows it's " + who + "'s car. A car never marks anyone home."
+        : "Tracked as a shared car. A car never marks anyone home.")
       : !who ? "Tracked for its room only; never marks anyone home."
       : kind.value === "phone" ? "Decides " + who + "'s home/away."
       : "Owner only: room tracking, never " + who + "'s home/away.";
   };
   kind.addEventListener("change", explain);
   select.addEventListener("change", explain);
+  // A fixed answer clears the "Choose …" message it caused.
+  const clear = () => { if (msg.classList.contains("err")) { msg.className = "msg"; msg.textContent = ""; } };
+  kind.addEventListener("change", clear);
+  select.addEventListener("change", clear);
   name.addEventListener("input", explain);
   const msg = el("div", { class: "msg" });
   const save = el("button", { class: "primary", type: "submit" }, "Save");
   const f = el("form", { novalidate: true, onsubmit: async (ev) => {
       ev.preventDefault();
-      const missing = !kind.value ? "Choose a kind." : !select.value ? "Choose an owner, or Nobody."
+      const missing = !kind.value ? "Choose a kind."
+        : !select.value ? (car ? "Choose the primary driver, or Nobody." : "Choose an owner, or Nobody.")
         : needsColor() && !color ? "Pick a colour for " + needsColor().name + "." : null;
       if (missing) { msg.className = "msg err"; msg.textContent = missing; return; }
       save.disabled = true; msg.className = "msg"; msg.textContent = "Saving…";
@@ -296,12 +314,13 @@ function form(phone) {
     } },
     el("label", { for: name.id }, "Name"), name,
     el("label", { for: kind.id }, "Kind"), kind,
-    el("label", { for: select.id }, "Owner (who carries or wears it)"), select, colorBox, hint,
+    el("label", { for: select.id }, car ? "Primary driver" : "Owner (who carries or wears it)"),
+    select, colorBox, hint,
     msg,
     el("div", { class: "actions" },
       phone.named ? el("button", { type: "button", class: "danger left",
-        onclick: () => removePhone(phone, msg) }, "Remove") : null,
-      phone.named ? el("button", { type: "button", onclick: () => {
+        onclick: () => removePhone(phone, msg) }, car ? "Not a car" : "Remove") : null,
+      phone.named || car ? el("button", { type: "button", onclick: () => {
         editing.delete(phone.device_id); render(); } }, "Cancel") : null,
       save));
   explain();
@@ -309,8 +328,11 @@ function form(phone) {
 }
 
 async function removePhone(phone, msg) {
-  if (!confirm("Stop tracking " + phone.name + "? Use this for a replaced phone. " +
-               "Pairing it again at WoodbinePair brings it back.")) return;
+  const ask = phone.source === "ibeacon"
+    ? "Stop showing " + phone.name + " as a car? The beacon stays tracked and goes back to Car beacons."
+    : "Stop tracking " + phone.name + "? Use this for a replaced phone. " +
+      "Pairing it again at WoodbinePair brings it back.";
+  if (!confirm(ask)) return;
   msg.className = "msg"; msg.textContent = "Removing…";
   try { view = await api("/api/phones/" + phone.device_id + "/remove", {}); render(); }
   catch (e) { msg.className = "msg err"; msg.textContent = e.message; }
@@ -385,7 +407,8 @@ function row(phone) {
         el("span", { class: "title" }, phone.name)),
       form(phone));
   }
-  const role = !phone.person_ids.length ? "rooms only"
+  const role = phone.kind === "car" ? "never home/away"
+    : !phone.person_ids.length ? "rooms only"
     : phone.linked ? "sets home/away" : "rooms only";
   const kindText = (KIND_SHORT[phone.kind] || "Phone") + (phone.kind_set ? "" : " (guessed)");
   const edit = el("button", { type: "button", class: "iconbtn", "aria-label": "Edit",
@@ -433,6 +456,34 @@ function groups(named) {
   return out;
 }
 
+// iBeacons not claimed as a car yet (car beacons, and any other beacon the
+// iBeacon integration found): "It's a car" opens the form to claim one.
+let beaconsOpen = false;
+function beaconList() {
+  const beacons = view.beacons || [];
+  if (!beacons.length) return [];
+  const open = beacons.some(b => editing.has(b.device_id));
+  const items = beacons.map(b => {
+    const claim = { ...b, source: "ibeacon", kind: "car", named: false, person_ids: [] };
+    if (editing.has(b.device_id)) {
+      return el("div", { class: "editing", "data-beacon": b.device_id },
+        el("div", { class: "row" }, kindIcon("car", "small"), el("span", { class: "title" }, b.name)),
+        form(claim));
+    }
+    return el("div", { class: "item", "data-beacon": b.device_id },
+      kindIcon("car", "small"),
+      el("div", { class: "meta" }, el("div", { class: "name" }, b.name),
+        el("div", { class: "what" }, "iBeacon")),
+      el("span", { class: "pill" + (b.state === "home" ? " home" : "") }, stateLabel(b.state)),
+      el("button", { type: "button", onclick: () => { editing.add(b.device_id); render(); } },
+        "It's a car"));
+  });
+  return [el("details", { class: "beacons", open: open || beaconsOpen,
+      ontoggle: (ev) => { beaconsOpen = ev.target.open; } },
+    el("summary", {}, "Car beacons (" + beacons.length + " not set up)"),
+    el("div", { class: "list" }, ...items))];
+}
+
 function render() {
   const stations = view.stations || [];
   document.getElementById("stations-box").hidden = stations.length === 0;
@@ -443,7 +494,7 @@ function render() {
   newBox.replaceChildren(...(fresh.length ? fresh.map(card)
     : [el("p", { class: "empty" }, "Nothing waiting. Pair a phone, watch or iPad at WoodbinePair and it shows up here.")]));
   document.getElementById("named").replaceChildren(...(named.length ? groups(named)
-    : [el("p", { class: "empty" }, "No named devices yet.")]));
+    : [el("p", { class: "empty" }, "No named devices yet.")]), ...beaconList());
   const warnings = view.people.flatMap(p => (p.conflicts || []).map(c => {
     const names = c.trackers.map(t => (view.phones.find(x => x.tracker === t) || { name: t }).name);
     const plural = KIND_PLURAL[c.kind] || "devices";

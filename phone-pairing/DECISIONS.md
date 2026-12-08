@@ -1,5 +1,21 @@
 # Phone Pairing: decisions made without asking
 
+## 0.3.3
+
+1. **Car is only for iBeacon devices, and an iBeacon is only ever a car.**
+   Private BLE devices (phones, watches, iPads) can't be Car, and the kind
+   select is fixed to Car for a beacon. Keeps the two integrations apart.
+2. **Claiming is explicit.** The iBeacon integration also finds other
+   people's beacons, so beacons are listed under "Car beacons" and only
+   become cars when someone taps **It's a car**; nothing is assigned
+   automatically by name.
+3. **Remove for a car only takes the labels off.** Deleting the device
+   would remove it from the iBeacon integration (its config entry covers
+   every beacon), which isn't what "not a car" means.
+4. **No one-car-per-driver warning.** Two cars per driver is normal.
+5. **Driver, not owner**, in the car form's wording; stored the same way
+   (owner label) so the floor plan reads one field.
+
 ## 0.3.2
 
 1. **Icons are Material Design Icons paths** (Heather's picks, shared with
