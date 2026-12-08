@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.1
+
+- **Tracked devices grouped by person.** Each owner gets a header with their
+  initials and a small icon for every kind they own (phone, work phone,
+  watch, iPad), then their devices, phone first. Unowned devices are under
+  **Nobody (shared)**. Each card has its kind icon and one line: kind plus
+  whether it decides home/away, is owner-only, or is room-only.
+- **Fix in `automations/remind-to-name-tracked-phones.yaml`**: the duplicate
+  check never fired, because Home Assistant stored the `theirs` and
+  `conflicts` variables sorted, so `conflicts` was worked out before
+  `theirs` existed. They're now separate steps. The app itself is
+  unchanged; this is the version running on Woodbine since 2026-12-08.
+
 ## 0.3.0
 
 **Watches, work phones and iPads: owners for all, home/away from the phone

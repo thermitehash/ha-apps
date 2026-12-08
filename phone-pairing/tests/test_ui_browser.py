@@ -42,10 +42,9 @@ async def test_page(rig: Rig, scheme: str, size: tuple[int, int]) -> None:
             card = page.locator('[data-device="dev_new"]')
             await card.wait_for()
             assert "Paired" in await card.inner_text()
-            assert (
-                "Carried by: Heather Smith"
-                in await page.locator('[data-device="dev_named"]').inner_text()
-            )
+            heather = page.locator('[data-owner="heather"]')
+            assert "Heather Smith" in await heather.locator(".group-name").inner_text()
+            assert await heather.locator('[data-device="dev_named"]').count() == 1
             width = await page.evaluate("document.documentElement.scrollWidth")
             assert width <= size[0], "horizontal scroll"
             if SHOTS:
@@ -56,7 +55,9 @@ async def test_page(rig: Rig, scheme: str, size: tuple[int, int]) -> None:
             await card.locator("#p-dev_new-person").select_option("jenna")
             await card.locator("button.primary").click()
             named = page.locator('[data-device="dev_new"]')
-            await page.get_by_text("Carried by: Jenna Smith").wait_for()
+            await page.locator(
+                '[data-owner="jenna"] [data-device="dev_new"]'
+            ).wait_for()
             assert "Grandma's iPhone" in await named.inner_text()
             assert "Nothing waiting" in await page.locator("#new").inner_text()
             assert errors == []
@@ -160,7 +161,13 @@ async def test_phone_and_watch(rig: Rig, scheme: str) -> None:
             await watch.wait_for()
             text = await watch.inner_text()
             assert "Watch (from its name)" in text
-            assert "Worn by: Heather Smith" in text
+            assert "Owner only (room tracking)" in text
+            assert (
+                await page.locator(
+                    '[data-owner="heather"] [data-device="dev_watch"]'
+                ).count()
+                == 1
+            )
             assert await page.locator(".warn").count() == 0
             # A new device named "…Watch" switches Kind to Watch by itself.
             card = page.locator('[data-device="dev_new"]')
@@ -175,11 +182,13 @@ async def test_phone_and_watch(rig: Rig, scheme: str) -> None:
             width = await page.evaluate("document.documentElement.scrollWidth")
             assert width <= 390, "horizontal scroll"
             await card.locator("button.primary").click()
-            await page.get_by_text("Worn by: Jenna Smith").wait_for()
+            await page.locator(
+                '[data-owner="jenna"] [data-device="dev_new"]'
+            ).wait_for()
             await watch.get_by_role("button", name="Edit").click()
             await watch.locator("select").first.select_option("watch")
             await watch.locator("button.primary").click()
-            await watch.get_by_text("Worn by: Heather Smith").wait_for()
+            await watch.get_by_text("Watch · Owner only").wait_for()
             text = await watch.inner_text()
             assert "(from its name)" not in text
             assert "Owner only (room tracking)" in text
@@ -191,3 +200,88 @@ async def test_phone_and_watch(rig: Rig, scheme: str) -> None:
     labels = {d["id"]: d.get("labels") for d in rig.fake.data["devices"]}
     assert labels["dev_new"] == ["watch", "owner_jenna_smith"]
     assert labels["dev_watch"] == ["watch", "owner_heather_smith"]
+
+
+def _household(rig: Rig) -> None:
+    """Heather: phone, work phone, watch; Jenna: phone; Nobody: an iPad."""
+    extra = [
+        ("dev_work", "a1", "Heather's Work iPhone", "heather"),
+        ("dev_hwatch", "a2", "Heather's Apple Watch", "heather"),
+        ("dev_jphone", "a3", "Jenna's iPhone", "jenna"),
+        ("dev_ipad", "a4", "Eleanor's iPad", None),
+    ]
+    rig.fake.data["labels"] += [
+        {
+            "label_id": "own_h",
+            "name": "Owner: Heather",
+            "description": "[phone-pairing owner heather]",
+        },
+        {
+            "label_id": "own_j",
+            "name": "Owner: Jenna",
+            "description": "[phone-pairing owner jenna]",
+        },
+    ]
+    for dev, suffix, name, owner in extra:
+        tracker = f"device_tracker.private_ble_device_{suffix}"
+        rig.fake.data["devices"].append(
+            {
+                "id": dev,
+                "name": f"Private BLE Device {suffix}",
+                "name_by_user": name,
+                "config_entries": [f"entry_{dev}"],
+                "labels": {"heather": ["own_h"], "jenna": ["own_j"]}.get(
+                    owner or "", []
+                ),
+            }
+        )
+        rig.fake.data["entities"].append(
+            {"entity_id": tracker, "platform": "private_ble_device", "device_id": dev}
+        )
+        rig.fake.data["states"].append({"entity_id": tracker, "state": "home"})
+    rig.fake.data["persons"][1]["device_trackers"].append(
+        "device_tracker.private_ble_device_a3"
+    )
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+async def test_grouped_by_person(rig: Rig, scheme: str) -> None:
+    _household(rig)
+    url = str(rig.client.make_url("/"))
+    async with playwright_api.async_playwright() as pw:
+        browser = await pw.chromium.launch()
+        try:
+            page = await browser.new_page(
+                viewport={"width": 390, "height": 844}, color_scheme=scheme
+            )
+            errors: list[str] = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            await page.goto(url)
+            await page.locator('[data-owner="heather"]').wait_for()
+            owners = await page.locator("#named section.group").evaluate_all(
+                "els => els.map(e => e.dataset.owner)"
+            )
+            assert owners == ["heather", "jenna", ""]
+            heather = page.locator('[data-owner="heather"]')
+            # Phone, work phone, watch: in that order, one chip each.
+            devices = await heather.locator(".card").evaluate_all(
+                "els => els.map(e => e.dataset.device)"
+            )
+            assert devices == ["dev_named", "dev_work", "dev_hwatch"]
+            labels = await heather.locator(".chips .icon").evaluate_all(
+                "els => els.map(e => e.getAttribute('aria-label'))"
+            )
+            assert labels == ["Phone", "Work phone", "Watch"]
+            assert "HS" in await heather.locator(".avatar").inner_text()
+            nobody = page.locator('[data-owner=""]')
+            assert "Nobody" in await nobody.inner_text()
+            assert await nobody.locator('[data-device="dev_ipad"]').count() == 1
+            width = await page.evaluate("document.documentElement.scrollWidth")
+            assert width <= 390, "horizontal scroll"
+            if SHOTS:
+                await page.locator("#named").screenshot(
+                    path=f"{SHOTS}/phone-pairing-390-people-{scheme}.png"
+                )
+            assert errors == []
+        finally:
+            await browser.close()

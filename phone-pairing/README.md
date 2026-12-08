@@ -7,6 +7,7 @@ person, or to nobody.
 
 | Light | Dark |
 |---|---|
+| ![Devices grouped by person, light](../docs/screenshots/phone-pairing-390-people-light.png) | ![Devices grouped by person, dark](../docs/screenshots/phone-pairing-390-people-dark.png) |
 | ![Phone Pairing at 390×844, light](../docs/screenshots/phone-pairing-390-watch-light.png) | ![Phone Pairing at 390×844, dark](../docs/screenshots/phone-pairing-390-watch-dark.png) |
 
 - **New** lists devices just added to Private BLE Device, newest first, with
@@ -22,7 +23,9 @@ person, or to nobody.
 - **Nobody (shared device)** keeps a device tracked (its room
   still shows) without linking it to a person, so a device left at home never
   marks anyone home.
-- **Tracked** lists named devices with who carries them; **Edit** changes
+- **Tracked** groups named devices by person, with a cute icon for each
+  kind they own (phone, work phone, watch, iPad) and **Nobody (shared)**
+  last; **Edit** changes
   either, **Remove** stops tracking a replaced phone (unlinks it and deletes
   its Private BLE Device entry; pairing again brings it back).
 - A person owning two devices of the same kind (two phones, two watches)
