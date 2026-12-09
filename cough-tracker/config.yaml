@@ -1,6 +1,6 @@
 # https://developers.home-assistant.io/docs/apps/configuration
 name: Cough Tracker
-version: "0.1.1"
+version: "0.1.2"
 slug: cough_tracker
 description: >-
   Counts coughs heard by a camera's microphone with an on-device sound

@@ -47,3 +47,14 @@
     of a session is not the full card width.
 13. **Gaps of 30 s or more are shaded as paused**; shorter gate blips
     would be invisible at this scale.
+14. **Group report is opt-in each morning by default** (0.1.2). Share mode
+    "ask" puts a Send to group button on your own summary; nothing reaches
+    the group unless you tap it within `ask_hours` (12 h). "Always" and
+    "never" exist for people who don't want a tap. A new night cancels a
+    button still waiting (`mode: restart`).
+15. **Group = a list of notify actions, not a notify group only.** Notify
+    groups are YAML-only in Home Assistant; a comma-separated list works
+    with Companion app phones directly, and a notify group still fits as
+    one entry. Entries that aren't `notify.*` are dropped.
+16. **The group gets exactly the text you got**, minus the button, so a
+    shared report never carries more than the counts already on your phone.
