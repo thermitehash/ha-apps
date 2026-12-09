@@ -43,3 +43,7 @@ downloaded once, when the app image is built, from Google's model storage.
 ## Contact
 
 Open an issue at https://github.com/thermitehash/ha-apps/issues.
+
+The setup page (0.1.3) is reachable only through Home Assistant's sidebar
+(ingress). It reads entity names and states to fill its dropdowns and never
+shows a saved RTSP address.

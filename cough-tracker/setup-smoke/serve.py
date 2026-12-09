@@ -1,0 +1,96 @@
+"""Serve the setup page with sample rooms and entities for the smoke test.
+
+Usage: python serve.py PORT OUT.json  (saved options are written to OUT.json)
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+import sys
+import tempfile
+from typing import Any
+
+from aiohttp import web
+
+from cough_tracker.setup_page import SetupDeps, create_app
+
+OPTIONS = {
+    "rooms": [
+        {
+            "name": "Nursery",
+            "enabled": True,
+            "camera_entity": "camera.nursery_high",
+            "gate": "binary_sensor.nursery_door=off, cover.nursery_shade=closed, "
+            "media_player.nursery_sound_machine=playing",
+        },
+        {
+            "name": "Kid's Room",
+            "enabled": False,
+            "stream_url": "rtsp://192.0.2.10:7447/sample",
+            "gate": "binary_sensor.kids_door=off",
+        },
+    ],
+    "cough_threshold": 0.25,
+    "pause_grace_minutes": 10,
+    "episode_gap_seconds": 30,
+    "night_starts": "16:00",
+    "night_ends": "04:00",
+    "keep_days": 90,
+    "log_level": "info",
+}
+
+
+def _s(entity_id: str, state: str, name: str, **attrs: Any) -> dict[str, Any]:
+    return {
+        "entity_id": entity_id,
+        "state": state,
+        "attributes": {"friendly_name": name, **attrs},
+    }
+
+
+STATES = [
+    _s("camera.nursery_high", "streaming", "Nursery camera (high)"),
+    _s("camera.nursery_low", "streaming", "Nursery camera (low)"),
+    _s("camera.porch", "idle", "Porch camera"),
+    _s("binary_sensor.nursery_door", "off", "Nursery door", device_class="door"),
+    _s("binary_sensor.kids_door", "on", "Kid's room door", device_class="door"),
+    _s("binary_sensor.hall_motion", "off", "Hall motion", device_class="motion"),
+    _s("cover.nursery_shade", "closed", "Nursery shade"),
+    _s("media_player.nursery_sound_machine", "idle", "Nursery sound machine"),
+    _s("light.nursery_lamp", "off", "Nursery lamp"),
+    _s(
+        "input_select.house_mode",
+        "Night",
+        "House mode",
+        options=["Day", "Evening", "Night"],
+    ),
+]
+
+
+async def main(port: int, out: Path) -> None:
+    """Serve until killed."""
+    path = Path(tempfile.mkdtemp()) / "options.json"
+    path.write_text(json.dumps(OPTIONS))
+
+    async def read_states() -> list[dict[str, Any]]:
+        return STATES
+
+    async def write(options: dict[str, Any]) -> None:
+        out.write_text(json.dumps(options))  # noqa: ASYNC240 (test helper)
+
+    async def restart() -> None:
+        return None
+
+    runner = web.AppRunner(
+        create_app(SetupDeps(path, read_states, write, restart, ("127.0.0.1",)))
+    )
+    await runner.setup()
+    await web.TCPSite(runner, "127.0.0.1", port).start()
+    print("ready", flush=True)
+    await asyncio.Event().wait()
+
+
+if __name__ == "__main__":
+    asyncio.run(main(int(sys.argv[1]), Path(sys.argv[2])))

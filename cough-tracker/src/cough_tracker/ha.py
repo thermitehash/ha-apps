@@ -62,6 +62,11 @@ class HomeAssistant:
                 result[entity_id] = str(body["state"])
         return result
 
+    async def all_states(self) -> list[dict[str, Any]]:
+        """Every entity's state object (for the setup page's pickers)."""
+        body = await self._get("/states")
+        return [s for s in body or [] if isinstance(s, dict) and "entity_id" in s]
+
     async def time_zone(self) -> str:
         """Core's configured time zone (e.g. ``America/Chicago``)."""
         body = await self._get("/config")

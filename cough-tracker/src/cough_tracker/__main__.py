@@ -28,6 +28,7 @@ from .discovery import Topics, discovery_payload
 from .ha import SUPERVISOR_CORE, HomeAssistant, HomeAssistantError
 from .mqtt import MqttLink
 from .sessions import Store
+from .setup_page import INGRESS_PORT, SetupDeps, Supervisor, serve
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -42,12 +43,48 @@ def _version() -> str:
 async def run() -> None:
     """Run until SIGTERM/SIGINT."""
     env = os.environ
-    options = load_options(Path(env.get("COUGH_TRACKER_OPTIONS", "/data/options.json")))
-    logging.getLogger().setLevel(options.log_level.upper())
+    options_path = Path(env.get("COUGH_TRACKER_OPTIONS", "/data/options.json"))
     token = env.get("COUGH_TRACKER_HA_TOKEN") or env.get("SUPERVISOR_TOKEN")
     if not token:
         raise ConfigError("No SUPERVISOR_TOKEN: enable homeassistant_api")
     ha = HomeAssistant(token, env.get("COUGH_TRACKER_HA_URL", SUPERVISOR_CORE))
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(sig, stop.set)
+    # The setup page comes up first, so a room with a mistake can be fixed there.
+    supervisor = Supervisor(env.get("SUPERVISOR_TOKEN", token))
+    page = None
+    if env.get("COUGH_TRACKER_SETUP_PAGE", "1") != "0":
+        page = await serve(
+            SetupDeps(
+                options_path, ha.all_states, supervisor.set_options, supervisor.restart
+            ),
+            int(env.get("COUGH_TRACKER_SETUP_PORT", INGRESS_PORT)),
+        )
+    try:
+        await _track(env, options_path, ha, token, stop)
+    finally:
+        if page is not None:
+            await page.cleanup()
+        await ha.close()
+
+
+async def _track(
+    env: os._Environ[str],
+    options_path: Path,
+    ha: HomeAssistant,
+    token: str,
+    stop: asyncio.Event,
+) -> None:
+    """Listen in every configured room until ``stop``."""
+    try:
+        options = load_options(options_path)
+    except ConfigError as err:
+        _LOGGER.error("%s. Open Cough Tracker in the sidebar to fix it.", err)
+        await stop.wait()
+        return
+    logging.getLogger().setLevel(options.log_level.upper())
     try:
         tz = ZoneInfo(await ha.time_zone())
     except HomeAssistantError as err:
@@ -102,10 +139,6 @@ async def run() -> None:
     for tracker in trackers:
         link.on_command(tracker.topics.detection_set, tracker.set_detection)
     link.start()
-    stop = asyncio.Event()
-    loop = asyncio.get_running_loop()
-    for sig in (signal.SIGTERM, signal.SIGINT):
-        loop.add_signal_handler(sig, stop.set)
     for room in options.rooms:
         _LOGGER.info(
             "Cough Tracker %s, %s: starts when %s; keeps listening while %s;"
@@ -121,7 +154,6 @@ async def run() -> None:
         await asyncio.gather(*(t.run(stop) for t in trackers))
     finally:
         await link.stop()
-        await ha.close()
 
 
 def main() -> None:

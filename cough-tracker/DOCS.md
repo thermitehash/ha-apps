@@ -4,7 +4,26 @@ Counts coughs from a camera's microphone, per room, while the room's
 conditions hold. Counts only: no audio or video is recorded or stored. A
 trend tool, not a medical device.
 
-## Set up a room
+## Set up a room on the setup page (easiest)
+
+Open **Cough Tracker** in the sidebar (or **Open Web UI** on the app page).
+For each room:
+
+1. Name it and pick how to listen: **Camera** (dropdown of your cameras) or
+   **RTSP stream** (paste the camera's RTSP address; it is saved hidden).
+2. Under **Listen only while**, add conditions: pick the device from the
+   dropdown (type in the filter box to narrow a long list), pick **is** or
+   **is not**, and pick the state.
+3. Each condition shows the device's state now, and the room says whether
+   it would be listening right now.
+4. **Save and restart**. The app restarts with the new rooms (about 15 s).
+
+![Setup page, light](screenshots/setup-390-light.png)
+
+The **Configuration** tab still works and shows the same values; the page
+just writes them for you.
+
+## Set up a room in the Configuration tab
 
 **Configuration** tab, `rooms` (YAML). One entry per room:
 

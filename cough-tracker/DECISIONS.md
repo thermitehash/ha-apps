@@ -78,3 +78,18 @@
     look quiet. The suggestion goes to you only, never the group, and is
     a suggestion: nothing switches off by itself (a child can relapse,
     and an automatic off would miss it).
+20. **Setup page saves to the app's own options** (0.1.4) through the
+    Supervisor, rather than keeping its own config file, so the
+    Configuration tab, the page and start-up validation always agree.
+    Needs `hassio_api: true` (default role allows `/addons/self/*`).
+21. **No typed entity IDs on the page** (Heather): cameras, gate devices
+    and states are dropdowns; a filter box narrows long lists on a phone.
+    An entity saved earlier that no longer exists shows as "(not found)"
+    rather than disappearing. The RTSP address stays a text field because
+    it is an address, not an entity.
+22. **Ingress only.** The page answers only the Supervisor's ingress proxy
+    (172.30.32.2); no port is published. A saved stream URL is replaced by
+    "saved (hidden)" and kept unless replaced or the room switches to a
+    camera.
+23. **Plain HTML, no build step.** One file served by the app; light and
+    dark follow the device setting (ingress pages don't get HA themes).

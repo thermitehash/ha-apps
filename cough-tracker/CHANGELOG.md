@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.4
+
+- Setup page in the sidebar (Open Web UI): add and edit rooms without typing
+  entity IDs. Cameras and every gate device are dropdowns (with a filter
+  box), and so is the state; door and window sensors read "Closed (off)".
+- Live check: each condition shows the device's state right now, and the
+  room says whether it would be listening.
+- Save validates exactly like start-up, writes the app's options (the
+  Configuration tab shows the same values) and restarts the app. A saved
+  RTSP address is never shown or sent to the browser.
+- A room with a mistake no longer stops the app: the setup page stays up
+  so it can be fixed there.
+
 ## 0.1.3
 
 - New optional per-room **keep_listening** conditions: the full gate is
