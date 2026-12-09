@@ -66,7 +66,7 @@ class Scorer:
 
 
 def make(
-    tmp_path: Path, start: datetime
+    tmp_path: Path, start: datetime, keep_listening: str = ""
 ) -> tuple[Tracker, Clock, Feed, Recorder, dict[str, str]]:
     options = parse_options(
         {
@@ -74,6 +74,7 @@ def make(
                 {
                     "name": "Room",
                     "gate": f"{DOOR}=off, {SHADE}=closed, {HATCH}=playing",
+                    "keep_listening": keep_listening,
                     "camera_entity": "camera.room",
                 }
             ]
@@ -263,3 +264,65 @@ async def test_two_rooms_are_independent(tmp_path: Path) -> None:
     stop.set()
     for t in trackers:
         await t.run(stop)
+
+
+async def test_keep_listening_until_the_door_opens(tmp_path: Path) -> None:
+    tracker, clock, feed, rec, states = make(
+        tmp_path, datetime(2026, 12, 8, 19, tzinfo=TZ), keep_listening=f"{DOOR}=off"
+    )
+    # Door and shade closed but sound machine off: never starts.
+    states.update({**OPEN, HATCH: "idle"})
+    await tracker.check_gate()
+    assert tracker.store.current is None and feed.opens == 0
+
+    states[HATCH] = "playing"
+    await tracker.check_gate()
+    await asyncio.sleep(0.01)
+    assert feed.opens == 1 and tracker.status == "listening"
+
+    # 7 AM: sound machine off, shade opens on a timer; still listening.
+    clock.t = datetime(2026, 12, 9, 7, tzinfo=TZ).timestamp()
+    states.update({HATCH: "idle", SHADE: "open"})
+    await tracker.check_gate()
+    assert tracker.status == "listening" and tracker._listen_task is not None
+    clock.t += 3600
+    await tracker.check_gate()
+    assert tracker.store.current is not None and tracker.status == "listening"
+    await push(tracker, feed, clock, [0.8, 0.0])
+    assert len(tracker.store.current.coughs) == 1
+
+    # Quick check-in: paused, then carries on with the door closed again.
+    states[DOOR] = "on"
+    await tracker.check_gate()
+    assert tracker.status == "paused"
+    clock.t += 120
+    states[DOOR] = "off"
+    await tracker.check_gate()
+    await asyncio.sleep(0.01)
+    assert tracker.status == "listening" and feed.opens == 2
+
+    # She's up: door opens; the night ends after the grace.
+    states[DOOR] = "on"
+    await tracker.check_gate()
+    clock.t += 601
+    await tracker.check_gate()
+    assert tracker.store.current is None
+    assert rec.last[LAST_NIGHT_TOPIC]["coughs"] == 1
+
+    # Door closed again in the day without the sound machine: no new session.
+    states[DOOR] = "off"
+    await tracker.check_gate()
+    assert tracker.store.current is None and tracker.status == "idle"
+
+
+async def test_without_keep_listening_the_whole_gate_is_needed(
+    tmp_path: Path,
+) -> None:
+    tracker, _clock, _feed, _rec, states = make(
+        tmp_path, datetime(2026, 12, 8, 19, tzinfo=TZ)
+    )
+    states.update(OPEN)
+    await tracker.check_gate()
+    states[HATCH] = "idle"
+    await tracker.check_gate()
+    assert tracker.status == "paused"

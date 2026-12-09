@@ -102,13 +102,16 @@ class Room:
     slug: str
     gate: tuple[Condition, ...]
     camera_entity: str = ""
+    #: Once a session has started, it keeps listening while these hold,
+    #: even if the gate stops holding (sound machine off in the morning).
+    keep_listening: tuple[Condition, ...] = ()
     stream_url: str = field(default="", repr=False)
     cough_threshold: float = 0.25
 
     @property
     def gate_entities(self) -> list[str]:
-        """Entities whose state the gate reads."""
-        return sorted({c.entity_id for c in self.gate})
+        """Entities whose state the gate and keep-listening conditions read."""
+        return sorted({c.entity_id for c in (*self.gate, *self.keep_listening)})
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,6 +139,7 @@ def parse_room(raw: Mapping[str, Any], default_threshold: float) -> Room:
             f"{name}: add at least one gate condition, e.g. "
             "media_player.sound_machine=playing; with none the room is never heard"
         )
+    keep_listening = parse_gate(str(raw.get("keep_listening") or ""))
     camera = str(raw.get("camera_entity") or "").strip()
     stream_url = str(raw.get("stream_url") or "").strip()
     if camera and not _CAMERA_RE.match(camera):
@@ -151,6 +155,7 @@ def parse_room(raw: Mapping[str, Any], default_threshold: float) -> Room:
         name=name,
         slug=slug,
         gate=gate,
+        keep_listening=keep_listening,
         camera_entity=camera,
         stream_url=stream_url,
         cough_threshold=(

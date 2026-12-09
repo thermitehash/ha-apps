@@ -57,3 +57,13 @@
 16. **The group gets exactly the text you got**, so a shared report never
     carries more than the counts already on your phone. One phone failing
     doesn't stop the others (`continue_on_error`).
+17. **Keep listening until the door opens** (0.1.3, Heather: sick kids sleep
+    past the sound machine). A separate per-room `keep_listening` option,
+    not a change to the gate: starting still needs every gate condition
+    (Heather: the sound machine is required to start). Once started, only
+    the keep-listening conditions are checked, so the shade opening or the
+    sound machine stopping doesn't end it; the door does. The door alone
+    because an open door is the one sign the child is up or a parent is in
+    the room; a shade can be opened on a timer while she sleeps. Ending
+    still waits the pause grace, so a quick check-in with the door closed
+    again carries on the same session.

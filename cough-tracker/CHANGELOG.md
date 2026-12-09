@@ -2,6 +2,12 @@
 
 ## 0.1.3
 
+- New optional per-room **keep_listening** conditions: the full gate is
+  still needed to start, but once a night or nap has started it keeps
+  listening while these hold (e.g. until the door opens), even after the
+  sound machine turns off. A door check-in still pauses it as before; the
+  night ends, and the morning summary is sent, when the door has been open
+  for the pause grace (10 minutes).
 - Morning summary no longer re-sends last night's report when the app or
   Home Assistant restarts (the sensor coming back from unavailable is not a
   new night).

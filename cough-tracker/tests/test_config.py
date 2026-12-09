@@ -9,6 +9,7 @@ from cough_tracker.config import (
     parse_condition,
     parse_gate,
     parse_options,
+    parse_room,
 )
 
 GATE = [
@@ -96,3 +97,17 @@ def test_parse_options_errors() -> None:
         parse_options({"rooms": [room(cough_threshold=0.99)]})
     opts = parse_options({"rooms": [room(stream_url="rtsps://h:7441/abc")]})
     assert "abc" not in repr(opts)
+
+
+def test_keep_listening_is_optional_and_read_too() -> None:
+    raw = {
+        "name": "Room",
+        "gate": "binary_sensor.door=off, media_player.hatch=playing",
+        "camera_entity": "camera.room",
+    }
+    assert parse_room(raw, 0.25).keep_listening == ()
+    room = parse_room({**raw, "keep_listening": "binary_sensor.door=off"}, 0.25)
+    assert [str(c) for c in room.keep_listening] == ["binary_sensor.door=off"]
+    assert room.gate_entities == ["binary_sensor.door", "media_player.hatch"]
+    with pytest.raises(ConfigError):
+        parse_room({**raw, "keep_listening": "door closed"}, 0.25)

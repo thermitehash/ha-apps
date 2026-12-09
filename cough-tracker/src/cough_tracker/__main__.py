@@ -106,10 +106,12 @@ async def run() -> None:
         loop.add_signal_handler(sig, stop.set)
     for room in options.rooms:
         _LOGGER.info(
-            "Cough Tracker %s, %s: listens while %s; audio from %s; threshold %.2f",
+            "Cough Tracker %s, %s: starts when %s; keeps listening while %s;"
+            " audio from %s; threshold %.2f",
             app_version,
             room.name,
             " and ".join(str(c) for c in room.gate),
+            " and ".join(str(c) for c in room.keep_listening) or "they hold",
             "stream URL" if room.stream_url else room.camera_entity,
             room.cough_threshold,
         )

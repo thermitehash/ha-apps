@@ -26,6 +26,7 @@ options:
         binary_sensor.nursery_door=off,
         cover.nursery_shade=closed,
         media_player.nursery_sound_machine=playing
+      keep_listening: binary_sensor.nursery_door=off
   cough_threshold: 0.25
   pause_grace_minutes: 10
   episode_gap_seconds: 30
@@ -40,6 +41,7 @@ schema:
       camera_entity: "match(^camera\\.[a-z0-9_]+$)?"
       stream_url: password?
       gate: str
+      keep_listening: str?
       cough_threshold: float(0.05,0.95)?
   cough_threshold: float(0.05,0.95)
   pause_grace_minutes: int(0,120)

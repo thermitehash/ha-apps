@@ -93,15 +93,27 @@ class Tracker:
             states = {}
         now = self.clock()
         is_open = gate_open(self.room.gate, states)
+        # A started session (listening, or paused within the grace) carries
+        # on while the keep-listening conditions hold, even if the gate
+        # doesn't (sound machine off while the child sleeps in).
+        kept = (
+            not is_open
+            and self.store.current is not None
+            and gate_open(self.room.keep_listening, states)
+        )
+        is_open = is_open or kept
         status_before = self.status
         if is_open != self.gate_is_open:
+            conditions = (*self.room.gate, *self.room.keep_listening)
             _LOGGER.info(
-                "%s: gate %s (%s)",
+                "%s: %s (%s)",
                 self.room.name,
-                "open" if is_open else "closed",
+                ("kept listening" if kept else "gate open")
+                if is_open
+                else "gate closed",
                 ", ".join(
                     f"{c.entity_id}={states.get(c.entity_id, 'missing')}"
-                    for c in self.room.gate
+                    for c in dict.fromkeys(conditions)
                 ),
             )
         self.gate_is_open = is_open

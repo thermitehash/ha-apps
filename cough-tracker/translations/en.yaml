@@ -3,9 +3,11 @@ configuration:
     name: Rooms
     description: >-
       One entry per room: name, enabled, camera_entity (or stream_url),
-      gate, and optionally its own cough_threshold. The room is heard only
-      while every gate condition holds (e.g. door closed, shade closed,
-      sound machine playing).
+      gate, optionally keep_listening and its own cough_threshold. Listening
+      starts only when every gate condition holds (e.g. door closed, shade
+      closed, sound machine playing). keep_listening (optional, e.g. door
+      closed): once started, the room is still heard while these hold, even
+      after the sound machine turns off.
   cough_threshold:
     name: Cough threshold
     description: >-
