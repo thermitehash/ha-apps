@@ -58,27 +58,21 @@ def _render(name: str, ctx: dict[str, Any]) -> str:
     return ENV.from_string(VARS[name]).render(**ctx).strip()
 
 
-def _ctx(group_input: str = "", share: str = "ask") -> dict[str, Any]:
+def _ctx(group_input: str = "") -> dict[str, Any]:
     ctx: dict[str, Any] = {"trigger": {"to_state": {"attributes": NIGHT}}, "a": NIGHT}
     ctx["recent"] = NIGHT["recent"]
     ctx["previous"] = NIGHT["recent"][-2]
     ctx["busiest"] = ["23:00", 6]
     ctx["hours"] = round(NIGHT["listening_minutes"] / 60, 1)
     ctx["group_input"] = group_input
-    ctx["share"] = share
     return ctx
 
 
 def test_inputs_and_defaults() -> None:
     inputs = BP["blueprint"]["input"]
-    assert inputs["share"]["default"] == "ask"
-    assert [o["value"] for o in inputs["share"]["selector"]["select"]["options"]] == [
-        "ask",
-        "always",
-        "never",
-    ]
     assert inputs["group_notify_actions"]["default"] == ""
-    assert BP["mode"] == "restart"  # a new night replaces yesterday's waiting button
+    assert "share" not in inputs  # no Send button: the group gets it automatically
+    assert BP["mode"] == "single"
 
 
 def test_message_is_counts_only() -> None:
@@ -104,15 +98,12 @@ def test_group_list(raw: str, expected: str) -> None:
     assert _render("group", _ctx(raw)) == expected
 
 
-def test_send_button_id_is_per_night() -> None:
-    assert _render("send_id", _ctx()) == "COUGH_REPORT_SEND_1796821331"
-
-
-def test_wait_matches_the_button_and_group_send_is_gated() -> None:
+def test_group_gets_the_same_text_automatically() -> None:
     steps = BP["actions"]
-    wait = steps[2]["then"][0]["wait_for_trigger"][0]
-    assert wait["event_type"] == "mobile_app_notification_action"
-    assert wait["event_data"]["action"] == "{{ send_id }}"
-    assert steps[2]["then"][0]["continue_on_timeout"] is False
-    assert "share in ['ask', 'always']" in steps[3]["if"][0]["value_template"]
-    assert steps[3]["then"][0]["repeat"]["sequence"][0]["action"] == "{{ repeat.item }}"
+    assert steps[1]["data"]["message"] == "{{ message }}"
+    assert "actions" not in str(steps[1]["data"])  # no button
+    group = steps[2]["repeat"]
+    assert group["for_each"] == "{{ group }}"
+    assert group["sequence"][0]["action"] == "{{ repeat.item }}"
+    assert group["sequence"][0]["data"]["message"] == "{{ message }}"
+    assert "if" not in steps[2] and "wait_for_trigger" not in str(steps)

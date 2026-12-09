@@ -2,10 +2,9 @@
 
 ## 0.1.2
 
-- Morning summary blueprint can share the report with a group: by default
-  your summary arrives with a **Send to group** button (live for 12 hours);
-  or send to the group every time, or never. New inputs: group notify
-  actions (comma-separated) and share mode. Same counts-only text as yours.
+- Morning summary blueprint can send the same report to a group
+  automatically when a night ends: new input *Group notify actions*
+  (comma-separated). Leave it empty to keep the report to yourself.
 
 ## 0.1.1
 

@@ -3,9 +3,8 @@ blueprint:
   description: >-
     One notification when a room's night ends: coughs, episodes, coughs per
     hour, longest quiet stretch, busiest hour and the change from the night
-    before. Optionally share the same report with a group: by default the
-    summary comes with a "Send to group" button, so you choose each morning.
-    Counts only; a trend, not medical advice.
+    before. Optionally the same report goes to a group of phones at the same
+    time. Counts only; a trend, not medical advice.
   domain: automation
   source_url: https://github.com/thermitehash/ha-apps/blob/main/cough-tracker/blueprints/morning-summary.yaml
   input:
@@ -19,9 +18,7 @@ blueprint:
               domain: sensor
     notify_action:
       name: Notify action (you)
-      description: >-
-        Where the summary goes first, e.g. notify.mobile_app_your_phone. Use a
-        Companion app action so the "Send to group" button appears.
+      description: Where your summary goes, e.g. notify.mobile_app_your_phone.
       default: notify.notify
       selector:
         text:
@@ -33,39 +30,14 @@ blueprint:
     group_notify_actions:
       name: Group notify actions
       description: >-
-        Who gets the shared report, comma-separated, e.g.
+        Who else gets the same report, automatically, comma-separated, e.g.
         notify.mobile_app_phone_a, notify.mobile_app_phone_b (or one notify
-        group). Leave empty to never share.
+        group). Leave empty to send it only to you.
       default: ""
       selector:
         text:
-    share:
-      name: Share with the group
-      description: >-
-        Ask: your summary has a "Send to group" button (default).
-        Always: the group gets it automatically. Never: only you.
-      default: ask
-      selector:
-        select:
-          options:
-            - label: Ask each time (button on my notification)
-              value: ask
-            - label: Always send to the group
-              value: always
-            - label: Never
-              value: never
-    ask_hours:
-      name: Button works for (hours)
-      description: How long the "Send to group" button stays live.
-      default: 12
-      selector:
-        number:
-          min: 1
-          max: 24
-          unit_of_measurement: h
 
-# A new night replaces a button still waiting from the night before.
-mode: restart
+mode: single
 
 triggers:
   # A finished night changes the "end" attribute even when the count repeats.
@@ -81,9 +53,7 @@ conditions:
          and trigger.to_state.state not in ['unknown', 'unavailable'] }}
 
 variables:
-  share: !input share
   group_input: !input group_notify_actions
-  ask_hours: !input ask_hours
 
 actions:
   - variables:
@@ -104,39 +74,17 @@ actions:
       group: >-
         {{ group_input.split(',') | map('trim') | select('match', '^notify[.]')
            | list }}
-      send_id: "COUGH_REPORT_SEND_{{ as_timestamp(a.end) | int }}"
-      offer_button: "{{ share == 'ask' and group | count > 0 }}"
-  - alias: Summary to you (with a Send to group button when asking)
+  - alias: Summary to you
     action: !input notify_action
     data:
       title: !input title
-      message: >-
-        {{ message }}{{ ' Shared with the group.' if share == 'always' and group | count > 0 else '' }}
-      data: >-
-        {{ {'actions': [{'action': send_id, 'title': 'Send to group'}]} if offer_button else {} }}
-  - if:
-      - condition: template
-        value_template: "{{ share == 'ask' and group | count > 0 }}"
-    then:
-      - alias: Wait for the Send to group button
-        wait_for_trigger:
-          - trigger: event
-            event_type: mobile_app_notification_action
-            event_data:
-              action: "{{ send_id }}"
-        timeout:
-          hours: "{{ ask_hours }}"
-        continue_on_timeout: false
-  - if:
-      - condition: template
-        value_template: "{{ share in ['ask', 'always'] and group | count > 0 }}"
-    then:
-      - alias: Same report to the group
-        repeat:
-          for_each: "{{ group }}"
-          sequence:
-            - action: "{{ repeat.item }}"
-              continue_on_error: true
-              data:
-                title: !input title
-                message: "{{ message }}"
+      message: "{{ message }}"
+  - alias: Same report to the group, automatically
+    repeat:
+      for_each: "{{ group }}"
+      sequence:
+        - action: "{{ repeat.item }}"
+          continue_on_error: true
+          data:
+            title: !input title
+            message: "{{ message }}"
