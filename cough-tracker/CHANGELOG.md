@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3
+
+- Morning summary no longer re-sends last night's report when the app or
+  Home Assistant restarts (the sensor coming back from unavailable is not a
+  new night).
+
 ## 0.1.2
 
 - Morning summary blueprint can send the same report to a group

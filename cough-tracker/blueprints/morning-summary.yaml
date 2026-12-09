@@ -41,6 +41,7 @@ mode: single
 
 triggers:
   # A finished night changes the "end" attribute even when the count repeats.
+  # Coming back from unavailable (app or HA restart) is not a new night.
   - trigger: state
     entity_id: !input last_night
     attribute: end
@@ -49,8 +50,10 @@ conditions:
   - condition: template
     value_template: >-
       {{ trigger.to_state is not none
+         and trigger.from_state is not none
          and trigger.to_state.attributes.get('end') is not none
-         and trigger.to_state.state not in ['unknown', 'unavailable'] }}
+         and trigger.to_state.state not in ['unknown', 'unavailable']
+         and trigger.from_state.state not in ['unknown', 'unavailable'] }}
 
 variables:
   group_input: !input group_notify_actions

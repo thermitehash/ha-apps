@@ -107,3 +107,8 @@ def test_group_gets_the_same_text_automatically() -> None:
     assert group["sequence"][0]["action"] == "{{ repeat.item }}"
     assert group["sequence"][0]["data"]["message"] == "{{ message }}"
     assert "if" not in steps[2] and "wait_for_trigger" not in str(steps)
+
+
+def test_restart_is_not_a_new_night() -> None:
+    cond = BP["conditions"][0]["value_template"]
+    assert "trigger.from_state.state not in ['unknown', 'unavailable']" in cond
