@@ -10,8 +10,12 @@
  *
  * Reads the entity's attributes (slots, slot_start, slot_minutes, gaps) and
  * the room's _status and _coughs_last_hour sensors. Needs Cough Tracker 0.1.1+.
+ *
+ * Cough Tracker 0.1.3+ registers this file itself when it starts, so it shows
+ * up as "Cough graph" in the card picker; the editor picks the room from a
+ * dropdown.
  */
-const VERSION = "0.1.1";
+const VERSION = "0.1.3";
 const H = 170;
 const PAD = { l: 26, r: 8, t: 12, b: 24 };
 
@@ -62,6 +66,15 @@ class CoughGraphCard extends HTMLElement {
 
   getCardSize() {
     return 5;
+  }
+
+  static getConfigElement() {
+    return document.createElement("cough-graph-card-editor");
+  }
+
+  static getStubConfig(hass) {
+    const first = roomsIn(hass)[0];
+    return { entity: first ? first.entity : "sensor.cough_tracker_room_coughs" };
   }
 
   getGridOptions() {
@@ -159,11 +172,77 @@ class CoughGraphCard extends HTMLElement {
   }
 }
 
-customElements.define("cough-graph-card", CoughGraphCard);
-window.customCards = window.customCards || [];
-window.customCards.push({
-  type: "cough-graph-card",
-  name: "Cough graph",
-  description: "Live coughs per 10 minutes from Cough Tracker, time on the x-axis.",
-});
-console.info(`%c cough-graph-card ${VERSION} `, "background:#ef6c00;color:#fff");
+// Rooms are the Cough Tracker "coughs" sensors: one per room.
+function roomsIn(hass) {
+  return Object.keys((hass && hass.states) || {})
+    .filter((id) => /^sensor\.cough_tracker_.+_coughs$/.test(id))
+    .map((id) => {
+      const name = hass.states[id].attributes.friendly_name || id;
+      return { entity: id, name: name.replace(/^Cough Tracker /, "").replace(/ Coughs this session$/, "") };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// Visual editor: room from a dropdown (no typed entity IDs) and a title.
+class CoughGraphCardEditor extends HTMLElement {
+  setConfig(config) {
+    this._config = { ...config };
+    this._render();
+  }
+
+  set hass(hass) {
+    const before = JSON.stringify(roomsIn(this._hass));
+    this._hass = hass;
+    if (JSON.stringify(roomsIn(hass)) !== before) this._render();
+  }
+
+  _changed(patch) {
+    this._config = { ...this._config, ...patch };
+    if (!this._config.title) delete this._config.title;
+    this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: this._config }, bubbles: true, composed: true }));
+  }
+
+  _render() {
+    if (!this._config) return;
+    if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+    const rooms = roomsIn(this._hass);
+    const root = this.shadowRoot;
+    root.innerHTML = `<style>
+      :host{display:block}
+      label{display:block;font-size:12px;color:var(--secondary-text-color);margin:12px 0 4px}
+      select,input{width:100%;box-sizing:border-box;padding:10px;font:inherit;color:var(--primary-text-color);
+        background:var(--secondary-background-color,#f3f3f3);border:1px solid var(--divider-color);border-radius:6px}
+      .hint{font-size:12px;color:var(--secondary-text-color);margin-top:6px}
+    </style>
+    <label for="room">Room</label><select id="room"></select>
+    <label for="title">Title (optional)</label><input id="title" type="text" placeholder="Coughs tonight">
+    <div class="hint"></div>`;
+    const select = root.getElementById("room");
+    for (const r of rooms) select.append(Object.assign(document.createElement("option"), { value: r.entity, textContent: r.name }));
+    if (this._config.entity && !rooms.some((r) => r.entity === this._config.entity)) {
+      select.append(Object.assign(document.createElement("option"), { value: this._config.entity, textContent: `${this._config.entity} (not found)` }));
+    }
+    select.value = this._config.entity || "";
+    select.addEventListener("change", () => this._changed({ entity: select.value }));
+    const title = root.getElementById("title");
+    title.value = this._config.title || "";
+    title.addEventListener("change", () => this._changed({ title: title.value.trim() }));
+    root.querySelector(".hint").textContent = rooms.length
+      ? "Tip: show it only while the room is listening with the Visibility tab (status is not idle)."
+      : "No Cough Tracker rooms yet: add one on the Cough Tracker page in the sidebar.";
+  }
+}
+
+// Loaded twice (an old hand-added copy and the app's copy)? Define once.
+if (!customElements.get("cough-graph-card")) {
+  customElements.define("cough-graph-card", CoughGraphCard);
+  customElements.define("cough-graph-card-editor", CoughGraphCardEditor);
+  window.customCards = window.customCards || [];
+  window.customCards.push({
+    type: "cough-graph-card",
+    name: "Cough graph",
+    description: "Live coughs per 10 minutes from Cough Tracker, time on the x-axis.",
+    preview: true,
+  });
+  console.info(`%c cough-graph-card ${VERSION} `, "background:#ef6c00;color:#fff");
+}

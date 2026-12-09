@@ -75,33 +75,36 @@ class HomeAssistant:
             raise HomeAssistantError("Core didn't return a time zone")
         return str(zone)
 
-    async def hls_url(self, camera_entity: str) -> str:
-        """Ask Core to start the camera's HLS stream; full URL via the proxy."""
+    async def ws(self, message: dict[str, Any]) -> Any:
+        """Send one websocket command; return its result (error -> exception)."""
         ws_url = self.base.replace("http://", "ws://", 1).replace(
             "https://", "wss://", 1
         )
         try:
             async with (
                 aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=20)) as s,
-                s.ws_connect(f"{ws_url}/websocket") as ws,
+                s.ws_connect(f"{ws_url}/websocket", max_msg_size=8 * 1024 * 1024) as ws,
             ):
                 if (await ws.receive_json()).get("type") != "auth_required":
                     raise HomeAssistantError("Unexpected websocket greeting")
                 await ws.send_json({"type": "auth", "access_token": self._token})
                 if (await ws.receive_json()).get("type") != "auth_ok":
                     raise HomeAssistantError("Home Assistant refused the token")
-                await ws.send_json(
-                    {
-                        "id": 1,
-                        "type": "camera/stream",
-                        "entity_id": camera_entity,
-                        "format": "hls",
-                    }
-                )
+                await ws.send_json({"id": 1, **message})
                 answer = await ws.receive_json()
         except (aiohttp.ClientError, TimeoutError, ValueError) as err:
-            raise HomeAssistantError(f"camera/stream: {err!r}") from err
+            raise HomeAssistantError(f"{message.get('type')}: {err!r}") from err
         if not answer.get("success"):
             error = (answer.get("error") or {}).get("message", "unknown error")
-            raise HomeAssistantError(f"{camera_entity} has no stream: {error}")
-        return f"{self.base}{answer['result']['url']}"
+            raise HomeAssistantError(f"{message.get('type')}: {error}")
+        return answer.get("result")
+
+    async def hls_url(self, camera_entity: str) -> str:
+        """Ask Core to start the camera's HLS stream; full URL via the proxy."""
+        try:
+            result = await self.ws(
+                {"type": "camera/stream", "entity_id": camera_entity, "format": "hls"}
+            )
+        except HomeAssistantError as err:
+            raise HomeAssistantError(f"{camera_entity} has no stream: {err}") from err
+        return f"{self.base}{result['url']}"

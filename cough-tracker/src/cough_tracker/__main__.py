@@ -16,6 +16,7 @@ import numpy.typing as npt
 
 from . import audio
 from .app import AudioSource, Tracker
+from .card_install import install_card, read_card
 from .classifier import DEFAULT_MODEL, YamnetScorer
 from .config import (
     ConfigError,
@@ -62,6 +63,14 @@ async def run() -> None:
             ),
             int(env.get("COUGH_TRACKER_SETUP_PORT", INGRESS_PORT)),
         )
+    card = read_card(
+        Path(env.get("COUGH_TRACKER_CARD", "/opt/cough-tracker/cough-graph-card.js"))
+    )
+    if card is not None and env.get("COUGH_TRACKER_INSTALL_CARD", "1") != "0":
+        try:
+            _LOGGER.info("Cough graph card: %s", await install_card(ha.ws, card))
+        except HomeAssistantError as err:
+            _LOGGER.warning("Cough graph card not registered: %s", err)
     try:
         await _track(env, options_path, ha, token, stop)
     finally:
