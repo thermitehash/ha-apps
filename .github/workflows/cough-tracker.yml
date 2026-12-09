@@ -119,7 +119,7 @@ jobs:
           for i in $(seq 1 60); do
             docker logs ct > /tmp/ct.log 2>&1 || true
             if grep -q "MQTT connected" /tmp/ct.log \
-              && grep -q "Test Room: listens while" /tmp/ct.log; then ok=1; break; fi
+              && grep -q "Test Room: starts when" /tmp/ct.log; then ok=1; break; fi
             sleep 1
           done
           cat /tmp/ct.log
