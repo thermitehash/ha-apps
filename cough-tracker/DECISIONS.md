@@ -47,3 +47,13 @@
     of a session is not the full card width.
 13. **Gaps of 30 s or more are shaded as paused**; shorter gate blips
     would be invisible at this scale.
+14. **Group report is sent automatically** (0.1.2; Heather: no button).
+    Sharing is optional by setup: fill in *Group notify actions* or leave
+    it empty. Nothing to tap in the morning.
+15. **Group = a list of notify actions, not a notify group only.** Notify
+    groups are YAML-only in Home Assistant; a comma-separated list works
+    with Companion app phones directly, and a notify group still fits as
+    one entry. Entries that aren't `notify.*` are dropped.
+16. **The group gets exactly the text you got**, so a shared report never
+    carries more than the counts already on your phone. One phone failing
+    doesn't stop the others (`continue_on_error`).

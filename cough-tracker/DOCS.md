@@ -86,7 +86,10 @@ covers. Expect under-counting; compare nights with each other.
 ## Morning summary and dashboard
 
 - [`blueprints/morning-summary.yaml`](blueprints/morning-summary.yaml):
-  sends one notification when a night ends.
+  sends one notification when a night ends. To send the same report to
+  other phones automatically, fill in **Group notify actions**, for example
+  `notify.mobile_app_phone_a, notify.mobile_app_phone_b` (or one notify
+  group). Leave it empty to keep it to yourself.
 - [`dashboards/cough-tracker-card.yaml`](dashboards/cough-tracker-card.yaml):
   tonight's numbers, a table of the last 14 nights, coughs per night and per hour.
 - [`dashboards/cough-graph-card.js`](dashboards/cough-graph-card.js): a live

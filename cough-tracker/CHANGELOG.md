@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.2
+
+- Morning summary blueprint can send the same report to a group
+  automatically when a night ends: new input *Group notify actions*
+  (comma-separated). Leave it empty to keep the report to yourself.
+
 ## 0.1.1
 
 - Coughs per 10 minutes for the current session (`slots`, `slot_start`,

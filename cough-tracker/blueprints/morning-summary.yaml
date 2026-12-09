@@ -3,7 +3,8 @@ blueprint:
   description: >-
     One notification when a room's night ends: coughs, episodes, coughs per
     hour, longest quiet stretch, busiest hour and the change from the night
-    before. Counts only; a trend, not medical advice.
+    before. Optionally the same report goes to a group of phones at the same
+    time. Counts only; a trend, not medical advice.
   domain: automation
   source_url: https://github.com/thermitehash/ha-apps/blob/main/cough-tracker/blueprints/morning-summary.yaml
   input:
@@ -16,14 +17,23 @@ blueprint:
             - integration: mqtt
               domain: sensor
     notify_action:
-      name: Notify action
-      description: e.g. notify.mobile_app_your_phone
+      name: Notify action (you)
+      description: Where your summary goes, e.g. notify.mobile_app_your_phone.
       default: notify.notify
       selector:
         text:
     title:
       name: Title
       default: Last night's coughs
+      selector:
+        text:
+    group_notify_actions:
+      name: Group notify actions
+      description: >-
+        Who else gets the same report, automatically, comma-separated, e.g.
+        notify.mobile_app_phone_a, notify.mobile_app_phone_b (or one notify
+        group). Leave empty to send it only to you.
+      default: ""
       selector:
         text:
 
@@ -42,6 +52,9 @@ conditions:
          and trigger.to_state.attributes.get('end') is not none
          and trigger.to_state.state not in ['unknown', 'unavailable'] }}
 
+variables:
+  group_input: !input group_notify_actions
+
 actions:
   - variables:
       a: "{{ trigger.to_state.attributes }}"
@@ -51,9 +64,6 @@ actions:
         {% set h = a.get('hourly', []) | sort(attribute=1, reverse=true) %}
         {{ h[0] if h and h[0][1] > 0 else none }}
       hours: "{{ (a.listening_minutes / 60) | round(1) }}"
-  - action: !input notify_action
-    data:
-      title: !input title
       message: >-
         {{ a.coughs }} coughs in {{ a.episodes }} episodes over {{ hours }} h
         ({{ a.coughs_per_hour }}/h). Longest quiet stretch
@@ -61,3 +71,20 @@ actions:
         {%- if busiest %} Busiest hour {{ busiest[0] }} ({{ busiest[1] }}).{% endif %}
         {%- if previous %} Night before: {{ previous.coughs }}
         ({{ previous.coughs_per_hour }}/h).{% endif %}
+      group: >-
+        {{ group_input.split(',') | map('trim') | select('match', '^notify[.]')
+           | list }}
+  - alias: Summary to you
+    action: !input notify_action
+    data:
+      title: !input title
+      message: "{{ message }}"
+  - alias: Same report to the group, automatically
+    repeat:
+      for_each: "{{ group }}"
+      sequence:
+        - action: "{{ repeat.item }}"
+          continue_on_error: true
+          data:
+            title: !input title
+            message: "{{ message }}"
