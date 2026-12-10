@@ -125,7 +125,8 @@ actions:
   - alias: Work out each person's place label
     variables:
       places: >-
-        {%- set suffixes = ['RD','ROAD','ST','STREET','DR','DRIVE','AVE','AVENUE','BLVD','LN','LANE','CT','COURT','CIR','WAY','PKWY','HWY','PL','TER','TRL'] -%}
+        {%- set suffixes = ['RD','ROAD','ST','STREET','DR','DRIVE','AVE','AVENUE','BLVD','LN','LANE',
+                         'CT','COURT','CIR','WAY','PKWY','HWY','PL','TER','TRL'] -%}
         {%- set dirs = ['N','S','E','W','NE','NW','SE','SW','NORTH','SOUTH','EAST','WEST'] -%}
         {%- set ns = namespace(out={}, events=[]) -%}
         {%- for c in cal.values() -%}{%- set ns.events = ns.events + c.events -%}{%- endfor -%}
@@ -147,11 +148,15 @@ actions:
           {%- else -%}
             {%- if core | length >= 3 -%}
               {%- for e in ns.events if not m.label -%}
-                {%- set loc = (e.location | default('')) | upper | regex_replace('[^A-Z0-9 ]', ' ') | regex_replace(' +', ' ') -%}
+                {%- set loc = (e.location | default('')) | upper
+                   | regex_replace('[^A-Z0-9 ]', ' ') | regex_replace(' +', ' ') -%}
                 {%- set summ = e.summary | default('') -%}
                 {%- set private = private_words | select('in', summ | lower) | list | count > 0 -%}
-                {%- if not private and (' ' ~ core ~ ' ') in (' ' ~ loc ~ ' ') and ((zip and zip in loc) or (town and town in loc)) -%}
-                  {%- set t = summ | upper | regex_replace('^(RESERVATION|STAY|APPOINTMENT|DINNER|LUNCH|BREAKFAST) (AT|FOR) ', '') | regex_replace('[^A-Z0-9 ]', ' ') -%}
+                {%- if not private and (' ' ~ core ~ ' ') in (' ' ~ loc ~ ' ')
+                      and ((zip and zip in loc) or (town and town in loc)) -%}
+                  {%- set t = summ | upper
+                     | regex_replace('^(RESERVATION|STAY|APPOINTMENT|DINNER|LUNCH|BREAKFAST) (AT|FOR) ', '')
+                     | regex_replace('[^A-Z0-9 ]', ' ') -%}
                   {%- set lw = namespace(s='', stop=false) -%}
                   {%- for w in t.split() -%}
                     {%- if not lw.stop and (lw.s ~ ' ' ~ w) | trim | length <= 12 -%}
@@ -165,7 +170,8 @@ actions:
               {%- endfor -%}
             {%- endif -%}
             {%- if not m.label and s != 'not_home' and s not in ['unknown', 'unavailable'] -%}
-              {%- set m.label = short_names.get(s, s | upper | regex_replace('[^A-Z0-9 ]', '')) -%}{%- set m.src = 'zone' -%}
+              {%- set m.label = short_names.get(s, s | upper | regex_replace('[^A-Z0-9 ]', '')) -%}
+              {%- set m.src = 'zone' -%}
             {%- elif not m.label and town -%}
               {%- set m.label = town | regex_replace('[^A-Z0-9 ]', '') -%}{%- set m.src = 'town' -%}
             {%- elif not m.label -%}
