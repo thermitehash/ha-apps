@@ -1,21 +1,24 @@
-# Example: Vestaboard Note family location takeover.
-# Brief Vestaboard Note takeover when a family member leaves home, reaches a
-# named zone, or gets home.
+# Example: Vestaboard Note family location takeover (v2: calendar match,
+# colour square + initial).
 # Needs two input_datetime helpers (date + time):
 #   input_datetime.vestaboard_family_alex_shown
 #   input_datetime.vestaboard_family_sam_shown
-# Copy into the automation editor (Edit in YAML) and change the names, zones and device id.
+# Copy into the automation editor (Edit in YAML); change the people, sensors,
+# calendars, zones and device id.
 id: vestaboard_family_location
 alias: Vestaboard - Family Location Display
 description: >-
   Brief takeover of the Vestaboard Note (5 min, then the board goes back to
   weather/moon by itself) when either adult leaves home, arrives at a named
-  zone, or gets home. Each change must hold 2 min (GPS flicker), each person
-  shows at most once per 15 min, only 6:30 AM-10 PM, only while one of them is
-  home, and never over trash night, hazard alerts, baseball, power outage,
-  Ninja mode or another temporary message (DoorDash). Colours follow Phone
-  Pairing: Alex yellow {65}, Sam orange {64}. Zones in hidden_zones
-  show as AWAY. Design + decisions: ha-apps automations/vestaboard-family-location.
+  zone, arrives at a calendar event's address, or gets home. Location label:
+  HOME, a calendar event in progress at the street the phone is on, the zone's
+  short name, else the town from the phone's geocoded address, else AWAY.
+  Each change must hold 2 min, each person shows at most once per 15 min,
+  only 6:30 AM-10 PM, only while one of them is home, never over trash night,
+  hazard alerts, baseball, power outage, Ninja mode or another temporary
+  message (DoorDash). Rows: colour square + initial + place (Alex yellow
+  {65}, Sam orange {64}). Private zones and private-looking events are
+  never shown. Design + decisions: ha-apps automations/vestaboard-family-location.
 mode: queued
 max: 2
 max_exceeded: silent
@@ -37,24 +40,43 @@ triggers:
     not_to: [home, not_home, unknown, unavailable]
     for: "00:02:00"
     id: zone
+  - alias: Phone has stayed at a new address for 2 min (maybe an event)
+    trigger: state
+    entity_id:
+      - sensor.alex_phone_geocoded_location
+      - sensor.sam_phone_geocoded_location
+    not_to: [unknown, unavailable]
+    for: "00:02:00"
+    id: event
 variables:
   people:
     person.alex:
       name: ALEX
       tile: "{65}"
+      geo: sensor.alex_phone_geocoded_location
       shown: input_datetime.vestaboard_family_alex_shown
     person.sam:
       name: SAM
       tile: "{64}"
+      geo: sensor.sam_phone_geocoded_location
       shown: input_datetime.vestaboard_family_sam_shown
+  geo_owner:
+    sensor.alex_phone_geocoded_location: person.alex
+    sensor.sam_phone_geocoded_location: person.sam
+  calendars:
+    - calendar.family
+    - calendar.alex
+    - calendar.sam
   hidden_zones:
     - Therapist
+  private_words: [doctor, dr., dentist, therap, counsel, appt, appointment, medical, clinic]
   short_names:
     Lincoln Elementary School: SCHOOL
-    Grocery Store Downtown: GROCER
-    City Hospital: HOSP
-    Grandma and Grandpa: GRANDS
-  who: "{{ people[trigger.entity_id] }}"
+    Grocery Store Downtown: GROCERY
+    City Hospital: HOSPITAL
+    Grandma and Grandpa: GRANDPARENTS
+  who_id: "{{ geo_owner[trigger.entity_id] if trigger.id == 'event' else trigger.entity_id }}"
+  who: "{{ people[who_id] }}"
 conditions:
   - alias: Not overnight (moon mode owns the board)
     condition: time
@@ -74,6 +96,9 @@ conditions:
       - input_boolean.vestaboard_power_active
       - input_boolean.ninja_mode
     state: "off"
+  - alias: Address trigger only counts while that person is away
+    condition: template
+    value_template: "{{ trigger.id != 'event' or is_state(who_id, 'not_home') }}"
   - alias: Arriving at a private zone is never shown
     condition: template
     value_template: "{{ trigger.id != 'zone' or trigger.to_state.state not in hidden_zones }}"
@@ -89,6 +114,70 @@ conditions:
       {{ is_state('binary_sensor.vestaboard_note_temporary_message', 'off')
          or now().timestamp() - last < 300 }}
 actions:
+  - alias: Calendar events from 30 min ago to 30 min ahead
+    action: calendar.get_events
+    target:
+      entity_id: "{{ calendars }}"
+    data:
+      start_date_time: "{{ (now() - timedelta(minutes=30)).isoformat() }}"
+      end_date_time: "{{ (now() + timedelta(minutes=30)).isoformat() }}"
+    response_variable: cal
+  - alias: Work out each person's place label
+    variables:
+      places: >-
+        {%- set suffixes = ['RD','ROAD','ST','STREET','DR','DRIVE','AVE','AVENUE','BLVD','LN','LANE','CT','COURT','CIR','WAY','PKWY','HWY','PL','TER','TRL'] -%}
+        {%- set dirs = ['N','S','E','W','NE','NW','SE','SW','NORTH','SOUTH','EAST','WEST'] -%}
+        {%- set ns = namespace(out={}, events=[]) -%}
+        {%- for c in cal.values() -%}{%- set ns.events = ns.events + c.events -%}{%- endfor -%}
+        {%- for p, d in people.items() -%}
+          {%- set s = states(p) -%}
+          {%- set g = states[d.geo].attributes if states[d.geo] is not none else {} -%}
+          {%- set street = (g.get('Thoroughfare', '') or '') | upper | regex_replace('[^A-Z0-9 ]', '') -%}
+          {%- set words = street.split() -%}
+          {%- set words = words[1:] if words and words[0] in dirs else words -%}
+          {%- set words = words[:-1] if words and words[-1] in suffixes else words -%}
+          {%- set core = words | join(' ') -%}
+          {%- set zip = g.get('Postal Code', '') or '' -%}
+          {%- set town = (g.get('Locality', '') or '') | upper -%}
+          {%- set m = namespace(label='', src='') -%}
+          {%- if s == 'home' -%}
+            {%- set m.label = 'HOME' -%}{%- set m.src = 'home' -%}
+          {%- elif s in hidden_zones -%}
+            {%- set m.label = 'AWAY' -%}{%- set m.src = 'hidden' -%}
+          {%- else -%}
+            {%- if core | length >= 3 -%}
+              {%- for e in ns.events if not m.label -%}
+                {%- set loc = (e.location | default('')) | upper | regex_replace('[^A-Z0-9 ]', ' ') | regex_replace(' +', ' ') -%}
+                {%- set summ = e.summary | default('') -%}
+                {%- set private = private_words | select('in', summ | lower) | list | count > 0 -%}
+                {%- if not private and (' ' ~ core ~ ' ') in (' ' ~ loc ~ ' ') and ((zip and zip in loc) or (town and town in loc)) -%}
+                  {%- set t = summ | upper | regex_replace('^(RESERVATION|STAY|APPOINTMENT|DINNER|LUNCH|BREAKFAST) (AT|FOR) ', '') | regex_replace('[^A-Z0-9 ]', ' ') -%}
+                  {%- set lw = namespace(s='', stop=false) -%}
+                  {%- for w in t.split() -%}
+                    {%- if not lw.stop and (lw.s ~ ' ' ~ w) | trim | length <= 12 -%}
+                      {%- set lw.s = (lw.s ~ ' ' ~ w) | trim -%}
+                    {%- else -%}
+                      {%- set lw.stop = true -%}
+                    {%- endif -%}
+                  {%- endfor -%}
+                  {%- set m.label = (lw.s or t[:12]) -%}{%- set m.src = 'event' -%}
+                {%- endif -%}
+              {%- endfor -%}
+            {%- endif -%}
+            {%- if not m.label and s != 'not_home' and s not in ['unknown', 'unavailable'] -%}
+              {%- set m.label = short_names.get(s, s | upper | regex_replace('[^A-Z0-9 ]', '')) -%}{%- set m.src = 'zone' -%}
+            {%- elif not m.label and town -%}
+              {%- set m.label = town | regex_replace('[^A-Z0-9 ]', '') -%}{%- set m.src = 'town' -%}
+            {%- elif not m.label -%}
+              {%- set m.label = 'AWAY' -%}{%- set m.src = 'away' -%}
+            {%- endif -%}
+          {%- endif -%}
+          {%- set ns.out = dict(ns.out, **{p: {'label': m.label[:12], 'src': m.src}}) -%}
+        {%- endfor -%}
+        {{ ns.out }}
+  - alias: Address trigger posts only when the new address matches an event
+    condition: template
+    value_template: "{{ trigger.id != 'event' or places[who_id].src == 'event' }}"
   - action: vestaboard.message
     data:
       device_id: ["YOUR_VESTABOARD_DEVICE_ID"]
@@ -97,23 +186,14 @@ actions:
       strategy: column
       duration: 300
       message: >-
-        {%- macro place(p) -%}
-          {%- set s = states(p) -%}
-          {%- if s == 'home' -%}HOME
-          {%- elif s in ['not_home', 'unknown', 'unavailable'] or s in hidden_zones -%}AWAY
-          {%- else -%}{{ short_names.get(s, s | upper | regex_replace('[^A-Z0-9]', '')) }}
-          {%- endif -%}
-        {%- endmacro -%}
-        {%- macro row(p) -%}
-          {%- set d = people[p] -%}
-          {%- set room = 14 - (d.name | length) - 1 -%}
-          {%- set pl = place(p)[:room] -%}
-          {{ d.tile }}{{ d.name }}{{ ' ' * (14 - (d.name | length) - (pl | length)) }}{{ pl }}
-        {%- endmacro -%}
-        {%- set verb = {'left': 'LEFT', 'home': 'IS HOME', 'zone': 'ARRIVED'}[trigger.id] -%}
+        {%- set verb = {'left': 'LEFT', 'home': 'IS HOME', 'zone': 'ARRIVED', 'event': 'ARRIVED'}[trigger.id] -%}
         {%- set head = who.name ~ ' ' ~ verb -%}
         {%- set lpad = ((15 - (head | length)) / 2) | int -%}
-        {{ (' ' * lpad ~ head ~ ' ' * 15)[:15] }}{{ row('person.alex') }}{{ row('person.sam') }}
+        {{ (' ' * lpad ~ head ~ ' ' * 15)[:15] -}}
+        {%- for p in ['person.alex', 'person.sam'] -%}
+          {%- set l = places[p].label -%}
+          {{ people[p].tile }}{{ people[p].name[0] }} {{ (l ~ ' ' * 12)[:12] }}
+        {%- endfor -%}
   - action: input_datetime.set_datetime
     target:
       entity_id: "{{ who.shown }}"
