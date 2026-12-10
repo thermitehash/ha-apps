@@ -67,3 +67,7 @@
 - 2026-12-10: New trigger: the phone's geocoded address unchanged for 2 min
   while the person is away. It posts only when that address matches an event,
   so driving through town doesn't post.
+- 2026-12-10: `who` doesn't read `who_id`: Home Assistant stores a
+  `variables:` block sorted by key, so `who` would render before `who_id`.
+- 2026-12-10 (Heather): deployed with the automation left off until she turns
+  it on.

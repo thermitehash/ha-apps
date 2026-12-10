@@ -76,7 +76,8 @@ variables:
     City Hospital: HOSPITAL
     Grandma and Grandpa: GRANDPARENTS
   who_id: "{{ geo_owner[trigger.entity_id] if trigger.id == 'event' else trigger.entity_id }}"
-  who: "{{ people[who_id] }}"
+  who: "{{ people[geo_owner[trigger.entity_id] if trigger.id == 'event' else trigger.entity_id] }}"
+  # HA stores variables sorted by key, so `who` must not read `who_id`.
 conditions:
   - alias: Not overnight (moon mode owns the board)
     condition: time
