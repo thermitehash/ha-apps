@@ -11,7 +11,7 @@ description: >-
   Brief takeover of the Vestaboard Note (5 min, then the board goes back to
   weather/moon by itself) when either adult leaves home, arrives at a named
   zone, arrives at a calendar event's address, or gets home. Location label:
-  HOME, a calendar event in progress at the street the phone is on, the zone's
+  HOME, the place of a calendar event in progress on the street the phone is on, the zone's
   short name, else the town from the phone's geocoded address, else AWAY.
   Each change must hold 2 min, each person shows at most once per 15 min,
   only 6:30 AM-10 PM, only while one of them is home, never over trash night,
@@ -151,12 +151,19 @@ actions:
                 {%- set loc = (e.location | default('')) | upper
                    | regex_replace('[^A-Z0-9 ]', ' ') | regex_replace(' +', ' ') -%}
                 {%- set summ = e.summary | default('') -%}
-                {%- set private = private_words | select('in', summ | lower) | list | count > 0 -%}
+                {%- set private = private_words | select('in', (summ ~ ' ' ~ (e.location | default(''))) | lower)
+                   | list | count > 0 -%}
                 {%- if not private and (' ' ~ core ~ ' ') in (' ' ~ loc ~ ' ')
                       and ((zip and zip in loc) or (town and town in loc)) -%}
-                  {%- set t = summ | upper
-                     | regex_replace('^(RESERVATION|STAY|APPOINTMENT|DINNER|LUNCH|BREAKFAST) (AT|FOR) ', '')
-                     | regex_replace('[^A-Z0-9 ]', ' ') -%}
+                  {%- set first = ((e.location | default('')).split('\n')[0].split(',')[0]).split(' - ')[0] | trim -%}
+                  {%- if first and not first | regex_match('^[0-9]') -%}
+                    {%- set name = first -%}
+                  {%- elif ' at ' in summ | lower -%}
+                    {%- set name = summ | regex_replace('(?i)^.* at ', '') -%}
+                  {%- else -%}
+                    {%- set name = town -%}
+                  {%- endif -%}
+                  {%- set t = name | upper | regex_replace('^THE ', '') | regex_replace('[^A-Z0-9 ]', ' ') -%}
                   {%- set lw = namespace(s='', stop=false) -%}
                   {%- for w in t.split() -%}
                     {%- if not lw.stop and (lw.s ~ ' ' ~ w) | trim | length <= 12 -%}

@@ -55,9 +55,12 @@
   event is on doesn't matter.
 - 2026-12-10: Event beats zone name (it says more), but HOME and hidden zones
   beat events.
-- 2026-12-10: An event title is shortened by dropping "Reservation at",
-  "Appointment for" and similar, then keeping whole words up to 12 cells.
-- 2026-12-10: Events whose title contains a `private_words` entry (doctor,
+- 2026-12-10 (Heather): show the event's place, never its title. Place =
+  the location's name when the location starts with one (text before the
+  first comma, line break or " - "), else what follows the last " at " in the
+  title ("Reservation at Residence Inn"), else the town. Whole words up to 12
+  cells.
+- 2026-12-10: Events whose title or location contains a `private_words` entry (doctor,
   appointment, therapy, clinic…) are never shown; the row shows the town.
 - 2026-12-10: Outside every zone and event the row shows the town from the
   geocoded address instead of `AWAY`; `AWAY` is left for no address at all.
