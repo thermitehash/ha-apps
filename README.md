@@ -26,6 +26,12 @@ Home Assistant apps by thermitehash.
 |---|---|
 | [Floor plan](dashboards/floor-plan/) | Simplified plan of each floor with a marker where each Bermuda-tracked device is right now. |
 
+## Automations
+
+| Automation | What it does |
+|---|---|
+| [Vestaboard family location](automations/vestaboard-family-location/) | Brief Vestaboard Note takeover when a family member leaves home, reaches a named zone, or gets home, with debounce, cooldown and quiet hours. |
+
 ## What it does
 
 Pantry Hub keeps your Grocy stock in step with what's actually in the pantry.

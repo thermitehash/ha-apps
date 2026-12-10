@@ -1,0 +1,121 @@
+# Example: Vestaboard Note family location takeover.
+# Brief Vestaboard Note takeover when a family member leaves home, reaches a
+# named zone, or gets home.
+# Needs two input_datetime helpers (date + time):
+#   input_datetime.vestaboard_family_alex_shown
+#   input_datetime.vestaboard_family_sam_shown
+# Copy into the automation editor (Edit in YAML) and change the names, zones and device id.
+id: vestaboard_family_location
+alias: Vestaboard - Family Location Display
+description: >-
+  Brief takeover of the Vestaboard Note (5 min, then the board goes back to
+  weather/moon by itself) when either adult leaves home, arrives at a named
+  zone, or gets home. Each change must hold 2 min (GPS flicker), each person
+  shows at most once per 15 min, only 6:30 AM-10 PM, only while one of them is
+  home, and never over trash night, hazard alerts, baseball, power outage,
+  Ninja mode or another temporary message (DoorDash). Colours follow Phone
+  Pairing: Alex yellow {65}, Sam orange {64}. Zones in hidden_zones
+  show as AWAY. Design + decisions: ha-apps automations/vestaboard-family-location.
+mode: queued
+max: 2
+max_exceeded: silent
+triggers:
+  - trigger: state
+    entity_id: [person.alex, person.sam]
+    from: home
+    to: not_home
+    for: "00:02:00"
+    id: left
+  - trigger: state
+    entity_id: [person.alex, person.sam]
+    not_from: [unknown, unavailable]
+    to: home
+    for: "00:02:00"
+    id: home
+  - trigger: state
+    entity_id: [person.alex, person.sam]
+    not_to: [home, not_home, unknown, unavailable]
+    for: "00:02:00"
+    id: zone
+variables:
+  people:
+    person.alex:
+      name: ALEX
+      tile: "{65}"
+      shown: input_datetime.vestaboard_family_alex_shown
+    person.sam:
+      name: SAM
+      tile: "{64}"
+      shown: input_datetime.vestaboard_family_sam_shown
+  hidden_zones:
+    - Therapist
+  short_names:
+    Lincoln Elementary School: SCHOOL
+    Grocery Store Downtown: GROCER
+    City Hospital: HOSP
+    Grandma and Grandpa: GRANDS
+  who: "{{ people[trigger.entity_id] }}"
+conditions:
+  - alias: Not overnight (moon mode owns the board)
+    condition: time
+    after: "06:30:00"
+    before: "22:00:00"
+  - alias: Someone is home to see it
+    condition: state
+    entity_id: [person.alex, person.sam]
+    match: any
+    state: home
+  - alias: Board not claimed by a higher-priority display
+    condition: state
+    entity_id:
+      - input_boolean.vestaboard_trash_active
+      - input_boolean.vestaboard_alert_active
+      - input_boolean.vestaboard_baseball_active
+      - input_boolean.vestaboard_power_active
+      - input_boolean.ninja_mode
+    state: "off"
+  - alias: Arriving at a private zone is never shown
+    condition: template
+    value_template: "{{ trigger.id != 'zone' or trigger.to_state.state not in hidden_zones }}"
+  - alias: This person not shown in the last 15 min
+    condition: template
+    value_template: >-
+      {{ now().timestamp() - (state_attr(who.shown, 'timestamp') | float(0)) >= 900 }}
+  - alias: No one else's temporary message (DoorDash) is up
+    condition: template
+    value_template: >-
+      {% set last = [state_attr('input_datetime.vestaboard_family_alex_shown', 'timestamp') | float(0),
+                     state_attr('input_datetime.vestaboard_family_sam_shown', 'timestamp') | float(0)] | max %}
+      {{ is_state('binary_sensor.vestaboard_note_temporary_message', 'off')
+         or now().timestamp() - last < 300 }}
+actions:
+  - action: vestaboard.message
+    data:
+      device_id: ["YOUR_VESTABOARD_DEVICE_ID"]
+      align: top
+      justify: left
+      strategy: column
+      duration: 300
+      message: >-
+        {%- macro place(p) -%}
+          {%- set s = states(p) -%}
+          {%- if s == 'home' -%}HOME
+          {%- elif s in ['not_home', 'unknown', 'unavailable'] or s in hidden_zones -%}AWAY
+          {%- else -%}{{ short_names.get(s, s | upper | regex_replace('[^A-Z0-9]', '')) }}
+          {%- endif -%}
+        {%- endmacro -%}
+        {%- macro row(p) -%}
+          {%- set d = people[p] -%}
+          {%- set room = 14 - (d.name | length) - 1 -%}
+          {%- set pl = place(p)[:room] -%}
+          {{ d.tile }}{{ d.name }}{{ ' ' * (14 - (d.name | length) - (pl | length)) }}{{ pl }}
+        {%- endmacro -%}
+        {%- set verb = {'left': 'LEFT', 'home': 'IS HOME', 'zone': 'ARRIVED'}[trigger.id] -%}
+        {%- set head = who.name ~ ' ' ~ verb -%}
+        {%- set lpad = ((15 - (head | length)) / 2) | int -%}
+        {{ (' ' * lpad ~ head ~ ' ' * 15)[:15] }}{{ row('person.alex') }}{{ row('person.sam') }}
+  - action: input_datetime.set_datetime
+    target:
+      entity_id: "{{ who.shown }}"
+    data:
+      timestamp: "{{ now().timestamp() }}"
