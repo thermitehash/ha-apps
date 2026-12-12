@@ -189,6 +189,11 @@ PANTRY_HUB_WEB_PORT=8099 python -m pantry_hub
 The tests use `aiochainway.testing` (fake UR4), a fake Grocy server and an
 in-process MQTT broker (`amqtt`). No hardware is needed.
 
+CI runs the tests on Ubuntu (GitHub-hosted) and on macOS on a self-hosted
+runner (label `woodbine-mac`). The macOS jobs skip pull requests from forks,
+and fork PRs need approval before any workflow runs; see
+[DECISIONS.md](DECISIONS.md).
+
 ## Conventions
 
 SemVer; the app version lives only in `pantry-hub/config.yaml`. Every PR
