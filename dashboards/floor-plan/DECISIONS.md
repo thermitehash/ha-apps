@@ -75,3 +75,12 @@
   (rough indoor BLE bands, not calibrated). Values change every few seconds,
   so they are patched into the existing markers instead of re-rendering,
   which would close an open fan. Distances under 10 shown to 0.1, else whole.
+
+- 0.1.4: owner colours were falling back to the palette for phones, watches
+  and tablets because Phone Pairing labels the Private BLE Device device and
+  Bermuda's area sensor sits on Bermuda's own device. The card now reads
+  config/device_registry/list once and borrows labels from any device sharing
+  an identifier (both carry ["private_ble_device", <id>]). Chosen over copying
+  labels onto Bermuda devices, which would need redoing for every new phone and
+  could make Phone Pairing see two devices per person. The list is admin-only;
+  for a non-admin viewer the card falls back to the old behaviour.

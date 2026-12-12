@@ -40,13 +40,14 @@ const out = process.env.OUT || path.join(__dirname, "..", "screenshots");
     return m ? m.getAttribute("style") : null;
   });
   // example house: view x -1.5..41.5, y -7.5..29.5, so (3, 6) is 10.465% / 63.514%
-  // owner + colour from the Phone Pairing owner label (watch has no owner in its name)
+  // owner + colour from the Phone Pairing owner label, borrowed from the linked Private BLE
+  // device (the watch's Bermuda device has no labels and no owner in its name)
   const ownerOk = await p.evaluate(() => {
     const m = document.querySelector("woodbine-floor-plan-card").shadowRoot.querySelector('.marker[data-entity="sensor.alex_watch_area"]');
     return !!m && m.getAttribute("style").includes("--c:var(--purple-color, purple)");
   });
   failed ||= !ownerOk;
-  console.log(`owner label colour: ${ownerOk ? "OK" : "FAIL"}`);
+  console.log(`owner label colour (linked device): ${ownerOk ? "OK" : "FAIL"}`);
   // "still" ring: 95 min in one room, distance swing 1.5 ft -> ring;
   // 40 min in one room but distance swung 11 ft -> moving, no ring; 3 min -> no ring
   const stillOk = await p.evaluate(() => {

@@ -10,7 +10,7 @@
  *
  * No build step, no dependencies. Follows the Home Assistant theme (light/dark).
  */
-const VERSION = "0.1.3";
+const VERSION = "0.1.4";
 
 // ---------- Geometry comes from the card config (`floors:`), never from this file,
 // so a house layout stays inside Home Assistant (behind its login) and out of
@@ -188,6 +188,47 @@ class WoodbineFloorPlanCard extends HTMLElement {
     } catch (e) {
       this._labels = {};
     }
+    this._loadLinkedLabels();
+  }
+
+  // Bermuda makes its own device for each tracked phone, watch or tablet, so the
+  // owner and kind labels (set on the Private BLE Device device by Phone Pairing)
+  // are not on the device of the Bermuda area sensor. Both devices carry the same
+  // ["private_ble_device", <id>] identifier: borrow labels across that link.
+  // The device registry list is admin-only; without it, nothing is borrowed.
+  async _loadLinkedLabels() {
+    try {
+      const devices = await this._hass.callWS({ type: "config/device_registry/list" });
+      const byIdent = {};
+      for (const d of devices) {
+        for (const i of d.identifiers || []) {
+          const k = JSON.stringify(i);
+          (byIdent[k] = byIdent[k] || []).push(d);
+        }
+      }
+      const linked = {};
+      for (const group of Object.values(byIdent)) {
+        if (group.length < 2) continue;
+        for (const d of group) {
+          const extra = linked[d.id] || (linked[d.id] = new Set());
+          for (const o of group) if (o.id !== d.id) for (const l of o.labels || []) extra.add(l);
+        }
+      }
+      this._linked = Object.fromEntries(Object.entries(linked).map(([k, v]) => [k, [...v]]));
+      this._rendered = "";
+      this._render();
+    } catch (e) {
+      this._linked = {};
+    }
+  }
+
+  // Label ids for an entity: its own, its device's, then labels borrowed from a linked device.
+  _labelIds(entityId) {
+    const hass = this._hass;
+    const ent = hass.entities && hass.entities[entityId];
+    const dev = ent && ent.device_id && hass.devices && hass.devices[ent.device_id];
+    const linked = (dev && this._linked && this._linked[dev.id]) || [];
+    return [...((dev && dev.labels) || []), ...((ent && ent.labels) || []), ...linked];
   }
 
   // ---------- Data
@@ -296,23 +337,16 @@ class WoodbineFloorPlanCard extends HTMLElement {
   }
 
   _ownerFromLabels(entityId) {
-    const hass = this._hass;
     if (!this._ownerLabels) return null;
-    const ent = hass.entities && hass.entities[entityId];
-    const dev = ent && ent.device_id && hass.devices && hass.devices[ent.device_id];
-    for (const id of [...((dev && dev.labels) || []), ...((ent && ent.labels) || [])]) {
+    for (const id of this._labelIds(entityId)) {
       if (this._ownerLabels[id]) return this._ownerLabels[id];
     }
     return null;
   }
 
   _kindFromLabels(entityId) {
-    const hass = this._hass;
     if (!this._labels) return null;
-    const ent = hass.entities && hass.entities[entityId];
-    const dev = ent && ent.device_id && hass.devices && hass.devices[ent.device_id];
-    const ids = [...((dev && dev.labels) || []), ...((ent && ent.labels) || [])];
-    for (const id of ids) {
+    for (const id of this._labelIds(entityId)) {
       const n = String(this._labels[id] || "").toLowerCase();
       if (KIND_ICONS[n]) return n;
     }

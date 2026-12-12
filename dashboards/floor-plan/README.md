@@ -15,9 +15,13 @@ made-up house in `example-dashboard.yaml`.
   spot, on the floor picked by `z`. Coordinates are the ones in
   your `floors:` geometry (feet; x along the front, y toward the back, z above
   the main floor), the same frame you use for your Bluetooth proxy anchors.
-- **Colour = person, icon = kind.** Owner comes from the device name
-  ("Alex's iPhone"); kind from the Phone Pairing device label (Phone, Work
-  phone, Watch, Tablet; also Car, Trash can, Recycling), else guessed from the name.
+- **Colour = person, icon = kind.** Owner and colour come from the Phone
+  Pairing "Owner: <name>" label, kind from its kind label (Phone, Work
+  phone, Watch, Tablet; also Car, Trash can, Recycling). Bermuda makes its own
+  device for each phone, so the card also reads the labels of the Private BLE
+  Device device that shares its identifier (needs an admin user; otherwise
+  label the Bermuda device too). Without labels, owner and kind are guessed from
+  the device name ("Alex's iPhone").
 - **Still ring.** A dashed ring marks a device that hasn't moved for
   `still_after` minutes (15 by default): no room change, and its Bermuda
   distance (the device's Bermuda distance sensor) shifted less than `move_threshold`
