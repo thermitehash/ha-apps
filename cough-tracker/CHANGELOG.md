@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.5
+
+- Rides out a slow Home Assistant: when the door, shade or sound machine
+  can't be read for a moment, the last read (up to 1 minute old) is used
+  instead of pausing the room. After a minute without an answer the room
+  stops listening, as before.
+
 ## 0.1.4
 
 - Setup page: each room starts with **Choose a room**, a dropdown of your

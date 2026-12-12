@@ -213,6 +213,33 @@ async def test_gate_read_failure_closes_the_gate(tmp_path: Path) -> None:
     assert feed.opens == 0 and tracker.gate_is_open is False
 
 
+async def test_slow_home_assistant_reuses_the_last_read_for_a_minute(
+    tmp_path: Path,
+) -> None:
+    tracker, clock, _feed, _rec, states = make(
+        tmp_path, datetime(2026, 12, 7, 20, tzinfo=TZ)
+    )
+    states.update({DOOR: "off", SHADE: "closed", HATCH: "playing"})
+    await tracker.check_gate()
+    assert tracker.gate_is_open is True
+    good = tracker.read_gate
+
+    async def slow() -> dict[str, str]:
+        raise TimeoutError
+
+    tracker.read_gate = slow
+    clock.t += 45
+    await tracker.check_gate()
+    assert tracker.gate_is_open is True and tracker.status == "listening"
+    clock.t += 30  # 75 s since the last good read: fail closed
+    await tracker.check_gate()
+    assert tracker.gate_is_open is False
+    tracker.read_gate = good
+    await tracker.check_gate()
+    assert tracker.gate_is_open is True
+    await tracker._stop_listening(clock.t)
+
+
 async def test_two_rooms_are_independent(tmp_path: Path) -> None:
     options = parse_options(
         {
