@@ -25,6 +25,9 @@ from .sessions import NAP, NIGHT, Session, Store, classify, summarize
 _LOGGER = logging.getLogger(__name__)
 #: How often the gate entities are read.
 GATE_POLL_S = 15.0
+#: When Home Assistant is slow to answer, the last good read of the gate is
+#: used for this long; after that the gate counts as closed (fail closed).
+GATE_STALE_OK_S = 60.0
 #: How often the state topic is refreshed while nothing else changes.
 PUBLISH_EVERY_S = 60.0
 #: How often the session is saved while listening.
@@ -82,6 +85,8 @@ class Tracker:
         self._last_save = 0.0
         self._last_publish = 0.0
         self._lock = asyncio.Lock()
+        self._last_states: dict[str, str] = {}
+        self._last_read = float("-inf")
 
     # -- gate ---------------------------------------------------------------
 
@@ -93,10 +98,24 @@ class Tracker:
     async def _check_gate(self) -> None:
         try:
             states = await self.read_gate()
-        except Exception as err:  # noqa: BLE001 - any failure closes the gate
-            _LOGGER.warning("Couldn't read the gate entities: %s", err)
-            states = {}
+        except Exception as err:  # noqa: BLE001 - see below
+            states = None
+            error = err
         now = self.clock()
+        if states is not None:
+            self._last_states, self._last_read = states, now
+        elif now - self._last_read <= GATE_STALE_OK_S:
+            # A slow answer from Home Assistant: ride it out on the last good
+            # read rather than dropping the room for a moment.
+            _LOGGER.info(
+                "Couldn't read the gate entities (%s); using the read from %.0f s ago",
+                error,
+                now - self._last_read,
+            )
+            states = self._last_states
+        else:
+            _LOGGER.warning("Couldn't read the gate entities: %s", error)
+            states = {}
         if not self.store.detection:
             states = {}  # switched off: closed, whatever the room says
         is_open = gate_open(self.room.gate, states)
