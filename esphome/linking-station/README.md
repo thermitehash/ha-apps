@@ -91,6 +91,28 @@ and takes changes on `.../buttons/set` (any gesture key → action key, the
 hold times, or `{"reset": true}`) and `.../buttons/run` (`{"gesture": "double"}`
 runs that gesture's action once: the page's **Try it**). Last write wins.
 
+## Motion sensing (firmware 0.5.1)
+
+With `scan_mode: "0x05"` (motion sensing, what the Woodbine scanner uses)
+the M14 watches its camera image and turns on its light and laser when the
+scene changes enough. **Motion sensitivity** (a Configuration number on the
+device in Home Assistant, 1 to 5) sets how much change that takes:
+
+| Level | Behaviour |
+|---|---|
+| 1 | Needs the most motion: a product held up close. Fewest false wakes. |
+| 2 | **Firmware default (0.5.1+).** One step less sensitive than the M14's own default. |
+| 3 | The M14's factory default (what 0.5.0 and earlier used). |
+| 4–5 | Wakes on small changes: people walking past, light changing. |
+
+The firmware sends the level to the M14 (`21 61 44 LL`) at boot and
+whenever the number changes, so it takes effect immediately with no
+reflash, and the device remembers it across reboots. In auto mode
+(`0x02`) the M14 ignores it. The first-boot value comes from the
+`motion_sensitivity` substitution.
+
+If real scans start getting missed at level 1, go back to 2.
+
 ## Modes
 
 | | Kroger mode (default) | Link mode |
@@ -197,7 +219,8 @@ MQTT is used only for the linking topics. MQTT discovery is off, so the
 device's entities come from the native API as before (**Link mode**,
 **In-stock session**, **Last linked tag**, **Link result beep (unverified)**;
 0.5.0: the six **… action** selects, **Short hold time (s)**, **Long hold
-time (s)**, **Status check** and **RFID reader**).
+time (s)**, **Status check** and **RFID reader**; 0.5.1: **Motion
+sensitivity**).
 
 ### Print instructions and the HA script
 

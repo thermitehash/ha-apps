@@ -47,6 +47,11 @@ substitutions:
   scanner_trig_pin: GPIO7 # pulse-trigger mode only; unused in auto mode
   scanner_led_pin: GPIO8 # base illumination LED; driven by the M14 itself
   scan_mode: "0x02" # M14: 0x02 auto (continuous), 0x05 motion sensing
+  # Motion sensing only (scan_mode 0x05): how small a scene change wakes the
+  # light and laser, 1 (needs the most motion) to 5 (the least). M14 factory
+  # default is 3. This is the first-boot value of the "Motion sensitivity"
+  # number in HA; after that the number's saved value wins.
+  motion_sensitivity: "2"
   # U107 on the Grove port. If no tag is ever read, swap these two.
   u107_rx_pin: GPIO1 # Atom RX ← U107 TX
   u107_tx_pin: GPIO2 # Atom TX → U107 RX
@@ -61,14 +66,14 @@ substitutions:
   m14_beep_cmd: "0x21, 0x63, 0x42, 0x01"
   rgb_led_pin: GPIO35
   button_pin: GPIO41
-  firmware_version: "0.5.0"
+  firmware_version: "0.5.1"
 
 esphome:
   name: ${name}
   friendly_name: ${friendly_name}
   project:
     name: thermitehash.pantry_linking_station
-    version: "0.5.0"
+    version: "0.5.1"
   includes:
     - include/link_mode.h
   on_boot:
@@ -399,6 +404,20 @@ binary_sensor:
 
 number:
   - platform: template
+    id: motion_sensitivity_level
+    name: Motion sensitivity
+    icon: mdi:motion-sensor
+    min_value: 1
+    max_value: 5
+    step: 1
+    initial_value: ${motion_sensitivity}
+    optimistic: true
+    restore_value: true
+    entity_category: config
+    mode: slider
+    on_value:
+      - script.execute: send_motion_sensitivity
+  - platform: template
     id: short_hold_time
     name: Short hold time (s)
     icon: mdi:timer-outline
@@ -589,6 +608,8 @@ script:
           id: scanner_uart
           data: !lambda "return {0x21, 0x61, 0x41, ${scan_mode}};"
       - delay: 100ms
+      - script.execute: send_motion_sensitivity
+      - delay: 100ms
       - uart.write:
           id: scanner_uart
           data: [0x21, 0x63, 0x42, 0x01]
@@ -596,6 +617,19 @@ script:
       - uart.write:
           id: scanner_uart
           data: [0x21, 0x64, 0x82, 0x05, 0xDC]
+
+  # M14 "motion detection sensitivity" (21 61 44 LL, LL = 1..5; higher =
+  # reacts to smaller scene changes). Used only in motion sensing mode; the
+  # M14 ignores it otherwise, so it is sent in every mode.
+  - id: send_motion_sensitivity
+    then:
+      - uart.write:
+          id: scanner_uart
+          data: !lambda |-
+            int level = (int) id(motion_sensitivity_level).state;
+            if (level < 1 || level > 5) level = ${motion_sensitivity};
+            ESP_LOGI("scanner", "Motion sensitivity %d (1 = needs the most motion)", level);
+            return {0x21, 0x61, 0x44, (uint8_t) level};
 
   # ---- Kroger mode (unchanged) ------------------------------------------
   - id: send_scan
