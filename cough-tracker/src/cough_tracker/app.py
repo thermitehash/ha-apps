@@ -81,17 +81,24 @@ class Tracker:
         self._peaks: deque[tuple[float, float]] = deque()
         self._last_save = 0.0
         self._last_publish = 0.0
+        self._lock = asyncio.Lock()
 
     # -- gate ---------------------------------------------------------------
 
     async def check_gate(self) -> None:
         """Read the gate entities and start, pause or end listening."""
+        async with self._lock:
+            await self._check_gate()
+
+    async def _check_gate(self) -> None:
         try:
             states = await self.read_gate()
         except Exception as err:  # noqa: BLE001 - any failure closes the gate
             _LOGGER.warning("Couldn't read the gate entities: %s", err)
             states = {}
         now = self.clock()
+        if not self.store.detection:
+            states = {}  # switched off: closed, whatever the room says
         is_open = gate_open(self.room.gate, states)
         # A started session (listening, or paused within the grace) carries
         # on while the keep-listening conditions hold, even if the gate
@@ -130,6 +137,39 @@ class Tracker:
             ):
                 await self._finish(now)
         await self.publish_state(force=self.status != status_before)
+
+    async def set_detection(self, payload: str) -> None:
+        """Handle the room's Cough detection switch (``ON``/``OFF``)."""
+        on = payload.upper() == "ON"
+        if payload.upper() not in ("ON", "OFF"):
+            _LOGGER.warning("%s: ignored detection command %r", self.room.name, payload)
+            return
+        async with self._lock:
+            await self._set_detection(on)
+        if on:
+            await self.check_gate()
+
+    async def _set_detection(self, on: bool) -> None:
+        if on != self.store.detection:
+            _LOGGER.info(
+                "%s: cough detection turned %s", self.room.name, "on" if on else "off"
+            )
+            self.store.detection = on
+            self.store.save()
+        if not on:
+            # Off means off: stop now and close the night or nap now.
+            now = self.clock()
+            await self._stop_listening(now)
+            if self.store.current is not None:
+                await self._finish(now)
+            await self.publish_state(force=True)
+        await self.publish_detection()
+
+    async def publish_detection(self) -> None:
+        """Publish the switch state."""
+        await self.publisher.publish(
+            self.topics.detection, b"ON" if self.store.detection else b"OFF"
+        )
 
     async def _start_listening(self, now: float) -> None:
         if self.store.current is None:
@@ -295,6 +335,7 @@ class Tracker:
     async def run(self, stop: asyncio.Event) -> None:
         """Poll the gate until ``stop`` is set."""
         await self.publish_history()
+        await self.publish_detection()
         await self.publish_state(force=True)
         try:
             while not stop.is_set():

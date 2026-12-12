@@ -14,6 +14,7 @@ sneezes can occasionally count.
 
 | Entity | Meaning |
 |---|---|
+| Cough detection | Switch: off never listens (e.g. once the child is better) |
 | Listening | On while the room is being heard |
 | Status | idle, listening, paused (gate broke briefly), stream_error |
 | Coughs this session | Tonight's (or this nap's) count so far |

@@ -4,7 +4,9 @@ blueprint:
     One notification when a room's night ends: coughs, episodes, coughs per
     hour, longest quiet stretch, busiest hour and the change from the night
     before. Optionally the same report goes to a group of phones at the same
-    time. Counts only; a trend, not medical advice.
+    time. After several quiet nights in a row, you alone also get a
+    suggestion to switch the room's cough detection off. Counts only; a
+    trend, not medical advice.
   domain: automation
   source_url: https://github.com/thermitehash/ha-apps/blob/main/cough-tracker/blueprints/morning-summary.yaml
   input:
@@ -36,6 +38,28 @@ blueprint:
       default: ""
       selector:
         text:
+    quiet_nights:
+      name: Quiet nights before suggesting "off"
+      description: >-
+        After this many nights in a row at or under the rate below, you (not
+        the group) get a suggestion to turn the room's cough detection off.
+        0 never suggests it.
+      default: 3
+      selector:
+        number:
+          min: 0
+          max: 14
+          mode: box
+    quiet_rate:
+      name: Quiet night rate (coughs per hour)
+      description: A night at or under this many coughs per hour counts as quiet.
+      default: 1
+      selector:
+        number:
+          min: 0
+          max: 20
+          step: 0.1
+          mode: box
 
 mode: single
 
@@ -57,6 +81,8 @@ conditions:
 
 variables:
   group_input: !input group_notify_actions
+  quiet_nights: !input quiet_nights
+  quiet_rate: !input quiet_rate
 
 actions:
   - variables:
@@ -77,6 +103,16 @@ actions:
       group: >-
         {{ group_input.split(',') | map('trim') | select('match', '^notify[.]')
            | list }}
+      quiet_run: >-
+        {% set n = quiet_nights | int(0) %}
+        {% set last = recent[-n:] if n > 0 else [] %}
+        {{ n > 0 and last | count == n
+           and last | rejectattr('coughs_per_hour', 'le', quiet_rate | float(0))
+                    | list | count == 0 }}
+      suggestion: >-
+        {{ quiet_nights | int(0) }} quiet nights in a row (at or under
+        {{ quiet_rate }} coughs per hour). If they're better, switch Cough
+        detection off on the room page; switch it back on when they're sick.
   - alias: Summary to you
     action: !input notify_action
     data:
@@ -91,3 +127,12 @@ actions:
           data:
             title: !input title
             message: "{{ message }}"
+  - alias: Suggest switching detection off (you only)
+    if:
+      - condition: template
+        value_template: "{{ quiet_run }}"
+    then:
+      - action: !input notify_action
+        data:
+          title: Cough detection still needed?
+          message: "{{ suggestion }}"

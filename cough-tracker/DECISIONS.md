@@ -67,3 +67,14 @@
     the room; a shade can be opened on a timer while she sleeps. Ending
     still waits the pause grace, so a quick check-in with the door closed
     again carries on the same session.
+18. **On/off is an MQTT switch the app owns**, not an app option or an
+    input_boolean: it appears on the room's device with no extra setup,
+    works for every room, and needs no app restart. Its state is saved
+    with the room's sessions. Off ends the running session at once
+    (rather than after the pause grace) because "off" should mean the
+    microphone stops now; that night's summary still goes out.
+19. **"Barely any coughs" = at or under 1 cough per hour for 3 nights in a
+    row**, both inputs. Per hour, not per night, so a short night doesn't
+    look quiet. The suggestion goes to you only, never the group, and is
+    a suggestion: nothing switches off by itself (a child can relapse,
+    and an automatic off would miss it).

@@ -91,13 +91,25 @@ covers. Expect under-counting; compare nights with each other.
 `longest_quiet_minutes`, `possible_coughs`, `last_cough`, `hourly`
 (`[["19:00", 3], ...]`) and `recent` (last 14 nights).
 
+## Switching a room off
+
+Each room has a **Cough detection** switch
+(`switch.cough_tracker_<room>_detection`). Off never listens, whatever the
+room's conditions; switching it off mid-session ends that night or nap at
+once (so its summary goes out). It stays off across restarts and updates
+until you switch it on. Put it on the room's dashboard page for a one-tap
+toggle (the example card below has it at the top).
+
 ## Morning summary and dashboard
 
 - [`blueprints/morning-summary.yaml`](blueprints/morning-summary.yaml):
   sends one notification when a night ends. To send the same report to
   other phones automatically, fill in **Group notify actions**, for example
   `notify.mobile_app_phone_a, notify.mobile_app_phone_b` (or one notify
-  group). Leave it empty to keep it to yourself.
+  group). Leave it empty to keep it to yourself. After **Quiet nights**
+  (3) nights in a row at or under **Quiet night rate** (1 cough an hour),
+  you alone also get a suggestion to switch the room's cough detection
+  off; set Quiet nights to 0 to never be asked.
 - [`dashboards/cough-tracker-card.yaml`](dashboards/cough-tracker-card.yaml):
   tonight's numbers, a table of the last 14 nights, coughs per night and per hour.
 - [`dashboards/cough-graph-card.js`](dashboards/cough-graph-card.js): a live

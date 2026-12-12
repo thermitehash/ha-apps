@@ -67,7 +67,6 @@ async def run() -> None:
             )
 
     link = MqttLink(mqtt_settings, on_connect)
-    link.start()
 
     def make_tracker(room: Room) -> Tracker:
         async def read_gate() -> dict[str, str]:
@@ -100,6 +99,9 @@ async def run() -> None:
         )
 
     trackers = [make_tracker(room) for room in options.rooms]
+    for tracker in trackers:
+        link.on_command(tracker.topics.detection_set, tracker.set_detection)
+    link.start()
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):

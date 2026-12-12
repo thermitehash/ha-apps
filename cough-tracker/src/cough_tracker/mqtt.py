@@ -17,6 +17,7 @@ from .discovery import AVAILABILITY_TOPIC, HA_STATUS_TOPIC
 
 _LOGGER = logging.getLogger(__name__)
 ConnectHandler = Callable[[], Awaitable[None]]
+CommandHandler = Callable[[str], Awaitable[None]]
 
 
 class MqttLink:
@@ -39,7 +40,12 @@ class MqttLink:
         self._last: dict[str, bytes] = {}
         self._task: asyncio.Task[None] | None = None
         self._stopping = asyncio.Event()
+        self._commands: dict[str, CommandHandler] = {}
         self.connected = asyncio.Event()
+
+    def on_command(self, topic: str, handler: CommandHandler) -> None:
+        """Call ``handler`` with the text of each message on ``topic``."""
+        self._commands[topic] = handler
 
     def start(self) -> None:
         """Connect in the background."""
@@ -95,6 +101,8 @@ class MqttLink:
                     self._client = client
                     failures = 0
                     await client.subscribe(HA_STATUS_TOPIC, qos=1)
+                    for topic in self._commands:
+                        await client.subscribe(topic, qos=1)
                     await client.publish(
                         AVAILABILITY_TOPIC, b"online", qos=1, retain=True
                     )
@@ -106,12 +114,12 @@ class MqttLink:
                     self.connected.set()
                     await self._replay(client)
                     async for message in client.messages:
-                        if (
-                            str(message.topic) == HA_STATUS_TOPIC
-                            and message.payload == b"online"
-                        ):
+                        topic = str(message.topic)
+                        if topic == HA_STATUS_TOPIC and message.payload == b"online":
                             # Core restarted: discovery and states again.
                             await self._replay(client)
+                        elif topic in self._commands:
+                            await self._command(topic, message.payload)
             except aiomqtt.MqttError as err:
                 if self._stopping.is_set():
                     break
@@ -123,6 +131,17 @@ class MqttLink:
             delay = min(self.max_backoff, 2.0 ** min(failures, 6))
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._stopping.wait(), delay)
+
+    async def _command(self, topic: str, payload: Any) -> None:
+        text = (
+            payload.decode(errors="replace")
+            if isinstance(payload, bytes | bytearray)
+            else str(payload)
+        )
+        try:
+            await self._commands[topic](text.strip())
+        except Exception:
+            _LOGGER.exception("Error handling %s", topic)
 
     async def _replay(self, client: aiomqtt.Client) -> None:
         try:

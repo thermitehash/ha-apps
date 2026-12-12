@@ -28,3 +28,11 @@ def test_trend_sensors_keep_long_term_statistics() -> None:
         "coughs_last_hour",
     ):
         assert comps[key]["state_class"] == "measurement"
+
+
+def test_detection_switch() -> None:
+    sw = discovery_payload("0.1.3", "r", "R")["components"]["detection"]
+    assert sw["p"] == "switch"
+    assert sw["default_entity_id"] == "switch.cough_tracker_r_detection"
+    assert sw["state_topic"] == Topics("r").detection
+    assert sw["command_topic"] == Topics("r").detection_set

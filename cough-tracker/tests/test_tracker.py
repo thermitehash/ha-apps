@@ -326,3 +326,39 @@ async def test_without_keep_listening_the_whole_gate_is_needed(
     states[HATCH] = "idle"
     await tracker.check_gate()
     assert tracker.status == "paused"
+
+
+async def test_detection_switch_off_ends_now_and_stays_off(tmp_path: Path) -> None:
+    tracker, clock, feed, rec, states = make(
+        tmp_path, datetime(2026, 12, 8, 19, tzinfo=TZ), keep_listening=f"{DOOR}=off"
+    )
+    states.update(OPEN)
+    await tracker.check_gate()
+    await asyncio.sleep(0.01)
+    await push(tracker, feed, clock, [0.8, 0.0])
+    assert tracker.status == "listening"
+
+    clock.t += 600
+    await tracker.set_detection("OFF")
+    assert tracker.store.current is None and tracker.status == "idle"
+    assert rec.last[T.detection] == b"OFF"
+    assert rec.last[LAST_NIGHT_TOPIC]["coughs"] == 1
+    clock.t += 60
+    await tracker.check_gate()
+    assert tracker.store.current is None and feed.opens == 1
+
+    # Survives a restart.
+    assert Store(tmp_path / "s.json", 90).detection is False
+
+    await tracker.set_detection("ON")
+    await asyncio.sleep(0.01)
+    assert rec.last[T.detection] == b"ON"
+    assert tracker.status == "listening" and feed.opens == 2
+
+
+async def test_detection_ignores_junk(tmp_path: Path) -> None:
+    tracker, _clock, _feed, rec, _states = make(
+        tmp_path, datetime(2026, 12, 8, 19, tzinfo=TZ)
+    )
+    await tracker.set_detection("maybe")
+    assert tracker.store.detection is True and T.detection not in rec.last

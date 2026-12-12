@@ -8,6 +8,13 @@
   sound machine turns off. A door check-in still pauses it as before; the
   night ends, and the morning summary is sent, when the door has been open
   for the pause grace (10 minutes).
+- New **Cough detection** switch per room: off never listens; switching
+  it off mid-session ends it at once. Remembered across restarts. The
+  example dashboard card has it at the top.
+- Morning summary: after several quiet nights in a row (default 3 nights
+  at or under 1 cough an hour), you (not the group) also get a suggestion
+  to switch detection off. New inputs *Quiet nights* (0 = never) and
+  *Quiet night rate*.
 - Morning summary no longer re-sends last night's report when the app or
   Home Assistant restarts (the sensor coming back from unavailable is not a
   new night).

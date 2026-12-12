@@ -3,6 +3,13 @@
 type: vertical-stack
 cards:
   - type: tile
+    entity: switch.cough_tracker_nursery_detection
+    name: Cough detection
+    vertical: false
+    features_position: inline
+    features:
+      - type: toggle
+  - type: tile
     entity: binary_sensor.cough_tracker_nursery_listening
     name: Listening
     vertical: false
