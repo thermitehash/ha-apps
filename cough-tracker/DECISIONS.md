@@ -93,3 +93,22 @@
     camera.
 23. **Plain HTML, no build step.** One file served by the app; light and
     dark follow the device setting (ingress pages don't get HA themes).
+24. **ESPHome microphones stream raw PCM over UDP** (0.1.4), using ESPHome's
+    own `udp` component: no custom firmware code beyond a small lambda,
+    nothing to compress or decode, and the app needs no ffmpeg for it.
+    Same 16 kHz mono 16-bit format the model already takes.
+25. **The app switches the device on and off** (a template switch,
+    "Cough Tracker stream", restore ALWAYS_OFF), so sound only crosses the
+    network while the room's conditions hold, the same rule as cameras.
+26. **Devices are matched by address, not by name.** After the app turns a
+    room's switch on, the first new sender is that room's device; rooms
+    open one at a time so two can't swap. No names or keys to type: the
+    setup page is one dropdown (Heather: keep setup easy). Other senders
+    are dropped unread.
+27. **Voice PE: no way to turn off the XMOS processing from ESPHome.** The
+    package streams one processed channel (the wake word's, channel 1, gain
+    4) and exposes the channel and gain as substitutions; the peak-score
+    sensor shows whether coughs survive. The ATOM Echo's PDM microphone is
+    unprocessed.
+28. **ATOM Echos already ordered stay noise meters**; this only adds the
+    option. A spare one, or the spare Voice, can be a cough microphone.

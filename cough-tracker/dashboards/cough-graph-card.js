@@ -11,11 +11,13 @@
  * Reads the entity's attributes (slots, slot_start, slot_minutes, gaps) and
  * the room's _status and _coughs_last_hour sensors. Needs Cough Tracker 0.1.1+.
  *
- * Cough Tracker 0.1.3+ registers this file itself when it starts, so it shows
+ * Cough Tracker 0.1.4+ registers this file itself when it starts, so it shows
  * up as "Cough graph" in the card picker; the editor picks the room from a
  * dropdown.
  */
-const VERSION = "0.1.3";
+// One scope, so a second copy (module or classic script) never clashes.
+(() => {
+const VERSION = "0.1.4";
 const H = 170;
 const PAD = { l: 26, r: 8, t: 12, b: 24 };
 
@@ -246,3 +248,4 @@ if (!customElements.get("cough-graph-card")) {
   });
   console.info(`%c cough-graph-card ${VERSION} `, "background:#ef6c00;color:#fff");
 }
+})();

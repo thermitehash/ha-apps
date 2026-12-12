@@ -14,7 +14,7 @@ together can't swap. Packets from anywhere else are dropped unread.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 import contextlib
 import logging
 
@@ -155,7 +155,7 @@ class MicServer(asyncio.DatagramProtocol):
 
 async def mic_windows(
     server: MicServer, room: str, switch: str
-) -> AsyncIterator[npt.NDArray[np.float32]]:
+) -> AsyncGenerator[npt.NDArray[np.float32]]:
     """Open the room's microphone, yield windows, switch it off when done."""
     stream = await server.open(room, switch)
     try:

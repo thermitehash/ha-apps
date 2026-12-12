@@ -19,6 +19,10 @@ crash reports, and no servers of ours.
 - It asks the camera for the **audio track only**. The audio is decoded
   into memory one second at a time, scored by a sound model running on your
   Home Assistant host, and discarded at once.
+- With an ESPHome microphone instead of a camera, the device sends sound
+  only while the app has switched it on (only while the room's conditions
+  hold), straight to the app on your Home Assistant host over your local
+  network. It is handled the same way: scored in memory and discarded.
 - Video is never requested over RTSP. If you use a camera entity instead of
   an RTSP URL, Home Assistant's own stream includes video, which the app
   discards without decoding.

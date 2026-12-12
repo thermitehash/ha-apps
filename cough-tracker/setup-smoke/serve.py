@@ -24,12 +24,19 @@ OPTIONS = {
             "camera_entity": "camera.nursery_high",
             "gate": "binary_sensor.nursery_door=off, cover.nursery_shade=closed, "
             "media_player.nursery_sound_machine=playing",
+            "keep_listening": "binary_sensor.nursery_door=off",
         },
         {
             "name": "Kid's Room",
             "enabled": False,
             "stream_url": "rtsp://192.0.2.10:7447/sample",
             "gate": "binary_sensor.kids_door=off",
+        },
+        {
+            "name": "Playroom",
+            "enabled": True,
+            "microphone": "switch.playroom_mic_cough_tracker_stream",
+            "gate": "binary_sensor.hall_motion=off",
         },
     ],
     "cough_threshold": 0.25,
@@ -58,6 +65,14 @@ STATES = [
     _s("binary_sensor.kids_door", "on", "Kid's room door", device_class="door"),
     _s("binary_sensor.hall_motion", "off", "Hall motion", device_class="motion"),
     _s("cover.nursery_shade", "closed", "Nursery shade"),
+    _s(
+        "switch.playroom_mic_cough_tracker_stream",
+        "off",
+        "Playroom Mic Cough Tracker stream",
+    ),
+    _s(
+        "switch.den_voice_cough_tracker_stream", "off", "Den Voice Cough Tracker stream"
+    ),
     _s("media_player.nursery_sound_machine", "idle", "Nursery sound machine"),
     _s("light.nursery_lamp", "off", "Nursery lamp"),
     _s(

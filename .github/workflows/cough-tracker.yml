@@ -5,10 +5,12 @@ on:
     branches: [main]
     paths:
       - "cough-tracker/**"
+      - "esphome/cough-mic/**"
       - ".github/workflows/cough-tracker.yml"
   pull_request:
     paths:
       - "cough-tracker/**"
+      - "esphome/cough-mic/**"
       - ".github/workflows/cough-tracker.yml"
   workflow_dispatch:
 
@@ -153,3 +155,29 @@ jobs:
           docker logs ct > /tmp/ct.log 2>&1
           tail -5 /tmp/ct.log
           grep -q "Cough Tracker stopped" /tmp/ct.log
+
+  esphome-mics:
+    name: ESPHome microphones (ATOM Echo compile, Voice PE config)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: esphome/cough-mic/tests
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: pip install esphome==2026.11.1
+      - name: Secrets for the check
+        run: |
+          sed "s|PASTE-YOUR-GENERATED-KEY-HERE|$(openssl rand -base64 32)|" \
+            ../secrets.yaml.example > secrets.yaml
+      - name: Validate both configs
+        run: |
+          esphome config atom-echo-ci.yaml > /dev/null
+          esphome config voice-pe-ci.yaml > /dev/null
+      - name: Compile ATOM Echo firmware
+        run: esphome compile atom-echo-ci.yaml
+      - name: Compile Voice PE firmware
+        run: esphome compile voice-pe-ci.yaml

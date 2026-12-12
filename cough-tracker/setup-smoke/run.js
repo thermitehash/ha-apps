@@ -37,13 +37,17 @@ fs.mkdirSync(shots, { recursive: true });
           rooms: document.querySelectorAll("[data-room]").length,
           entitySelects: document.querySelectorAll('select[aria-label="Entity"]').length,
           cameraSelects: document.querySelectorAll('select[aria-label="Camera"]').length,
+          micSelects: document.querySelectorAll('select[aria-label="Microphone"]').length,
+          micName: document.querySelector('select[aria-label="Microphone"]')?.selectedOptions[0]?.textContent,
+          keepNow: document.querySelector('[data-room="0"] [data-cond="k0"]').textContent,
           typedEntity: typedEntity.length,
           leak: html.includes("192.0.2.10"),
           verdict: document.querySelector('[data-verdict="0"]').textContent,
-          doorNow: document.querySelector('[data-room="0"] [data-cond="0"]').textContent,
+          doorNow: document.querySelector('[data-room="0"] [data-cond="g0"]').textContent,
         };
       });
-      const ok = !errs.length && r.sw <= 390 && r.rooms === 2 && r.entitySelects === 4 && r.cameraSelects === 1 &&
+      const ok = !errs.length && r.sw <= 390 && r.rooms === 3 && r.entitySelects === 6 && r.cameraSelects === 1 && r.micSelects === 1 &&
+        r.micName === "Playroom Mic" && r.keepNow.includes("Closed") &&
         r.typedEntity === 0 && !r.leak && r.verdict.includes("Nursery sound machine") && r.doorNow.includes("Closed");
       failed ||= !ok;
       console.log(`${theme}: ${ok ? "OK" : "FAIL"}`, errs, JSON.stringify(r));
@@ -56,19 +60,22 @@ fs.mkdirSync(shots, { recursive: true });
     const room = p.locator('[data-room="0"]');
     await room.locator('select[aria-label="State"]').nth(2).selectOption("idle");
     await p.waitForSelector('[data-verdict="0"].ok');
-    await room.getByText("+ Add a condition").click();
+    await room.getByText("+ Add a condition").first().click();
     await room.locator('input[type=search]').nth(4).fill("lamp");
     await room.locator('select[aria-label="Entity"]').nth(3).selectOption("light.nursery_lamp");
     await room.locator('select[aria-label="State"]').nth(3).selectOption("off");
+    await p.locator('[data-room="2"] select[aria-label="Microphone"]').selectOption("switch.den_voice_cough_tracker_stream");
     await p.getByText("Save and restart").click();
     await p.waitForSelector(".msg.ok");
     await p.screenshot({ path: path.join(shots, "setup-saved-390-light.png") });
     const saved = JSON.parse(fs.readFileSync(out, "utf8"));
     const gate = saved.rooms[0].gate;
     const keepStream = saved.rooms[1].stream_url === "rtsp://192.0.2.10:7447/sample";
-    const saveOk = gate.includes("media_player.nursery_sound_machine=idle") && gate.includes("light.nursery_lamp=off") && keepStream;
+    const keep = saved.rooms[0].keep_listening === "binary_sensor.nursery_door=off";
+    const mic = saved.rooms[2].microphone === "switch.den_voice_cough_tracker_stream" && !saved.rooms[2].camera_entity;
+    const saveOk = gate.includes("media_player.nursery_sound_machine=idle") && gate.includes("light.nursery_lamp=off") && keepStream && keep && mic;
     failed ||= !saveOk;
-    console.log(`save: ${saveOk ? "OK" : "FAIL"}`, gate, `stream kept: ${keepStream}`);
+    console.log(`save: ${saveOk ? "OK" : "FAIL"}`, gate, `stream kept: ${keepStream}`, `keep: ${keep}`, `mic: ${mic}`);
   } finally {
     await b.close();
     server.kill();

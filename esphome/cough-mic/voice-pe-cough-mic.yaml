@@ -1,0 +1,68 @@
+# Cough Tracker microphone add-on for the Home Assistant Voice (Preview
+# Edition). Add it as a second package to the Voice's own ESPHome config
+# (see voice-pe.example.yaml); the Voice keeps working as a voice assistant.
+#
+# Adds a "Cough Tracker stream" switch. While Cough Tracker has it on (only
+# while the room's conditions hold), the Voice sends raw 16 kHz mono 16-bit
+# sound from one of its two processed microphone channels to the app's UDP
+# port. Nothing is recorded on the device.
+#
+# Caveat: the Voice's audio chip (XMOS) cleans the sound for speech (echo
+# cancellation, noise suppression, automatic gain) before ESPHome sees it,
+# and ESPHome has no setting to turn that off. Coughs may come out quieter
+# or clipped. Check the app's "Peak cough score" sensor with a few test
+# coughs; if they stay low, try cough_channel "0" or a higher cough_gain.
+
+substitutions:
+  # Home Assistant's IP address on your network (Settings > System > Network).
+  cough_tracker_host: 192.168.1.2
+  cough_tracker_port: "41200"
+  # 1 = the channel the wake word listens to, 0 = the other processed one.
+  cough_channel: "1"
+  # Same gain the Voice's wake word uses on that channel.
+  cough_gain: "4"
+
+wifi:
+  power_save_mode: none
+
+microphone:
+  - id: !extend i2s_mics
+    on_data:
+      - if:
+          condition:
+            switch.is_on: cough_tracker_stream
+          then:
+            - udp.write:
+                id: cough_tracker_udp
+                data: !lambda |-
+                  // 32-bit stereo frames in, one channel as 16-bit mono out.
+                  std::vector<uint8_t> out;
+                  out.reserve(x.size() / 4);
+                  for (size_t i = 0; i + 8 <= x.size(); i += 8) {
+                    int32_t s;
+                    memcpy(&s, &x[i + 4 * ${cough_channel}], 4);
+                    int32_t v = (s >> 16) * ${cough_gain};
+                    if (v > 32767) v = 32767;
+                    if (v < -32768) v = -32768;
+                    out.push_back(v & 0xff);
+                    out.push_back((v >> 8) & 0xff);
+                  }
+                  return out;
+
+udp:
+  - id: cough_tracker_udp
+    addresses: ["${cough_tracker_host}"]
+    port: ${cough_tracker_port}
+
+switch:
+  # Cough Tracker finds the device by this name and turns it on and off.
+  # The Voice's microphones already run for the wake word; this only makes
+  # sure they are on while streaming.
+  - platform: template
+    id: cough_tracker_stream
+    name: Cough Tracker stream
+    icon: mdi:account-voice
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    on_turn_on:
+      - microphone.capture: i2s_mics

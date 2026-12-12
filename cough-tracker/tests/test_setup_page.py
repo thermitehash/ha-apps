@@ -176,3 +176,36 @@ async def test_only_the_ingress_proxy_may_connect(tmp_path: Path) -> None:
         assert (await client.get("/api/state")).status == 403
     finally:
         await client.close()
+
+
+def test_merge_keeps_keep_listening_and_microphone() -> None:
+    sent = {
+        "rooms": [
+            {
+                "name": "Playroom",
+                "gate": "binary_sensor.door=off",
+                "keep_listening": "binary_sensor.door=off",
+                "microphone": "switch.playroom_mic_cough_tracker_stream",
+                "clear_stream_url": True,
+            }
+        ]
+    }
+    room = merge_options({}, sent)["rooms"][0]
+    assert room["keep_listening"] == "binary_sensor.door=off"
+    assert room["microphone"] == "switch.playroom_mic_cough_tracker_stream"
+    assert "camera_entity" not in room and "stream_url" not in room
+
+
+def test_microphones_are_listed_by_device_name() -> None:
+    lists = entity_lists(
+        [
+            {
+                "entity_id": "switch.playroom_mic_cough_tracker_stream",
+                "state": "off",
+                "attributes": {"friendly_name": "Playroom Mic Cough Tracker stream"},
+            },
+            {"entity_id": "switch.lamp", "state": "on", "attributes": {}},
+        ]
+    )
+    assert [m["name"] for m in lists["microphones"]] == ["Playroom Mic"]
+    assert [e["entity_id"] for e in lists["entities"]] == ["switch.lamp"]

@@ -45,7 +45,7 @@ details summary{cursor:pointer;color:var(--muted);font-size:14px}
 <body>
 <main>
   <h1>Cough Tracker setup</h1>
-  <p class="lead">Each room listens only while every condition below is true. Counts only: no audio or video is kept.</p>
+  <p class="lead">Each room starts listening only when every condition below is true. Counts only: no audio or video is kept.</p>
   <div id="rooms"></div>
   <button class="link" id="add-room" type="button">+ Add a room</button>
   <div class="card">
@@ -116,18 +116,23 @@ function stateChoices(entityId, saved) {
 }
 
 // Entity dropdown with a filter box (long lists are hard to scroll on a phone).
-function entityPicker(value, onChange, {cameras = false} = {}) {
-  const list = cameras ? model.cameras : model.entities;
-  const filter = el("input", {type: "search", placeholder: cameras ? "Filter cameras" : "Filter by name", ariaLabel: "Filter"});
-  const select = el("select", {ariaLabel: cameras ? "Camera" : "Entity"});
+const KINDS = {
+  entities: {filter: "Filter by name", label: "Entity", choose: "Choose a device…"},
+  cameras: {filter: "Filter cameras", label: "Camera", choose: "Choose a camera…", group: "Cameras"},
+  microphones: {filter: "Filter microphones", label: "Microphone", choose: "Choose a microphone…", group: "Microphones"},
+};
+function entityPicker(value, onChange, {kind = "entities"} = {}) {
+  const list = model[kind]; const k = KINDS[kind];
+  const filter = el("input", {type: "search", placeholder: k.filter, ariaLabel: "Filter"});
+  const select = el("select", {ariaLabel: k.label});
   const fill = () => {
     const q = filter.value.trim().toLowerCase(); select.textContent = "";
-    select.append(el("option", {value: "", textContent: cameras ? "Choose a camera…" : "Choose a device…"}));
+    select.append(el("option", {value: "", textContent: k.choose}));
     const groups = new Map();
     for (const e of list) {
       if (q && !(`${e.name} ${e.entity_id}`.toLowerCase().includes(q)) && e.entity_id !== value) continue;
       const d = e.entity_id.split(".")[0];
-      if (!groups.has(d)) groups.set(d, el("optgroup", {label: DOMAIN_NAMES[d] || (cameras ? "Cameras" : d)}));
+      if (!groups.has(d)) groups.set(d, el("optgroup", {label: k.group || DOMAIN_NAMES[d] || d}));
       groups.get(d).append(el("option", {value: e.entity_id, textContent: e.name}));
     }
     if (value && !byId.has(value)) select.append(el("option", {value, textContent: `${value} (not found)`}));
@@ -140,8 +145,8 @@ function entityPicker(value, onChange, {cameras = false} = {}) {
   return el("div", {className: "pick"}, filter, select);
 }
 
-function conditionRow(room, cond, idx, redraw) {
-  const now = el("div", {className: "now", dataset: {cond: idx}});
+function conditionRow(list, cond, idx, redraw, tag) {
+  const now = el("div", {className: "now", dataset: {cond: tag + idx}});
   const stateSel = el("select", {ariaLabel: "State"});
   const fillStates = () => {
     stateSel.textContent = "";
@@ -157,7 +162,7 @@ function conditionRow(room, cond, idx, redraw) {
   op.value = cond.negate ? "!=" : "=";
   op.addEventListener("change", () => { cond.negate = op.value === "!="; changed(); });
   const remove = el("button", {className: "x", type: "button", textContent: "×", title: "Remove condition", ariaLabel: "Remove condition"});
-  remove.addEventListener("click", () => { room.conds.splice(idx, 1); redraw(); changed(); });
+  remove.addEventListener("click", () => { list.splice(idx, 1); redraw(); changed(); });
   const picker = entityPicker(cond.entity_id, (v) => { cond.entity_id = v; cond.state = ""; fillStates(); changed(); });
   fillStates();
   return el("div", {className: "cond"}, picker, el("div", {className: "rule"}, op, stateSel, remove), now);
@@ -175,29 +180,43 @@ function roomCard(room, i) {
     del.addEventListener("click", () => { model.rooms.splice(i, 1); render(); changed(); });
     card.append(el("div", {className: "row"}, el("div", {className: "grow"}, name), el("label", {className: "toggle"}, enabled, "On"), del));
 
-    // Audio source: camera dropdown, or an RTSP address (not an entity).
-    const useRtsp = room.useRtsp;
+    // Audio source: camera dropdown, an ESPHome microphone dropdown, or an
+    // RTSP address (not an entity).
     const seg = el("div", {className: "seg"});
-    for (const [label, rtsp] of [["Camera", false], ["RTSP stream", true]]) {
-      const b = el("button", {type: "button", textContent: label, className: useRtsp === rtsp ? "on" : ""});
-      b.addEventListener("click", () => { room.useRtsp = rtsp; draw(); changed(); });
+    for (const [label, source] of [["Camera", "camera"], ["Microphone", "mic"], ["RTSP", "rtsp"]]) {
+      const b = el("button", {type: "button", textContent: label, className: room.source === source ? "on" : ""});
+      b.addEventListener("click", () => { room.source = source; draw(); changed(); });
       seg.append(b);
     }
     card.append(el("label", {className: "f", textContent: "Listen through"}), seg);
-    if (useRtsp) {
+    if (room.source === "mic") {
+      card.append(el("div", {style: "margin-top:8px"}, entityPicker(room.microphone, (v) => { room.microphone = v; changed(); }, {kind: "microphones"})));
+      card.append(el("div", {className: "hint", textContent: model.microphones.length
+        ? "An ATOM Echo or Home Assistant Voice set up for Cough Tracker. It only sends sound while this room is listening."
+        : "No microphones yet. Set up an ATOM Echo or Home Assistant Voice for Cough Tracker in ESPHome (see the app's Documentation tab); it then appears here."}));
+    } else if (room.source === "rtsp") {
       const url = el("input", {type: "password", value: room.stream_url || "", autocomplete: "off",
         placeholder: room.stream_url_set ? "Saved (hidden). Type to replace." : "rtsp://…", ariaLabel: "RTSP address"});
       url.addEventListener("input", () => { room.stream_url = url.value; changed(); });
       card.append(el("div", {style: "margin-top:8px"}, url), el("div", {className: "hint", textContent: "Lighter than the camera entity. In UniFi Protect: camera → Settings → Advanced → RTSP, Low."}));
     } else {
-      card.append(el("div", {style: "margin-top:8px"}, entityPicker(room.camera_entity, (v) => { room.camera_entity = v; changed(); }, {cameras: true})));
+      card.append(el("div", {style: "margin-top:8px"}, entityPicker(room.camera_entity, (v) => { room.camera_entity = v; changed(); }, {kind: "cameras"})));
     }
 
-    card.append(el("label", {className: "f", textContent: "Listen only while"}));
-    room.conds.forEach((c, j) => card.append(conditionRow(room, c, j, draw)));
+    card.append(el("label", {className: "f", textContent: "Start listening when"}));
+    room.conds.forEach((c, j) => card.append(conditionRow(room.conds, c, j, draw, "g")));
     const add = el("button", {className: "link", type: "button", textContent: "+ Add a condition"});
     add.addEventListener("click", () => { room.conds.push({entity_id: "", state: "", negate: false}); draw(); });
     card.append(add, el("div", {className: "verdict", dataset: {verdict: i}, textContent: "Checking…"}));
+
+    // Optional: once started, keep listening while these hold (e.g. door closed).
+    card.append(el("label", {className: "f", textContent: "Once started, keep listening while (optional)"}));
+    room.keepConds.forEach((c, j) => card.append(conditionRow(room.keepConds, c, j, draw, "k")));
+    const addKeep = el("button", {className: "link", type: "button", textContent: room.keepConds.length ? "+ Add a condition" : "+ Keep listening until…"});
+    addKeep.addEventListener("click", () => { room.keepConds.push({entity_id: "", state: "", negate: false}); draw(); });
+    card.append(addKeep, el("div", {className: "hint", textContent: room.keepConds.length
+      ? "The start conditions are still needed to start. After that, only these matter, e.g. the door: a child who sleeps past the sound machine is still heard until the door opens."
+      : "Leave empty to stop when any start condition stops."}));
 
     const thr = el("input", {type: "number", min: 0.05, max: 0.95, step: 0.05, value: room.cough_threshold ?? "", placeholder: "Use the setting for all rooms"});
     thr.addEventListener("input", () => { room.cough_threshold = thr.value; changed(); });
@@ -222,16 +241,20 @@ function check() {
   clearTimeout(checkTimer);
   checkTimer = setTimeout(async () => {
     try {
-      const res = await api("api/check", {rooms: model.rooms.map((r) => gateText(r.conds))});
-      res.rooms.forEach((g, i) => {
-        const card = $(`[data-room="${i}"]`); if (!card) return;
-        const conds = model.rooms[i].conds.filter((c) => c.entity_id && c.state);
-        g.conditions.forEach((c, j) => {
-          const idx = model.rooms[i].conds.indexOf(conds[j]); const node = $(`[data-cond="${idx}"]`, card); if (!node) return;
+      const res = await api("api/check", {rooms: model.rooms.map((r) => gateText(r.conds)), keep: model.rooms.map((r) => gateText(r.keepConds))});
+      const showNow = (card, list, rows, tag) => {
+        const conds = list.filter((c) => c.entity_id && c.state);
+        rows.forEach((c, j) => {
+          const idx = list.indexOf(conds[j]); const node = $(`[data-cond="${tag}${idx}"]`, card); if (!node) return;
           const ent = byId.get(c.entity_id);
           node.innerHTML = "";
           node.append("Now: ", el("b", {className: c.met ? "ok" : "bad", textContent: c.missing ? "not found" : stateLabel(ent, c.current)}), c.met ? " ✓" : " ✗");
         });
+      };
+      res.rooms.forEach((g, i) => {
+        const card = $(`[data-room="${i}"]`); if (!card) return;
+        showNow(card, model.rooms[i].conds, g.conditions, "g");
+        if (res.keep && res.keep[i]) showNow(card, model.rooms[i].keepConds, res.keep[i].conditions, "k");
         const v = $(`[data-verdict="${i}"]`, card);
         if (!g.conditions.length) { v.className = "verdict bad"; v.textContent = "Add at least one condition. With none, the room never listens."; }
         else if (g.open) { v.className = "verdict ok"; v.textContent = "✓ Every condition is true: this room would be listening now."; }
@@ -244,17 +267,18 @@ setInterval(() => { if (model) check(); }, 5000);
 
 async function load() {
   const data = await api("api/state");
-  byId = new Map([...data.cameras, ...data.entities].map((e) => [e.entity_id, e]));
+  byId = new Map([...data.cameras, ...data.microphones, ...data.entities].map((e) => [e.entity_id, e]));
   const o = data.options;
-  model = {cameras: data.cameras, entities: data.entities, global: o,
-    rooms: o.rooms.map((r) => ({...r, conds: parseGate(r.gate), useRtsp: !!r.stream_url_set && !r.camera_entity, stream_url: ""}))};
+  const sourceOf = (r) => r.microphone ? "mic" : (r.stream_url_set && !r.camera_entity ? "rtsp" : "camera");
+  model = {cameras: data.cameras, microphones: data.microphones, entities: data.entities, global: o,
+    rooms: o.rooms.map((r) => ({...r, conds: parseGate(r.gate), keepConds: parseGate(r.keep_listening), source: sourceOf(r), stream_url: ""}))};
   if (!model.rooms.length) model.rooms.push(blankRoom());
   const g = (id, key, dflt) => { $(id).value = o[key] ?? dflt; $(id).addEventListener("input", changed); };
   g("#g-threshold", "cough_threshold", 0.25); g("#g-grace", "pause_grace_minutes", 10); g("#g-gap", "episode_gap_seconds", 30);
   g("#g-keep", "keep_days", 90); g("#g-start", "night_starts", "16:00"); g("#g-end", "night_ends", "04:00"); g("#g-log", "log_level", "info");
   render(); $("#save").disabled = false; setMsg("Changes take effect after saving (the app restarts).");
 }
-const blankRoom = () => ({name: "", enabled: true, camera_entity: "", conds: [{entity_id: "", state: "", negate: false}], useRtsp: false, stream_url: ""});
+const blankRoom = () => ({name: "", enabled: true, camera_entity: "", microphone: "", conds: [{entity_id: "", state: "", negate: false}], keepConds: [], source: "camera", stream_url: ""});
 $("#add-room").addEventListener("click", () => { model.rooms.push(blankRoom()); render(); changed(); });
 
 $("#save").addEventListener("click", async () => {
@@ -262,8 +286,9 @@ $("#save").addEventListener("click", async () => {
   const body = {
     cough_threshold: num("#g-threshold"), pause_grace_minutes: num("#g-grace"), episode_gap_seconds: num("#g-gap"),
     keep_days: num("#g-keep"), night_starts: $("#g-start").value, night_ends: $("#g-end").value, log_level: $("#g-log").value,
-    rooms: model.rooms.map((r) => ({id: r.id, name: r.name, enabled: r.enabled !== false, gate: gateText(r.conds),
-      camera_entity: r.useRtsp ? "" : r.camera_entity, stream_url: r.useRtsp ? r.stream_url : "", clear_stream_url: !r.useRtsp,
+    rooms: model.rooms.map((r) => ({id: r.id, name: r.name, enabled: r.enabled !== false, gate: gateText(r.conds), keep_listening: gateText(r.keepConds),
+      camera_entity: r.source === "camera" ? r.camera_entity : "", microphone: r.source === "mic" ? r.microphone : "",
+      stream_url: r.source === "rtsp" ? r.stream_url : "", clear_stream_url: r.source !== "rtsp",
       cough_threshold: r.cough_threshold === "" ? null : r.cough_threshold})),
   };
   $("#save").disabled = true; setMsg("Saving…");
