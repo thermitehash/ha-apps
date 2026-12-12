@@ -31,7 +31,8 @@ sneezes can occasionally count.
 1. Add this repository to the app store (button in the
    [repository README](../README.md)), install **Cough Tracker**.
 2. The **Mosquitto broker** app and the MQTT integration must be set up.
-3. Configure a room (see [DOCS.md](DOCS.md)), start the app.
+3. Start the app, open **Cough Tracker** in the sidebar and add a room
+   with the dropdowns (see [DOCS.md](DOCS.md)).
 
 Optional: the [morning summary blueprint](blueprints/morning-summary.yaml),
 the [dashboard card](dashboards/cough-tracker-card.yaml) and the live [cough graph card](dashboards/cough-graph-card.js) (coughs per 10 minutes, see DOCS).

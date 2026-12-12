@@ -83,7 +83,7 @@ def test_parse_options_errors() -> None:
         parse_options({"rooms": [room(enabled=False)]})
     with pytest.raises(ConfigError, match="at least one gate"):
         parse_options({"rooms": [room(gate="")]})
-    with pytest.raises(ConfigError, match="camera_entity or stream_url"):
+    with pytest.raises(ConfigError, match="camera_entity, stream_url"):
         parse_options({"rooms": [room(camera_entity="")]})
     with pytest.raises(ConfigError, match="rtsp"):
         parse_options({"rooms": [room(stream_url="http://x/y")]})
@@ -111,3 +111,26 @@ def test_keep_listening_is_optional_and_read_too() -> None:
     assert room.gate_entities == ["binary_sensor.door", "media_player.hatch"]
     with pytest.raises(ConfigError):
         parse_room({**raw, "keep_listening": "door closed"}, 0.25)
+
+
+def test_microphone_room() -> None:
+    raw = {"name": "Room", "gate": "binary_sensor.door=off"}
+    room = parse_room(
+        {**raw, "microphone": "switch.room_mic_cough_tracker_stream"}, 0.25
+    )
+    assert room.microphone == "switch.room_mic_cough_tracker_stream"
+    assert room.camera_entity == "" and room.stream_url == ""
+    with pytest.raises(ConfigError, match="not both"):
+        parse_room({**raw, "microphone": "switch.m", "camera_entity": "camera.c"}, 0.25)
+    with pytest.raises(ConfigError, match="stream switch"):
+        parse_room({**raw, "microphone": "media_player.m"}, 0.25)
+
+
+def test_room_area() -> None:
+    raw = {"name": "Adeline", "camera_entity": "camera.c", "gate": "switch.s=on"}
+    assert parse_room(raw, 0.25).area == ""
+    room = parse_room({**raw, "area": "adeline_s_room"}, 0.25)
+    assert room.area == "adeline_s_room"
+    assert room.slug == "adeline"  # the area never renames the sensors
+    with pytest.raises(ConfigError):
+        parse_room({**raw, "area": "Adeline's Room"}, 0.25)

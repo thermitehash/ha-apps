@@ -24,6 +24,8 @@ RUN mkdir -p /opt/models \
 # config.yaml is copied because the package version is read from it.
 COPY pyproject.toml config.yaml ./
 COPY src ./src
+# The dashboard card, registered inline by the app at start (card_install.py).
+COPY dashboards/cough-graph-card.js ./cough-graph-card.js
 
 RUN python3 -m venv /opt/venv \
     && /opt/venv/bin/pip install --no-cache-dir ".[model]" \

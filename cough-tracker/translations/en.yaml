@@ -2,7 +2,9 @@ configuration:
   rooms:
     name: Rooms
     description: >-
-      One entry per room: name, enabled, camera_entity (or stream_url),
+      One entry per room: name, area (Home Assistant area ID; the room's
+      device is put there), enabled, camera_entity (or stream_url, or
+      microphone: an ESPHome microphone's Cough Tracker stream switch),
       gate, optionally keep_listening and its own cough_threshold. Listening
       starts only when every gate condition holds (e.g. door closed, shade
       closed, sound machine playing). keep_listening (optional, e.g. door

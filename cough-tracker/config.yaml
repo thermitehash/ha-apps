@@ -1,6 +1,6 @@
 # https://developers.home-assistant.io/docs/apps/configuration
 name: Cough Tracker
-version: "0.1.3"
+version: "0.1.4"
 slug: cough_tracker
 description: >-
   Counts coughs heard by a camera's microphone with an on-device sound
@@ -14,8 +14,20 @@ init: false
 # Gate entity states (REST) and, without a stream URL, the camera's HLS
 # stream through Core.
 homeassistant_api: true
+# The setup page in the sidebar (ingress only) saves the app's own options
+# and restarts it through the Supervisor (/addons/self/*).
+hassio_api: true
+ingress: true
+panel_icon: mdi:account-voice
+panel_title: Cough Tracker
 services:
   - mqtt:need
+# ESPHome microphones (ATOM Echo, Home Assistant Voice) send audio here, and
+# only while the app has a room listening (it switches the device on and off).
+ports:
+  41200/udp: 41200
+ports_description:
+  41200/udp: ESPHome microphones (only used by rooms set to a microphone)
 # One entry per room. Each room listens only while every gate condition holds.
 options:
   rooms:
@@ -37,9 +49,11 @@ options:
 schema:
   rooms:
     - name: str
+      area: "match(^[a-z0-9_]+$)?"
       enabled: bool?
       camera_entity: "match(^camera\\.[a-z0-9_]+$)?"
       stream_url: password?
+      microphone: "match(^switch\\.[a-z0-9_]+$)?"
       gate: str
       keep_listening: str?
       cough_threshold: float(0.05,0.95)?

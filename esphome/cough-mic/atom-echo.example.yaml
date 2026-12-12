@@ -1,0 +1,18 @@
+# Stub for ESPHome Builder: one per ATOM Echo used as a Cough Tracker
+# microphone. Change the names, keep the API key Builder generated when you
+# created the device, and set cough_tracker_host to Home Assistant's IP.
+substitutions:
+  name: cough-mic-playroom
+  friendly_name: Playroom Mic
+  cough_tracker_host: 192.168.1.2
+
+api:
+  encryption:
+    key: !secret cough_mic_playroom_api_key
+
+packages:
+  cough_mic:
+    url: https://github.com/thermitehash/ha-apps
+    ref: main
+    files: [esphome/cough-mic/atom-echo-cough-mic.yaml]
+    refresh: 0s

@@ -78,3 +78,54 @@
     look quiet. The suggestion goes to you only, never the group, and is
     a suggestion: nothing switches off by itself (a child can relapse,
     and an automatic off would miss it).
+20. **Setup page saves to the app's own options** (0.1.4) through the
+    Supervisor, rather than keeping its own config file, so the
+    Configuration tab, the page and start-up validation always agree.
+    Needs `hassio_api: true` (default role allows `/addons/self/*`).
+21. **No typed entity IDs on the page** (Heather): cameras, gate devices
+    and states are dropdowns; a filter box narrows long lists on a phone.
+    An entity saved earlier that no longer exists shows as "(not found)"
+    rather than disappearing. The RTSP address stays a text field because
+    it is an address, not an entity.
+22. **Ingress only.** The page answers only the Supervisor's ingress proxy
+    (172.30.32.2); no port is published. A saved stream URL is replaced by
+    "saved (hidden)" and kept unless replaced or the room switches to a
+    camera.
+23. **Plain HTML, no build step.** One file served by the app; light and
+    dark follow the device setting (ingress pages don't get HA themes).
+24. **ESPHome microphones stream raw PCM over UDP** (0.1.4), using ESPHome's
+    own `udp` component: no custom firmware code beyond a small lambda,
+    nothing to compress or decode, and the app needs no ffmpeg for it.
+    Same 16 kHz mono 16-bit format the model already takes.
+25. **The app switches the device on and off** (a template switch,
+    "Cough Tracker stream", restore ALWAYS_OFF), so sound only crosses the
+    network while the room's conditions hold, the same rule as cameras.
+26. **Devices are matched by address, not by name.** After the app turns a
+    room's switch on, the first new sender is that room's device; rooms
+    open one at a time so two can't swap. No names or keys to type: the
+    setup page is one dropdown (Heather: keep setup easy). Other senders
+    are dropped unread.
+27. **Voice PE: no way to turn off the XMOS processing from ESPHome.** The
+    package streams one processed channel (the wake word's, channel 1, gain
+    4) and exposes the channel and gain as substitutions; the peak-score
+    sensor shows whether coughs survive. The ATOM Echo's PDM microphone is
+    unprocessed.
+28. **ATOM Echos already ordered stay noise meters**; this only adds the
+    option. A spare one, or the spare Voice, can be a cough microphone.
+29. **A room is a Home Assistant area** (Heather: pick the room first, from
+    HA's areas, and its cough sensors live there). Stored as `area` (the
+    area ID). The page greys out the rest of the room until it is picked
+    and won't save without it; the Configuration tab keeps it optional so
+    older setups still start.
+30. **The room's name is not the area's name for saved rooms.** The name
+    makes the entity IDs, so a saved room keeps it (Adeline stays
+    `sensor.cough_tracker_adeline_*`); only a new room takes the area's
+    name.
+31. **The app moves the device into the area at each start** through the
+    device registry (`suggested_area` in discovery only applies when a
+    device is first created). If someone moves it by hand, the next start
+    puts it back: the setup page is the one place the room is set.
+32. **Pickers list the room's devices first, "Show all rooms" for the
+    rest** (Heather: filter by that area). A saved device from another
+    area opens the list in "all" mode so nothing looks lost; an area with
+    nothing of that kind lists every room.

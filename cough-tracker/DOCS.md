@@ -1,15 +1,50 @@
 # Cough Tracker
 
-Counts coughs from a camera's microphone, per room, while the room's
+Counts coughs from a camera's microphone (or a small ESPHome microphone in
+a room with no camera), per room, while the room's
 conditions hold. Counts only: no audio or video is recorded or stored. A
 trend tool, not a medical device.
 
-## Set up a room
+## Set up a room on the setup page (easiest)
+
+Open **Cough Tracker** in the sidebar (or **Open Web UI** on the app page).
+For each room:
+
+1. **Choose the room** from the dropdown of your Home Assistant areas.
+   Everything below stays greyed out until you do. The room's Cough Tracker
+   device, and all its sensors, are put in that area, and the camera,
+   microphone and condition dropdowns then list only that area's devices.
+   **Show all rooms** under a dropdown lists every area, for a device
+   assigned somewhere else (e.g. a hall motion sensor). A new room takes
+   the area's name; a room saved earlier keeps its name, so its sensors
+   keep their entity IDs.
+2. Pick how to listen: **Camera** (dropdown of your cameras),
+   **Microphone** (dropdown of ESPHome microphones set up for Cough
+   Tracker, see [Rooms without a camera](#rooms-without-a-camera-esphome-microphone))
+   or **RTSP** (paste the camera's RTSP address; it is saved hidden).
+3. Under **Start listening when**, add conditions: pick the device from the
+   dropdown (type in the filter box to narrow a long list), pick **is** or
+   **is not**, and pick the state.
+4. Optional: **Once started, keep listening while**, e.g. the door is
+   closed. A child who sleeps past the sound machine is still heard until
+   the door opens.
+5. Each condition shows the device's state now, and the room says whether
+   it would be listening right now.
+6. **Save and restart**. Saving waits until every room has its room
+   chosen. The app restarts with the new rooms (about 15 s).
+
+![Setup page, light](screenshots/setup-390-light.png)
+
+The **Configuration** tab still works and shows the same values; the page
+just writes them for you.
+
+## Set up a room in the Configuration tab
 
 **Configuration** tab, `rooms` (YAML). One entry per room:
 
 ```yaml
 - name: Nursery
+  area: nursery
   enabled: true
   camera_entity: camera.nursery_high_resolution_channel
   gate: >-
@@ -22,6 +57,10 @@ trend tool, not a medical device.
 - **name**: shown on the device (`Cough Tracker Nursery`) and used in
   entity IDs (`sensor.cough_tracker_nursery_coughs`). Don't rename a room
   you want to keep history for: a new name is a new room.
+- **area** (optional here, required on the setup page): the Home
+  Assistant area ID (**Settings → Areas**, the end of the area's address).
+  At each start the app puts the room's Cough Tracker device in that area,
+  so its sensors show up in that room. Changing it never renames anything.
 - **enabled**: `false` keeps the room's settings but never listens (e.g.
   until that child is sick). Its entities go unavailable.
 - **gate**: conditions separated by commas (or new lines, or `and`), each
@@ -34,7 +73,9 @@ trend tool, not a medical device.
   holding. With `binary_sensor.nursery_door=off`, a child who sleeps past
   the sound machine is still heard until the door opens. Leave it out to
   need the whole gate the whole time.
-- **camera_entity** or **stream_url**, see below.
+- **camera_entity** or **stream_url**, see below, or **microphone**: the
+  `switch.…_cough_tracker_stream` of an ESPHome microphone (see
+  [Rooms without a camera](#rooms-without-a-camera-esphome-microphone)).
 - **cough_threshold** (optional): overrides the app-wide threshold.
 
 Add a second room the same way; both share one sound model.
@@ -51,6 +92,34 @@ Add a second room the same way; both share one sound model.
 - **camera_entity**: no address to copy; the app asks Home Assistant for
   the camera's stream. This keeps Home Assistant's stream running while the
   room is heard and downloads the video too (discarded, not decoded).
+
+## Rooms without a camera: ESPHome microphone
+
+Two devices work, both set up once in **ESPHome Builder** (the ESPHome
+app in Home Assistant). Files are in
+[`esphome/cough-mic/`](../esphome/cough-mic/README.md).
+
+| Device | What it is | Notes |
+|---|---|---|
+| M5Stack ATOM Echo | A thumb-sized microphone and speaker on USB-C | Microphone only for Cough Tracker. Cheapest. |
+| Home Assistant Voice (Preview Edition) | The voice assistant | Keeps working as a voice assistant too. Its audio chip cleans sound for speech, which may soften coughs: check with a few test coughs. |
+
+1. In ESPHome Builder, add the device: for the ATOM Echo, **New device**,
+   then paste [`atom-echo.example.yaml`](../esphome/cough-mic/atom-echo.example.yaml)
+   below the generated API key; for the Voice, **Take control**, then add
+   the `cough_mic` package from [`voice-pe.example.yaml`](../esphome/cough-mic/voice-pe.example.yaml).
+   Set `cough_tracker_host` to Home Assistant's IP address
+   (**Settings → System → Network**).
+2. Install it. Home Assistant finds the device; add it.
+3. On the setup page, pick **Microphone** for the room and choose the
+   device from the dropdown. Add the room's conditions as usual.
+
+How it stays private: the device sends nothing until Cough Tracker turns
+its **Cough Tracker stream** switch on, which it does only while the
+room's conditions hold, and turns it off again when they stop. The sound
+goes straight to the app on your Home Assistant host (UDP port 41200) as
+raw audio, is scored and discarded like a camera's. Nothing is recorded on
+the device or the host. The app ignores sound from any other address.
 
 ## Nights, naps and pauses
 

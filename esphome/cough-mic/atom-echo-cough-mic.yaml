@@ -1,0 +1,137 @@
+# Cough Tracker microphone: M5Stack ATOM Echo (C008-C) as a room microphone
+# for a room with no camera. Used as a remote package from ESPHome Builder
+# with a small stub (atom-echo.example.yaml) that sets the name, the API key
+# and the address of the Home Assistant host.
+#
+# The microphone is off until Cough Tracker turns the "Cough Tracker stream"
+# switch on (only while the room's conditions hold). It then sends raw
+# 16 kHz mono 16-bit sound to the app's UDP port, nothing else: no wake word,
+# no voice assistant, nothing recorded on the device. The speaker is unused.
+# The LED stays off so a bedroom device doesn't glow at night.
+
+substitutions:
+  name: cough-mic-room
+  friendly_name: Cough Mic Room
+  # Home Assistant's IP address on your network (Settings > System > Network).
+  cough_tracker_host: 192.168.1.2
+  cough_tracker_port: "41200"
+  # Digital gain on the sound sent (1 = none). Raise it only if the
+  # app's "Peak cough score" sensor stays low for coughs near the device.
+  cough_gain: "2"
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+  name_add_mac_suffix: false
+  project:
+    name: thermitehash.cough-mic-atom-echo
+    version: "1.0.0"
+
+esp32:
+  board: m5stack-atom
+  cpu_frequency: 240MHz
+  framework:
+    type: esp-idf
+
+logger:
+  level: INFO
+
+ota:
+  - platform: esphome
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  # Streaming needs the radio awake.
+  power_save_mode: none
+  ap:
+    ssid: ${name}
+    password: !secret cough_mic_fallback_password
+
+captive_portal:
+
+i2s_audio:
+  - id: i2s_audio_bus
+    i2s_lrclk_pin: GPIO33
+    i2s_bclk_pin: GPIO19
+
+microphone:
+  - platform: i2s_audio
+    id: cough_mic
+    i2s_din_pin: GPIO23
+    adc_type: external
+    pdm: true
+    sample_rate: 16000
+    bits_per_sample: 16bit
+    correct_dc_offset: true
+    on_data:
+      - if:
+          condition:
+            switch.is_on: cough_tracker_stream
+          then:
+            - udp.write:
+                id: cough_tracker_udp
+                data: !lambda |-
+                  // 16-bit mono in, 16-bit mono out, with gain and clipping.
+                  std::vector<uint8_t> out;
+                  out.reserve(x.size());
+                  for (size_t i = 0; i + 2 <= x.size(); i += 2) {
+                    int32_t v = (int16_t) (x[i] | (x[i + 1] << 8));
+                    v *= ${cough_gain};
+                    if (v > 32767) v = 32767;
+                    if (v < -32768) v = -32768;
+                    out.push_back(v & 0xff);
+                    out.push_back((v >> 8) & 0xff);
+                  }
+                  return out;
+
+udp:
+  - id: cough_tracker_udp
+    addresses: ["${cough_tracker_host}"]
+    port: ${cough_tracker_port}
+
+switch:
+  # Cough Tracker finds the device by this name and turns it on and off.
+  - platform: template
+    id: cough_tracker_stream
+    name: Cough Tracker stream
+    icon: mdi:account-voice
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    on_turn_on:
+      - microphone.capture: cough_mic
+    on_turn_off:
+      - microphone.stop_capture: cough_mic
+
+light:
+  - platform: esp32_rmt_led_strip
+    id: status_led
+    name: Status LED
+    pin: GPIO27
+    num_leds: 1
+    rgb_order: GRB
+    chipset: SK6812
+    restore_mode: ALWAYS_OFF
+    entity_category: config
+
+binary_sensor:
+  - platform: gpio
+    name: Button
+    disabled_by_default: true
+    pin:
+      number: GPIO39
+      inverted: true
+
+sensor:
+  - platform: wifi_signal
+    name: Wi-Fi signal
+    update_interval: 60s
+    entity_category: diagnostic
+  - platform: uptime
+    name: Uptime
+    entity_category: diagnostic
+
+button:
+  - platform: restart
+    name: Restart
+    entity_category: config

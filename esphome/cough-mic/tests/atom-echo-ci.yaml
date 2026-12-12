@@ -1,0 +1,12 @@
+# CI: the ATOM Echo package from this checkout (not from GitHub main).
+substitutions:
+  name: cough-mic-ci
+  friendly_name: Cough Mic CI
+  cough_tracker_host: 192.0.2.10
+
+api:
+  encryption:
+    key: !secret cough_mic_playroom_api_key
+
+packages:
+  cough_mic: !include ../atom-echo-cough-mic.yaml

@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.1.4
+
+- Setup page: each room starts with **Choose a room**, a dropdown of your
+  Home Assistant areas. The rest of the room is greyed out until then.
+  The camera, microphone and condition dropdowns then list that area's
+  devices only, with **Show all rooms** for one assigned elsewhere.
+- The room's Cough Tracker device (and its sensors) is put in that area at
+  each start. Existing sensors keep their names and entity IDs.
+- Rooms without a camera: listen through an ESPHome microphone, an
+  M5Stack ATOM Echo or a Home Assistant Voice (packages in
+  `esphome/cough-mic/`). The app switches the device's stream on only
+  while the room is listening; the sound arrives on UDP port 41200.
+- Setup page: **Camera / Microphone / RTSP** choice, a microphone
+  dropdown, and the optional **Once started, keep listening while**
+  conditions (dropdowns, with live state).
+- The app registers the cough graph card itself: it appears as "Cough
+  graph" in the card picker, with a room dropdown in its editor. A copy
+  added by hand earlier is replaced in place, never loaded twice.
+- Setup page in the sidebar (Open Web UI): add and edit rooms without typing
+  entity IDs. Cameras and every gate device are dropdowns (with a filter
+  box), and so is the state; door and window sensors read "Closed (off)".
+- Live check: each condition shows the device's state right now, and the
+  room says whether it would be listening.
+- Save validates exactly like start-up, writes the app's options (the
+  Configuration tab shows the same values) and restarts the app. A saved
+  RTSP address is never shown or sent to the browser.
+- A room with a mistake no longer stops the app: the setup page stays up
+  so it can be fixed there.
+
 ## 0.1.3
 
 - New optional per-room **keep_listening** conditions: the full gate is

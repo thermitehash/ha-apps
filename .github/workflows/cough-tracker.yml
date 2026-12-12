@@ -5,10 +5,12 @@ on:
     branches: [main]
     paths:
       - "cough-tracker/**"
+      - "esphome/cough-mic/**"
       - ".github/workflows/cough-tracker.yml"
   pull_request:
     paths:
       - "cough-tracker/**"
+      - "esphome/cough-mic/**"
       - ".github/workflows/cough-tracker.yml"
   workflow_dispatch:
 
@@ -62,6 +64,24 @@ jobs:
       - run: npm i --no-save playwright@1
       - run: npx playwright install --with-deps chromium
       - run: node run.js
+
+  setup-page:
+    name: Setup page smoke (390x844 light/dark)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pip install -e .
+      - working-directory: cough-tracker/setup-smoke
+        run: npm i --no-save playwright@1 && npx playwright install --with-deps chromium
+      - working-directory: cough-tracker/setup-smoke
+        run: PYTHON=python node run.js
 
   app-linter:
     name: HA app linter
@@ -119,11 +139,15 @@ jobs:
           for i in $(seq 1 60); do
             docker logs ct > /tmp/ct.log 2>&1 || true
             if grep -q "MQTT connected" /tmp/ct.log \
-              && grep -q "Test Room: starts when" /tmp/ct.log; then ok=1; break; fi
+              && grep -q "Test Room: starts when" /tmp/ct.log \
+              && grep -q "Setup page ready" /tmp/ct.log; then ok=1; break; fi
             sleep 1
           done
           cat /tmp/ct.log
           test "${ok:-0}" = 1
+          # Setup page is served inside the container (ingress port) and refuses
+          # anyone but the ingress proxy.
+          docker exec ct curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8099/ | grep -q 403
           # Discovery published, retained.
           docker run --rm --network ct eclipse-mosquitto:2 mosquitto_sub -h mqtt -C 1 -W 10 \
             -t homeassistant/device/cough_tracker_test_room/config | grep -q '"Cough Tracker Test Room"'
@@ -131,3 +155,29 @@ jobs:
           docker logs ct > /tmp/ct.log 2>&1
           tail -5 /tmp/ct.log
           grep -q "Cough Tracker stopped" /tmp/ct.log
+
+  esphome-mics:
+    name: ESPHome microphones (ATOM Echo compile, Voice PE config)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: esphome/cough-mic/tests
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: pip install esphome==2026.11.1
+      - name: Secrets for the check
+        run: |
+          sed "s|PASTE-YOUR-GENERATED-KEY-HERE|$(openssl rand -base64 32)|" \
+            ../secrets.yaml.example > secrets.yaml
+      - name: Validate both configs
+        run: |
+          esphome config atom-echo-ci.yaml > /dev/null
+          esphome config voice-pe-ci.yaml > /dev/null
+      - name: Compile ATOM Echo firmware
+        run: esphome compile atom-echo-ci.yaml
+      - name: Compile Voice PE firmware
+        run: esphome compile voice-pe-ci.yaml

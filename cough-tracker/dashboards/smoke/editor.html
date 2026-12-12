@@ -1,0 +1,43 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{margin:0;font-family:Roboto,-apple-system,"Segoe UI",sans-serif;background:var(--primary-background-color);color:var(--primary-text-color)}
+.light{--primary-background-color:#fafafa;--card-background-color:#fff;--secondary-background-color:#f3f3f3;--primary-text-color:#212121;--secondary-text-color:#727272;--divider-color:rgba(0,0,0,.12)}
+.dark{--primary-background-color:#111111;--card-background-color:#1c1c1c;--secondary-background-color:#262626;--primary-text-color:#e1e1e1;--secondary-text-color:#9b9b9b;--divider-color:rgba(225,225,225,.12)}
+.wrap{padding:12px;display:grid;gap:12px}
+.box{background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:12px;padding:12px}
+h2{font-size:15px;font-weight:500;margin:0 0 8px}
+.pick{border:1px solid var(--divider-color);border-radius:10px;padding:10px}
+.pick b{display:block}.pick span{font-size:12px;color:var(--secondary-text-color)}
+ha-card{display:block;background:var(--card-background-color);border-radius:12px;border:1px solid var(--divider-color)}
+</style></head><body><div class="wrap">
+<div class="box"><h2>Add card: custom cards</h2><div id="picker"></div></div>
+<div class="box"><h2>Card editor</h2><div id="ed"></div></div>
+<div id="preview"></div></div>
+<script>customElements.define('ha-card',class extends HTMLElement{});</script>
+<!-- Loaded twice on purpose: an old hand-added copy plus the app's copy. -->
+<script src="../cough-graph-card.js"></script>
+<script src="../cough-graph-card.js"></script>
+<script>
+// Stands in for Home Assistant's card picker and editor around the card.
+const q=new URLSearchParams(location.search);
+document.body.className=q.get('theme')||'light';
+const now=Date.now(),iso=t=>new Date(t).toISOString();
+const states={};
+for(const [slug,name] of [['nursery','Nursery'],['playroom','Playroom']]){
+ states[`sensor.cough_tracker_${slug}_coughs`]={state:'3',attributes:{friendly_name:`Cough Tracker ${name} Coughs this session`,start:iso(now-50*60000),slot_minutes:10,slot_start:iso(now-50*60000),slots:[1,0,2,0,0],gaps:[],updated:iso(now)}};
+ states[`sensor.cough_tracker_${slug}_status`]={state:'listening',attributes:{}};
+ states[`sensor.cough_tracker_${slug}_coughs_last_hour`]={state:'3',attributes:{}};
+}
+const hass={states};
+window.__cards=(window.customCards||[]).filter(c=>c.type==='cough-graph-card').length;
+for(const c of window.customCards||[]){const d=document.createElement('div');d.className='pick';d.innerHTML='<b></b><span></span>';d.querySelector('b').textContent=c.name;d.querySelector('span').textContent=c.description;document.getElementById('picker').append(d);}
+const Card=customElements.get('cough-graph-card');
+const config={type:'custom:cough-graph-card',...Card.getStubConfig(hass)};
+const ed=Card.getConfigElement();ed.hass=hass;ed.setConfig(config);
+window.__events=[];
+ed.addEventListener('config-changed',e=>{window.__events.push(e.detail.config);draw(e.detail.config);});
+document.getElementById('ed').append(ed);
+function draw(cfg){const p=document.getElementById('preview');p.textContent='';const c=document.createElement('cough-graph-card');p.append(c);c.setConfig(cfg);c.hass=hass;}
+draw(config);
+window.__stub=config.entity;
+</script></body></html>
