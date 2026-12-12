@@ -57,7 +57,7 @@ jobs:
       - uses: actions/checkout@v5
       # setup-python's macOS builds install a .pkg with sudo, which a
       # self-hosted runner can't do; uv installs Python 3.14 in user space.
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.14"
           activate-environment: true
@@ -86,7 +86,7 @@ jobs:
       - uses: actions/checkout@v5
       # setup-python's macOS builds install a .pkg with sudo, which a
       # self-hosted runner can't do; uv installs Python 3.14 in user space.
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.14"
           activate-environment: true
