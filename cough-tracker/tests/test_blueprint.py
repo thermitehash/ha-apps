@@ -107,3 +107,41 @@ def test_group_gets_the_same_text_automatically() -> None:
     assert group["sequence"][0]["action"] == "{{ repeat.item }}"
     assert group["sequence"][0]["data"]["message"] == "{{ message }}"
     assert "if" not in steps[2] and "wait_for_trigger" not in str(steps)
+
+
+def test_restart_is_not_a_new_night() -> None:
+    cond = BP["conditions"][0]["value_template"]
+    assert "trigger.from_state.state not in ['unknown', 'unavailable']" in cond
+
+
+def _quiet(rates: list[float], nights: int = 3, rate: float = 1) -> str:
+    ctx = _ctx()
+    ctx["recent"] = [{"coughs": 5, "coughs_per_hour": r} for r in rates]
+    ctx["quiet_nights"] = nights
+    ctx["quiet_rate"] = rate
+    return _render("quiet_run", ctx)
+
+
+@pytest.mark.parametrize(
+    ("rates", "nights", "expected"),
+    [
+        ([3.0, 0.5, 0.2, 1.0], 3, "True"),
+        ([0.5, 0.2, 1.4], 3, "False"),  # last night wasn't quiet
+        ([0.2, 0.1], 3, "False"),  # not enough nights yet
+        ([0.0, 0.0, 0.0], 0, "False"),  # 0 = never suggest
+    ],
+)
+def test_quiet_run(rates: list[float], nights: int, expected: str) -> None:
+    assert _quiet(rates, nights) == expected
+
+
+def test_suggestion_goes_to_you_only() -> None:
+    inputs = BP["blueprint"]["input"]
+    assert inputs["quiet_nights"]["default"] == 3
+    assert inputs["quiet_rate"]["default"] == 1
+    step = BP["actions"][3]
+    assert step["if"][0]["value_template"] == "{{ quiet_run }}"
+    assert step["then"][0]["action"] == "notify_action"
+    assert "group" not in str(step)
+    text = ENV.from_string(VARS["suggestion"]).render(quiet_nights=3, quiet_rate=1)
+    assert "3 quiet nights in a row" in text and "Cough detection off" in text

@@ -67,7 +67,6 @@ async def run() -> None:
             )
 
     link = MqttLink(mqtt_settings, on_connect)
-    link.start()
 
     def make_tracker(room: Room) -> Tracker:
         async def read_gate() -> dict[str, str]:
@@ -100,16 +99,21 @@ async def run() -> None:
         )
 
     trackers = [make_tracker(room) for room in options.rooms]
+    for tracker in trackers:
+        link.on_command(tracker.topics.detection_set, tracker.set_detection)
+    link.start()
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
     for room in options.rooms:
         _LOGGER.info(
-            "Cough Tracker %s, %s: listens while %s; audio from %s; threshold %.2f",
+            "Cough Tracker %s, %s: starts when %s; keeps listening while %s;"
+            " audio from %s; threshold %.2f",
             app_version,
             room.name,
             " and ".join(str(c) for c in room.gate),
+            " and ".join(str(c) for c in room.keep_listening) or "they hold",
             "stream URL" if room.stream_url else room.camera_entity,
             room.cough_threshold,
         )

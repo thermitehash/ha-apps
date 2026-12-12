@@ -47,6 +47,16 @@ class Topics:
         return f"{self.base}/last_nap"
 
     @property
+    def detection(self) -> str:
+        """Cough detection switch state (ON/OFF)."""
+        return f"{self.base}/detection"
+
+    @property
+    def detection_set(self) -> str:
+        """Cough detection switch commands."""
+        return f"{self.base}/detection/set"
+
+    @property
     def discovery(self) -> str:
         """Device-discovery config topic."""
         return f"homeassistant/device/{PREFIX}_{self.slug}/config"
@@ -93,6 +103,17 @@ def discovery_payload(version: str, slug: str, room: str) -> dict[str, Any]:
         },
         "availability_topic": AVAILABILITY_TOPIC,
         "components": {
+            "detection": {
+                "p": "switch",
+                "name": "Cough detection",
+                "unique_id": f"{uid}_detection",
+                "default_entity_id": f"switch.{uid}_detection",
+                "state_topic": t.detection,
+                "command_topic": t.detection_set,
+                "payload_on": "ON",
+                "payload_off": "OFF",
+                "icon": "mdi:account-voice",
+            },
             "listening": {
                 "p": "binary_sensor",
                 "name": "Listening",

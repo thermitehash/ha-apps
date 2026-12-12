@@ -57,3 +57,24 @@
 16. **The group gets exactly the text you got**, so a shared report never
     carries more than the counts already on your phone. One phone failing
     doesn't stop the others (`continue_on_error`).
+17. **Keep listening until the door opens** (0.1.3, Heather: sick kids sleep
+    past the sound machine). A separate per-room `keep_listening` option,
+    not a change to the gate: starting still needs every gate condition
+    (Heather: the sound machine is required to start). Once started, only
+    the keep-listening conditions are checked, so the shade opening or the
+    sound machine stopping doesn't end it; the door does. The door alone
+    because an open door is the one sign the child is up or a parent is in
+    the room; a shade can be opened on a timer while she sleeps. Ending
+    still waits the pause grace, so a quick check-in with the door closed
+    again carries on the same session.
+18. **On/off is an MQTT switch the app owns**, not an app option or an
+    input_boolean: it appears on the room's device with no extra setup,
+    works for every room, and needs no app restart. Its state is saved
+    with the room's sessions. Off ends the running session at once
+    (rather than after the pause grace) because "off" should mean the
+    microphone stops now; that night's summary still goes out.
+19. **"Barely any coughs" = at or under 1 cough per hour for 3 nights in a
+    row**, both inputs. Per hour, not per night, so a short night doesn't
+    look quiet. The suggestion goes to you only, never the group, and is
+    a suggestion: nothing switches off by itself (a child can relapse,
+    and an automatic off would miss it).

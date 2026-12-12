@@ -16,6 +16,7 @@ trend tool, not a medical device.
     binary_sensor.nursery_door=off,
     cover.nursery_shade=closed,
     media_player.nursery_sound_machine=playing
+  keep_listening: binary_sensor.nursery_door=off
 ```
 
 - **name**: shown on the device (`Cough Tracker Nursery`) and used in
@@ -27,6 +28,12 @@ trend tool, not a medical device.
   `entity_id=state` or `entity_id!=state`, using the state as Home
   Assistant shows it in **Developer tools → States** (`off`, not `Closed`).
   All must hold. Unknown or unavailable never counts as holding.
+- **keep_listening** (optional): conditions in the same form. Every gate
+  condition is still needed to **start** a night or nap; once it has
+  started, listening carries on while these hold, even if the gate stops
+  holding. With `binary_sensor.nursery_door=off`, a child who sleeps past
+  the sound machine is still heard until the door opens. Leave it out to
+  need the whole gate the whole time.
 - **camera_entity** or **stream_url**, see below.
 - **cough_threshold** (optional): overrides the app-wide threshold.
 
@@ -48,7 +55,8 @@ Add a second room the same way; both share one sound model.
 ## Nights, naps and pauses
 
 - A **session** starts when the gate opens. If the gate closes (door opened
-  to check in), listening stops at once; if it re-opens within
+  to check in) and the room's **keep_listening** conditions (if any) don't
+  hold, listening stops at once; if it re-opens within
   **pause_grace_minutes** (10), the same session continues. Otherwise the
   session ends, at the moment listening stopped.
 - Sessions that start between **night_starts** and **night_ends**
@@ -83,13 +91,25 @@ covers. Expect under-counting; compare nights with each other.
 `longest_quiet_minutes`, `possible_coughs`, `last_cough`, `hourly`
 (`[["19:00", 3], ...]`) and `recent` (last 14 nights).
 
+## Switching a room off
+
+Each room has a **Cough detection** switch
+(`switch.cough_tracker_<room>_detection`). Off never listens, whatever the
+room's conditions; switching it off mid-session ends that night or nap at
+once (so its summary goes out). It stays off across restarts and updates
+until you switch it on. Put it on the room's dashboard page for a one-tap
+toggle (the example card below has it at the top).
+
 ## Morning summary and dashboard
 
 - [`blueprints/morning-summary.yaml`](blueprints/morning-summary.yaml):
   sends one notification when a night ends. To send the same report to
   other phones automatically, fill in **Group notify actions**, for example
   `notify.mobile_app_phone_a, notify.mobile_app_phone_b` (or one notify
-  group). Leave it empty to keep it to yourself.
+  group). Leave it empty to keep it to yourself. After **Quiet nights**
+  (3) nights in a row at or under **Quiet night rate** (1 cough an hour),
+  you alone also get a suggestion to switch the room's cough detection
+  off; set Quiet nights to 0 to never be asked.
 - [`dashboards/cough-tracker-card.yaml`](dashboards/cough-tracker-card.yaml):
   tonight's numbers, a table of the last 14 nights, coughs per night and per hour.
 - [`dashboards/cough-graph-card.js`](dashboards/cough-graph-card.js): a live

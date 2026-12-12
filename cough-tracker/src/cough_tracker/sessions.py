@@ -189,6 +189,8 @@ class Store:
         self.keep_days = keep_days
         self.current: Session | None = None
         self.history: list[dict[str, Any]] = []
+        #: The room's on/off switch; off never listens, whatever the gate.
+        self.detection = True
         self._load()
 
     def _load(self) -> None:
@@ -199,6 +201,7 @@ class Store:
             current = data.get("current")
             self.current = Session(**current) if current else None
             self.history = list(data.get("history", []))
+            self.detection = bool(data.get("detection", True))
         except (OSError, ValueError, TypeError) as err:
             _LOGGER.warning("Couldn't read saved sessions (%s); starting fresh", err)
             self.current, self.history = None, []
@@ -219,6 +222,7 @@ class Store:
             "version": STATE_VERSION,
             "current": asdict(self.current) if self.current else None,
             "history": self.history,
+            "detection": self.detection,
         }
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, separators=(",", ":")))
