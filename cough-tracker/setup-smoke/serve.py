@@ -20,6 +20,7 @@ OPTIONS = {
     "rooms": [
         {
             "name": "Nursery",
+            "area": "nursery",
             "enabled": True,
             "camera_entity": "camera.nursery_high",
             "gate": "binary_sensor.nursery_door=off, cover.nursery_shade=closed, "
@@ -34,6 +35,7 @@ OPTIONS = {
         },
         {
             "name": "Playroom",
+            "area": "playroom",
             "enabled": True,
             "microphone": "switch.playroom_mic_cough_tracker_stream",
             "gate": "binary_sensor.hall_motion=off",
@@ -84,6 +86,34 @@ STATES = [
 ]
 
 
+AREAS = [
+    {
+        "id": "nursery",
+        "name": "Nursery",
+        "entities": [
+            "camera.nursery_high",
+            "camera.nursery_low",
+            "binary_sensor.nursery_door",
+            "cover.nursery_shade",
+            "media_player.nursery_sound_machine",
+            "light.nursery_lamp",
+        ],
+    },
+    {"id": "kids_room", "name": "Kid's Room", "entities": ["binary_sensor.kids_door"]},
+    {
+        "id": "playroom",
+        "name": "Playroom",
+        "entities": ["switch.playroom_mic_cough_tracker_stream"],
+    },
+    {
+        "id": "den",
+        "name": "Den",
+        "entities": ["switch.den_voice_cough_tracker_stream"],
+    },
+    {"id": "hall", "name": "Hall", "entities": ["binary_sensor.hall_motion"]},
+]
+
+
 async def main(port: int, out: Path) -> None:
     """Serve until killed."""
     path = Path(tempfile.mkdtemp()) / "options.json"
@@ -92,6 +122,9 @@ async def main(port: int, out: Path) -> None:
     async def read_states() -> list[dict[str, Any]]:
         return STATES
 
+    async def read_areas() -> list[dict[str, Any]]:
+        return AREAS
+
     async def write(options: dict[str, Any]) -> None:
         out.write_text(json.dumps(options))  # noqa: ASYNC240 (test helper)
 
@@ -99,7 +132,16 @@ async def main(port: int, out: Path) -> None:
         return None
 
     runner = web.AppRunner(
-        create_app(SetupDeps(path, read_states, write, restart, ("127.0.0.1",)))
+        create_app(
+            SetupDeps(
+                path,
+                read_states,
+                write,
+                restart,
+                ("127.0.0.1",),
+                read_areas=read_areas,
+            )
+        )
     )
     await runner.setup()
     await web.TCPSite(runner, "127.0.0.1", port).start()

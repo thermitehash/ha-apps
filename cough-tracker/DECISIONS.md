@@ -112,3 +112,20 @@
     unprocessed.
 28. **ATOM Echos already ordered stay noise meters**; this only adds the
     option. A spare one, or the spare Voice, can be a cough microphone.
+29. **A room is a Home Assistant area** (Heather: pick the room first, from
+    HA's areas, and its cough sensors live there). Stored as `area` (the
+    area ID). The page greys out the rest of the room until it is picked
+    and won't save without it; the Configuration tab keeps it optional so
+    older setups still start.
+30. **The room's name is not the area's name for saved rooms.** The name
+    makes the entity IDs, so a saved room keeps it (Adeline stays
+    `sensor.cough_tracker_adeline_*`); only a new room takes the area's
+    name.
+31. **The app moves the device into the area at each start** through the
+    device registry (`suggested_area` in discovery only applies when a
+    device is first created). If someone moves it by hand, the next start
+    puts it back: the setup page is the one place the room is set.
+32. **Pickers list the room's devices first, "Show all rooms" for the
+    rest** (Heather: filter by that area). A saved device from another
+    area opens the list in "all" mode so nothing looks lost; an area with
+    nothing of that kind lists every room.

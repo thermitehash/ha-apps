@@ -2,6 +2,12 @@
 
 ## 0.1.4
 
+- Setup page: each room starts with **Choose a room**, a dropdown of your
+  Home Assistant areas. The rest of the room is greyed out until then.
+  The camera, microphone and condition dropdowns then list that area's
+  devices only, with **Show all rooms** for one assigned elsewhere.
+- The room's Cough Tracker device (and its sensors) is put in that area at
+  each start. Existing sensors keep their names and entity IDs.
 - Rooms without a camera: listen through an ESPHome microphone, an
   M5Stack ATOM Echo or a Home Assistant Voice (packages in
   `esphome/cough-mic/`). The app switches the device's stream on only

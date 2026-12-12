@@ -21,6 +21,7 @@ LOG_LEVELS = ("debug", "info", "warning", "error")
 _ENTITY_RE = re.compile(r"^[a-z_]+\.[a-z0-9_]+$")
 _CAMERA_RE = re.compile(r"^camera\.[a-z0-9_]+$")
 _SWITCH_RE = re.compile(r"^switch\.[a-z0-9_]+$")
+_AREA_RE = re.compile(r"^[a-z0-9_]+$")
 _HHMM_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 #: States that never satisfy a condition, whatever it asks for: the gate
 #: fails closed when a sensor drops off.
@@ -110,6 +111,8 @@ class Room:
     #: An ESPHome microphone's "Cough Tracker stream" switch (no camera).
     microphone: str = ""
     cough_threshold: float = 0.25
+    #: Home Assistant area the room is (its Cough Tracker device is put there).
+    area: str = ""
 
     @property
     def gate_entities(self) -> list[str]:
@@ -161,6 +164,11 @@ def parse_room(raw: Mapping[str, Any], default_threshold: float) -> Room:
         raise ConfigError(f"{name}: set camera_entity, stream_url (RTSP) or microphone")
     if stream_url and not stream_url.startswith(("rtsp://", "rtsps://")):
         raise ConfigError(f"{name}: stream_url must be an rtsp:// or rtsps:// URL")
+    area = str(raw.get("area") or "").strip()
+    if area and not _AREA_RE.match(area):
+        raise ConfigError(
+            f"{name}: area must be a Home Assistant area id, got {area!r}"
+        )
     threshold = raw.get("cough_threshold")
     return Room(
         name=name,
@@ -170,6 +178,7 @@ def parse_room(raw: Mapping[str, Any], default_threshold: float) -> Room:
         camera_entity=camera,
         stream_url=stream_url,
         microphone=microphone,
+        area=area,
         cough_threshold=(
             default_threshold if threshold is None else _threshold(threshold, name)
         ),

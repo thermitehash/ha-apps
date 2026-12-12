@@ -209,3 +209,50 @@ def test_microphones_are_listed_by_device_name() -> None:
     )
     assert [m["name"] for m in lists["microphones"]] == ["Playroom Mic"]
     assert [e["entity_id"] for e in lists["entities"]] == ["switch.lamp"]
+
+
+def test_merge_keeps_the_area() -> None:
+    sent = {
+        "rooms": [
+            {
+                "name": "Adeline",
+                "area": "adeline_s_room",
+                "gate": "binary_sensor.door=off",
+                "camera_entity": "camera.den",
+            }
+        ]
+    }
+    room = merge_options({}, sent)["rooms"][0]
+    assert room["area"] == "adeline_s_room"
+    assert room["name"] == "Adeline"
+
+
+async def test_state_lists_areas(tmp_path: Path) -> None:
+    path = tmp_path / "options.json"
+    path.write_text(json.dumps(SAVED))
+    areas = [{"id": "den", "name": "Den", "entities": ["camera.den"]}]
+
+    async def read_states() -> list[dict[str, Any]]:
+        return STATES
+
+    async def read_areas() -> list[dict[str, Any]]:
+        return areas
+
+    async def broken() -> list[dict[str, Any]]:
+        raise RuntimeError("no template")
+
+    async def noop(*_: Any) -> None:
+        return None
+
+    for reader, expected in ((read_areas, areas), (broken, [])):
+        app = create_app(
+            SetupDeps(path, read_states, noop, noop, ("127.0.0.1",), reader)
+        )
+        client: TestClient[Any, Any] = TestClient(TestServer(app))
+        await client.start_server()
+        try:
+            state = await (await client.get("/api/state")).json()
+            assert state["areas"] == expected
+            assert state["cameras"]  # pickers still load without areas
+        finally:
+            await client.close()

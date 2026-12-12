@@ -59,6 +59,7 @@ _GLOBAL_KEYS = (
 )
 
 StatesReader = Callable[[], Awaitable[list[dict[str, Any]]]]
+AreasReader = Callable[[], Awaitable[list[dict[str, Any]]]]
 OptionsWriter = Callable[[dict[str, Any]], Awaitable[None]]
 Restarter = Callable[[], Awaitable[None]]
 
@@ -72,6 +73,8 @@ class SetupDeps:
     write_options: OptionsWriter
     restart: Restarter
     allowed_peers: tuple[str, ...] = (INGRESS_PEER,)
+    #: Home Assistant areas (id, name, entities); the page picks a room from these.
+    read_areas: AreasReader | None = None
 
 
 def _read_options(path: Path) -> dict[str, Any]:
@@ -124,6 +127,9 @@ def merge_options(
         keep = str(room.get("keep_listening") or "").strip()
         if keep:
             out["keep_listening"] = keep
+        area = str(room.get("area") or "").strip()
+        if area:
+            out["area"] = area
         microphone = str(room.get("microphone") or "").strip()
         if microphone:
             out["microphone"] = microphone
@@ -262,9 +268,16 @@ def create_app(deps: SetupDeps) -> web.Application:
 
     async def state(_: web.Request) -> web.Response:
         states = await deps.read_states()
+        areas: list[dict[str, Any]] = []
+        if deps.read_areas is not None:
+            try:
+                areas = await deps.read_areas()
+            except Exception as err:  # noqa: BLE001 - the page falls back to names
+                _LOGGER.warning("Couldn't read Home Assistant areas: %s", err)
         return web.json_response(
             {
                 "options": public_options(_read_options(deps.options_path)),
+                "areas": areas,
                 **entity_lists(states),
             }
         )

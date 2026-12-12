@@ -40,12 +40,15 @@ details summary{cursor:pointer;color:var(--muted);font-size:14px}
 .msg{flex:1;font-size:13px;color:var(--muted);min-width:0}
 .msg.bad{color:var(--bad)}.msg.ok{color:var(--ok)}
 .hint{font-size:12px;color:var(--muted);margin-top:4px}
+fieldset{border:0;padding:0;margin:0;min-width:0}
+fieldset:disabled{opacity:.45}
+.locked{margin-top:10px;padding:8px 10px;border-radius:8px;background:var(--field);font-size:14px}
 </style>
 </head>
 <body>
 <main>
   <h1>Cough Tracker setup</h1>
-  <p class="lead">Each room starts listening only when every condition below is true. Counts only: no audio or video is kept.</p>
+  <p class="lead">Pick a room first, then how to hear it. Each room starts listening only when every condition below is true. Counts only: no audio or video is kept.</p>
   <div id="rooms"></div>
   <button class="link" id="add-room" type="button">+ Add a room</button>
   <div class="card">
@@ -82,8 +85,10 @@ const DOMAIN_NAMES = {binary_sensor: "Sensors (on/off)", cover: "Shades and blin
   switch: "Switches", input_boolean: "Toggles", light: "Lights", fan: "Fans", lock: "Locks", sensor: "Sensors",
   input_select: "Dropdown helpers", select: "Selects", climate: "Thermostats"};
 
-let model = null;          // {options, cameras, entities}
+let model = null;          // {options, areas, cameras, microphones, entities}
 let byId = new Map();
+let areaById = new Map();  // area id -> {id, name, entities: Set}
+const hasAreas = () => model.areas.length > 0;
 const $ = (s, el = document) => el.querySelector(s);
 const el = (tag, props = {}, ...kids) => {
   const {dataset, style, ...rest} = props; const e = Object.assign(document.createElement(tag), rest);
@@ -121,15 +126,22 @@ const KINDS = {
   cameras: {filter: "Filter cameras", label: "Camera", choose: "Choose a camera…", group: "Cameras"},
   microphones: {filter: "Filter microphones", label: "Microphone", choose: "Choose a microphone…", group: "Microphones"},
 };
-function entityPicker(value, onChange, {kind = "entities"} = {}) {
+// With a room (HA area) picked, only that area's devices are listed; "Show all"
+// widens it for a device that is assigned to another area.
+function entityPicker(value, onChange, {kind = "entities", area = ""} = {}) {
   const list = model[kind]; const k = KINDS[kind];
+  const room = areaById.get(area);
+  const inRoom = room ? list.filter((e) => room.entities.has(e.entity_id)) : list;
+  let all = !room || !inRoom.length || (value && !room.entities.has(value) && byId.has(value));
   const filter = el("input", {type: "search", placeholder: k.filter, ariaLabel: "Filter"});
   const select = el("select", {ariaLabel: k.label});
+  const scope = el("button", {className: "link", type: "button"});
+  const note = el("div", {className: "hint"});
   const fill = () => {
     const q = filter.value.trim().toLowerCase(); select.textContent = "";
     select.append(el("option", {value: "", textContent: k.choose}));
     const groups = new Map();
-    for (const e of list) {
+    for (const e of all ? list : inRoom) {
       if (q && !(`${e.name} ${e.entity_id}`.toLowerCase().includes(q)) && e.entity_id !== value) continue;
       const d = e.entity_id.split(".")[0];
       if (!groups.has(d)) groups.set(d, el("optgroup", {label: k.group || DOMAIN_NAMES[d] || d}));
@@ -138,14 +150,21 @@ function entityPicker(value, onChange, {kind = "entities"} = {}) {
     if (value && !byId.has(value)) select.append(el("option", {value, textContent: `${value} (not found)`}));
     for (const g of groups.values()) select.append(g);
     select.value = value || "";
+    if (room) {
+      scope.textContent = all ? `Only ${room.name}` : "Show all rooms";
+      scope.hidden = !inRoom.length;
+      note.textContent = !inRoom.length ? `Nothing like this is assigned to ${room.name}, so every room is listed.`
+        : all ? "Listing every room." : `Listing ${room.name} only.`;
+    } else { scope.hidden = true; note.textContent = ""; }
   };
   filter.addEventListener("input", fill);
+  scope.addEventListener("click", () => { all = !all; fill(); });
   select.addEventListener("change", () => { value = select.value; onChange(value); });
   fill();
-  return el("div", {className: "pick"}, filter, select);
+  return el("div", {className: "pick"}, filter, select, el("div", {className: "row"}, note, scope));
 }
 
-function conditionRow(list, cond, idx, redraw, tag) {
+function conditionRow(list, cond, idx, redraw, tag, area) {
   const now = el("div", {className: "now", dataset: {cond: tag + idx}});
   const stateSel = el("select", {ariaLabel: "State"});
   const fillStates = () => {
@@ -163,7 +182,7 @@ function conditionRow(list, cond, idx, redraw, tag) {
   op.addEventListener("change", () => { cond.negate = op.value === "!="; changed(); });
   const remove = el("button", {className: "x", type: "button", textContent: "×", title: "Remove condition", ariaLabel: "Remove condition"});
   remove.addEventListener("click", () => { list.splice(idx, 1); redraw(); changed(); });
-  const picker = entityPicker(cond.entity_id, (v) => { cond.entity_id = v; cond.state = ""; fillStates(); changed(); });
+  const picker = entityPicker(cond.entity_id, (v) => { cond.entity_id = v; cond.state = ""; fillStates(); changed(); }, {area});
   fillStates();
   return el("div", {className: "cond"}, picker, el("div", {className: "rule"}, op, stateSel, remove), now);
 }
@@ -172,13 +191,46 @@ function roomCard(room, i) {
   const card = el("div", {className: "card", dataset: {room: i}});
   const draw = () => {
     card.textContent = "";
-    const name = el("input", {type: "text", value: room.name || "", placeholder: "Room name, e.g. Nursery", ariaLabel: "Room name"});
-    name.addEventListener("input", () => { room.name = name.value; changed(); });
+    // The room is a Home Assistant area: its Cough Tracker device and sensors
+    // are put there. Without any areas, a typed name is the fallback.
+    let pick;
+    if (hasAreas()) {
+      pick = el("select", {ariaLabel: "Room"}, el("option", {value: "", textContent: "Choose a room…"}));
+      for (const a of model.areas) pick.append(el("option", {value: a.id, textContent: a.name}));
+      if (room.area && !areaById.has(room.area)) pick.append(el("option", {value: room.area, textContent: `${room.area} (not found)`}));
+      pick.value = room.area || "";
+      pick.addEventListener("change", () => {
+        room.area = pick.value;
+        // A new room takes the area's name; a saved room keeps its name, so its
+        // sensors keep their entity IDs.
+        if (room.id === undefined) room.name = (areaById.get(room.area) || {}).name || "";
+        draw(); changed();
+      });
+    } else {
+      pick = el("input", {type: "text", value: room.name || "", placeholder: "Room name, e.g. Nursery", ariaLabel: "Room name"});
+      pick.addEventListener("input", () => {
+        const was = Boolean(room.name.trim()); room.name = pick.value; changed();
+        if (was !== Boolean(room.name.trim())) { draw(); const n = $("input[aria-label='Room name']", card); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }
+      });
+    }
+    const name = pick;
     const enabled = el("input", {type: "checkbox", checked: room.enabled !== false});
     enabled.addEventListener("change", () => { room.enabled = enabled.checked; changed(); });
     const del = el("button", {className: "x", type: "button", textContent: "×", title: "Remove room", ariaLabel: "Remove room"});
     del.addEventListener("click", () => { model.rooms.splice(i, 1); render(); changed(); });
-    card.append(el("div", {className: "row"}, el("div", {className: "grow"}, name), el("label", {className: "toggle"}, enabled, "On"), del));
+    card.append(el("label", {className: "f", textContent: "Room"}), el("div", {className: "row"}, el("div", {className: "grow"}, name), el("label", {className: "toggle"}, enabled, "On"), del));
+    const ready = hasAreas() ? Boolean(room.area) : Boolean(room.name.trim());
+    if (hasAreas() && room.area && room.name) {
+      card.append(el("div", {className: "hint", textContent: room.id === undefined
+        ? `Its device and sensors go in this room.`
+        : `Its device and sensors go in this room. Sensors keep the name “${room.name}”.`}));
+    }
+    if (!ready) card.append(el("div", {className: "locked", textContent: hasAreas()
+      ? "Choose the room first. Its cameras, microphones and sensors are then listed for you."
+      : "Name the room first."}));
+    const body = el("fieldset", {disabled: !ready});
+    card.append(body);
+    const area = room.area || "";
 
     // Audio source: camera dropdown, an ESPHome microphone dropdown, or an
     // RTSP address (not an entity).
@@ -188,39 +240,39 @@ function roomCard(room, i) {
       b.addEventListener("click", () => { room.source = source; draw(); changed(); });
       seg.append(b);
     }
-    card.append(el("label", {className: "f", textContent: "Listen through"}), seg);
+    body.append(el("label", {className: "f", textContent: "Listen through"}), seg);
     if (room.source === "mic") {
-      card.append(el("div", {style: "margin-top:8px"}, entityPicker(room.microphone, (v) => { room.microphone = v; changed(); }, {kind: "microphones"})));
-      card.append(el("div", {className: "hint", textContent: model.microphones.length
+      body.append(el("div", {style: "margin-top:8px"}, entityPicker(room.microphone, (v) => { room.microphone = v; changed(); }, {kind: "microphones", area})));
+      body.append(el("div", {className: "hint", textContent: model.microphones.length
         ? "An ATOM Echo or Home Assistant Voice set up for Cough Tracker. It only sends sound while this room is listening."
         : "No microphones yet. Set up an ATOM Echo or Home Assistant Voice for Cough Tracker in ESPHome (see the app's Documentation tab); it then appears here."}));
     } else if (room.source === "rtsp") {
       const url = el("input", {type: "password", value: room.stream_url || "", autocomplete: "off",
         placeholder: room.stream_url_set ? "Saved (hidden). Type to replace." : "rtsp://…", ariaLabel: "RTSP address"});
       url.addEventListener("input", () => { room.stream_url = url.value; changed(); });
-      card.append(el("div", {style: "margin-top:8px"}, url), el("div", {className: "hint", textContent: "Lighter than the camera entity. In UniFi Protect: camera → Settings → Advanced → RTSP, Low."}));
+      body.append(el("div", {style: "margin-top:8px"}, url), el("div", {className: "hint", textContent: "Lighter than the camera entity. In UniFi Protect: camera → Settings → Advanced → RTSP, Low."}));
     } else {
-      card.append(el("div", {style: "margin-top:8px"}, entityPicker(room.camera_entity, (v) => { room.camera_entity = v; changed(); }, {kind: "cameras"})));
+      body.append(el("div", {style: "margin-top:8px"}, entityPicker(room.camera_entity, (v) => { room.camera_entity = v; changed(); }, {kind: "cameras", area})));
     }
 
-    card.append(el("label", {className: "f", textContent: "Start listening when"}));
-    room.conds.forEach((c, j) => card.append(conditionRow(room.conds, c, j, draw, "g")));
+    body.append(el("label", {className: "f", textContent: "Start listening when"}));
+    room.conds.forEach((c, j) => body.append(conditionRow(room.conds, c, j, draw, "g", area)));
     const add = el("button", {className: "link", type: "button", textContent: "+ Add a condition"});
     add.addEventListener("click", () => { room.conds.push({entity_id: "", state: "", negate: false}); draw(); });
-    card.append(add, el("div", {className: "verdict", dataset: {verdict: i}, textContent: "Checking…"}));
+    body.append(add, el("div", {className: "verdict", dataset: {verdict: i}, textContent: "Checking…"}));
 
     // Optional: once started, keep listening while these hold (e.g. door closed).
-    card.append(el("label", {className: "f", textContent: "Once started, keep listening while (optional)"}));
-    room.keepConds.forEach((c, j) => card.append(conditionRow(room.keepConds, c, j, draw, "k")));
+    body.append(el("label", {className: "f", textContent: "Once started, keep listening while (optional)"}));
+    room.keepConds.forEach((c, j) => body.append(conditionRow(room.keepConds, c, j, draw, "k", area)));
     const addKeep = el("button", {className: "link", type: "button", textContent: room.keepConds.length ? "+ Add a condition" : "+ Keep listening until…"});
     addKeep.addEventListener("click", () => { room.keepConds.push({entity_id: "", state: "", negate: false}); draw(); });
-    card.append(addKeep, el("div", {className: "hint", textContent: room.keepConds.length
+    body.append(addKeep, el("div", {className: "hint", textContent: room.keepConds.length
       ? "The start conditions are still needed to start. After that, only these matter, e.g. the door: a child who sleeps past the sound machine is still heard until the door opens."
       : "Leave empty to stop when any start condition stops."}));
 
     const thr = el("input", {type: "number", min: 0.05, max: 0.95, step: 0.05, value: room.cough_threshold ?? "", placeholder: "Use the setting for all rooms"});
     thr.addEventListener("input", () => { room.cough_threshold = thr.value; changed(); });
-    card.append(el("details", {}, el("summary", {textContent: "This room's threshold"}), el("label", {className: "f", textContent: "Cough threshold (0.05 to 0.95)"}), thr));
+    body.append(el("details", {}, el("summary", {textContent: "This room's threshold"}), el("label", {className: "f", textContent: "Cough threshold (0.05 to 0.95)"}), thr));
     check();
   };
   draw();
@@ -268,9 +320,11 @@ setInterval(() => { if (model) check(); }, 5000);
 async function load() {
   const data = await api("api/state");
   byId = new Map([...data.cameras, ...data.microphones, ...data.entities].map((e) => [e.entity_id, e]));
+  const areas = data.areas || [];
+  areaById = new Map(areas.map((a) => [a.id, {...a, entities: new Set(a.entities)}]));
   const o = data.options;
   const sourceOf = (r) => r.microphone ? "mic" : (r.stream_url_set && !r.camera_entity ? "rtsp" : "camera");
-  model = {cameras: data.cameras, microphones: data.microphones, entities: data.entities, global: o,
+  model = {areas, cameras: data.cameras, microphones: data.microphones, entities: data.entities, global: o,
     rooms: o.rooms.map((r) => ({...r, conds: parseGate(r.gate), keepConds: parseGate(r.keep_listening), source: sourceOf(r), stream_url: ""}))};
   if (!model.rooms.length) model.rooms.push(blankRoom());
   const g = (id, key, dflt) => { $(id).value = o[key] ?? dflt; $(id).addEventListener("input", changed); };
@@ -278,7 +332,7 @@ async function load() {
   g("#g-keep", "keep_days", 90); g("#g-start", "night_starts", "16:00"); g("#g-end", "night_ends", "04:00"); g("#g-log", "log_level", "info");
   render(); $("#save").disabled = false; setMsg("Changes take effect after saving (the app restarts).");
 }
-const blankRoom = () => ({name: "", enabled: true, camera_entity: "", microphone: "", conds: [{entity_id: "", state: "", negate: false}], keepConds: [], source: "camera", stream_url: ""});
+const blankRoom = () => ({name: "", area: "", enabled: true, camera_entity: "", microphone: "", conds: [{entity_id: "", state: "", negate: false}], keepConds: [], source: "camera", stream_url: ""});
 $("#add-room").addEventListener("click", () => { model.rooms.push(blankRoom()); render(); changed(); });
 
 $("#save").addEventListener("click", async () => {
@@ -286,11 +340,12 @@ $("#save").addEventListener("click", async () => {
   const body = {
     cough_threshold: num("#g-threshold"), pause_grace_minutes: num("#g-grace"), episode_gap_seconds: num("#g-gap"),
     keep_days: num("#g-keep"), night_starts: $("#g-start").value, night_ends: $("#g-end").value, log_level: $("#g-log").value,
-    rooms: model.rooms.map((r) => ({id: r.id, name: r.name, enabled: r.enabled !== false, gate: gateText(r.conds), keep_listening: gateText(r.keepConds),
+    rooms: model.rooms.map((r) => ({id: r.id, name: r.name, area: r.area || "", enabled: r.enabled !== false, gate: gateText(r.conds), keep_listening: gateText(r.keepConds),
       camera_entity: r.source === "camera" ? r.camera_entity : "", microphone: r.source === "mic" ? r.microphone : "",
       stream_url: r.source === "rtsp" ? r.stream_url : "", clear_stream_url: r.source !== "rtsp",
       cough_threshold: r.cough_threshold === "" ? null : r.cough_threshold})),
   };
+  if (hasAreas() && model.rooms.some((r) => !r.area)) { setMsg("Choose the room for every room card first.", "bad"); return; }
   $("#save").disabled = true; setMsg("Saving…");
   try {
     const res = await api("api/save", body);

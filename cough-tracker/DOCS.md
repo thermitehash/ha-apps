@@ -10,19 +10,28 @@ trend tool, not a medical device.
 Open **Cough Tracker** in the sidebar (or **Open Web UI** on the app page).
 For each room:
 
-1. Name it and pick how to listen: **Camera** (dropdown of your cameras),
+1. **Choose the room** from the dropdown of your Home Assistant areas.
+   Everything below stays greyed out until you do. The room's Cough Tracker
+   device, and all its sensors, are put in that area, and the camera,
+   microphone and condition dropdowns then list only that area's devices.
+   **Show all rooms** under a dropdown lists every area, for a device
+   assigned somewhere else (e.g. a hall motion sensor). A new room takes
+   the area's name; a room saved earlier keeps its name, so its sensors
+   keep their entity IDs.
+2. Pick how to listen: **Camera** (dropdown of your cameras),
    **Microphone** (dropdown of ESPHome microphones set up for Cough
    Tracker, see [Rooms without a camera](#rooms-without-a-camera-esphome-microphone))
    or **RTSP** (paste the camera's RTSP address; it is saved hidden).
-2. Under **Start listening when**, add conditions: pick the device from the
+3. Under **Start listening when**, add conditions: pick the device from the
    dropdown (type in the filter box to narrow a long list), pick **is** or
    **is not**, and pick the state.
-3. Optional: **Once started, keep listening while**, e.g. the door is
+4. Optional: **Once started, keep listening while**, e.g. the door is
    closed. A child who sleeps past the sound machine is still heard until
    the door opens.
-4. Each condition shows the device's state now, and the room says whether
+5. Each condition shows the device's state now, and the room says whether
    it would be listening right now.
-5. **Save and restart**. The app restarts with the new rooms (about 15 s).
+6. **Save and restart**. Saving waits until every room has its room
+   chosen. The app restarts with the new rooms (about 15 s).
 
 ![Setup page, light](screenshots/setup-390-light.png)
 
@@ -35,6 +44,7 @@ just writes them for you.
 
 ```yaml
 - name: Nursery
+  area: nursery
   enabled: true
   camera_entity: camera.nursery_high_resolution_channel
   gate: >-
@@ -47,6 +57,10 @@ just writes them for you.
 - **name**: shown on the device (`Cough Tracker Nursery`) and used in
   entity IDs (`sensor.cough_tracker_nursery_coughs`). Don't rename a room
   you want to keep history for: a new name is a new room.
+- **area** (optional here, required on the setup page): the Home
+  Assistant area ID (**Settings → Areas**, the end of the area's address).
+  At each start the app puts the room's Cough Tracker device in that area,
+  so its sensors show up in that room. Changing it never renames anything.
 - **enabled**: `false` keeps the room's settings but never listens (e.g.
   until that child is sick). Its entities go unavailable.
 - **gate**: conditions separated by commas (or new lines, or `and`), each

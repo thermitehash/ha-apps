@@ -49,6 +49,7 @@ options:
 schema:
   rooms:
     - name: str
+      area: "match(^[a-z0-9_]+$)?"
       enabled: bool?
       camera_entity: "match(^camera\\.[a-z0-9_]+$)?"
       stream_url: password?

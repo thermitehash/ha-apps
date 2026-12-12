@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any
 
@@ -74,6 +75,55 @@ class HomeAssistant:
             if isinstance(body, dict) and "state" in body:
                 result[entity_id] = str(body["state"])
         return result
+
+    async def areas(self) -> list[dict[str, Any]]:
+        """Home Assistant areas with the entities in each, sorted by name."""
+        template = (
+            "{% set ns = namespace(out=[]) %}{% for a in areas() %}"
+            "{% set ns.out = ns.out + [{'id': a, 'name': area_name(a),"
+            " 'entities': area_entities(a)}] %}{% endfor %}{{ ns.out | to_json }}"
+        )
+        try:
+            async with self._http().post(
+                f"{self.base}/api/template", json={"template": template}
+            ) as resp:
+                if resp.status >= 400:
+                    raise HomeAssistantError(f"POST /template: HTTP {resp.status}")
+                body = json.loads(await resp.text())
+        except (aiohttp.ClientError, TimeoutError, ValueError) as err:
+            raise HomeAssistantError(f"POST /template: {err!r}") from err
+        areas = [
+            {
+                "id": str(a["id"]),
+                "name": str(a.get("name") or a["id"]),
+                "entities": [str(e) for e in a.get("entities") or []],
+            }
+            for a in body or []
+            if isinstance(a, dict) and a.get("id")
+        ]
+        return sorted(areas, key=lambda a: a["name"].lower())
+
+    async def place_device(self, identifier: str, area_id: str) -> bool | None:
+        """Put the MQTT device ``identifier`` in ``area_id``.
+
+        True: moved; False: already there; None: the device isn't registered yet.
+        """
+        devices = await self.ws({"type": "config/device_registry/list"})
+        for device in devices or []:
+            ids = device.get("identifiers") or []
+            if not any(list(i) == ["mqtt", identifier] for i in ids):
+                continue
+            if device.get("area_id") == area_id:
+                return False
+            await self.ws(
+                {
+                    "type": "config/device_registry/update",
+                    "device_id": device["id"],
+                    "area_id": area_id,
+                }
+            )
+            return True
+        return None
 
     async def all_states(self) -> list[dict[str, Any]]:
         """Every entity's state object (for the setup page's pickers)."""

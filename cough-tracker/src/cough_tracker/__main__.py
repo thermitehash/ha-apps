@@ -25,7 +25,7 @@ from .config import (
     mqtt_from_env,
     mqtt_from_supervisor,
 )
-from .discovery import Topics, discovery_payload
+from .discovery import PREFIX, Topics, discovery_payload
 from .ha import SUPERVISOR_CORE, HomeAssistant, HomeAssistantError
 from .mic import MIC_PORT, MicServer, mic_windows
 from .mqtt import MqttLink
@@ -60,7 +60,11 @@ async def run() -> None:
     if env.get("COUGH_TRACKER_SETUP_PAGE", "1") != "0":
         page = await serve(
             SetupDeps(
-                options_path, ha.all_states, supervisor.set_options, supervisor.restart
+                options_path,
+                ha.all_states,
+                supervisor.set_options,
+                supervisor.restart,
+                read_areas=ha.areas,
             ),
             int(env.get("COUGH_TRACKER_SETUP_PORT", INGRESS_PORT)),
         )
@@ -78,6 +82,35 @@ async def run() -> None:
         if page is not None:
             await page.cleanup()
         await ha.close()
+
+
+async def _place_devices(
+    ha: HomeAssistant, rooms: tuple[Room, ...], tries: int = 6, wait_s: float = 10.0
+) -> None:
+    """Put each room's Cough Tracker device (and its sensors) in the room's area.
+
+    Discovery creates the device a moment after MQTT connects, so a device that
+    isn't registered yet is tried again a few times.
+    """
+    pending = [r for r in rooms if r.area]
+    for _ in range(tries):
+        waiting = []
+        for room in pending:
+            try:
+                moved = await ha.place_device(f"{PREFIX}_{room.slug}", room.area)
+            except HomeAssistantError as err:
+                _LOGGER.warning("%s: couldn't set the area: %s", room.name, err)
+                continue
+            if moved is None:
+                waiting.append(room)
+            elif moved:
+                _LOGGER.info("%s: device placed in area %s", room.name, room.area)
+        pending = waiting
+        if not pending:
+            return
+        await asyncio.sleep(wait_s)
+    for room in pending:
+        _LOGGER.warning("%s: device not found, area not set", room.name)
 
 
 async def _start_mics(
@@ -174,6 +207,7 @@ async def _track(
     for tracker in trackers:
         link.on_command(tracker.topics.detection_set, tracker.set_detection)
     link.start()
+    placing = asyncio.create_task(_place_devices(ha, options.rooms))
     for room in options.rooms:
         _LOGGER.info(
             "Cough Tracker %s, %s: starts when %s; keeps listening while %s;"
@@ -189,6 +223,7 @@ async def _track(
     try:
         await asyncio.gather(*(t.run(stop) for t in trackers))
     finally:
+        placing.cancel()
         if mics is not None:
             mics.close()
         await link.stop()

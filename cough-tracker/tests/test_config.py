@@ -124,3 +124,13 @@ def test_microphone_room() -> None:
         parse_room({**raw, "microphone": "switch.m", "camera_entity": "camera.c"}, 0.25)
     with pytest.raises(ConfigError, match="stream switch"):
         parse_room({**raw, "microphone": "media_player.m"}, 0.25)
+
+
+def test_room_area() -> None:
+    raw = {"name": "Adeline", "camera_entity": "camera.c", "gate": "switch.s=on"}
+    assert parse_room(raw, 0.25).area == ""
+    room = parse_room({**raw, "area": "adeline_s_room"}, 0.25)
+    assert room.area == "adeline_s_room"
+    assert room.slug == "adeline"  # the area never renames the sensors
+    with pytest.raises(ConfigError):
+        parse_room({**raw, "area": "Adeline's Room"}, 0.25)
