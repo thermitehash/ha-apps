@@ -16,6 +16,7 @@ import ipaddress
 import json
 import logging
 from pathlib import Path
+import re
 from typing import Any
 
 import aiohttp
@@ -29,6 +30,9 @@ INGRESS_PORT = 8099
 #: The Supervisor's ingress proxy; nothing else may reach the page.
 INGRESS_PEER = "172.30.32.2"
 PAGE = Path(__file__).parent / "web" / "index.html"
+#: An ESPHome microphone flashed with the Cough Tracker package exposes a
+#: switch named "Cough Tracker stream".
+MIC_SUFFIX = "_cough_tracker_stream"
 #: Domains offered for gate conditions (anything else can still be typed).
 GATE_DOMAINS = (
     "binary_sensor",
@@ -117,13 +121,19 @@ def merge_options(
             "enabled": bool(room.get("enabled", True)),
             "gate": str(room.get("gate") or "").strip(),
         }
+        keep = str(room.get("keep_listening") or "").strip()
+        if keep:
+            out["keep_listening"] = keep
+        microphone = str(room.get("microphone") or "").strip()
+        if microphone:
+            out["microphone"] = microphone
         camera = str(room.get("camera_entity") or "").strip()
         if camera:
             out["camera_entity"] = camera
         stream = str(room.get("stream_url") or "").strip()
         src = room.get("id")
-        keep = not stream and not room.get("clear_stream_url")
-        if keep and isinstance(src, int) and 0 <= src < len(old_rooms):
+        keep_url = not stream and not room.get("clear_stream_url")
+        if keep_url and isinstance(src, int) and 0 <= src < len(old_rooms):
             stream = str(old_rooms[src].get("stream_url") or "")
         if stream:
             out["stream_url"] = stream
@@ -180,19 +190,30 @@ def entity_lists(states: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]
             out["options"] = [str(o) for o in options][:50]
         return out
 
-    cameras, gate = [], []
+    cameras, gate, mics = [], [], []
     for s in states:
         entity_id = str(s.get("entity_id", ""))
         domain = entity_id.partition(".")[0]
         if domain == "camera":
             cameras.append(item(s))
+        elif entity_id.startswith("switch.") and entity_id.endswith(MIC_SUFFIX):
+            mic = item(s)
+            # "Adeline Mic Cough Tracker stream" -> "Adeline Mic"
+            mic["name"] = (
+                re.sub(r"\s*Cough Tracker stream$", "", mic["name"]) or mic["name"]
+            )
+            mics.append(mic)
         elif domain in GATE_DOMAINS:
             gate.append(item(s))
 
     def key(e: dict[str, Any]) -> str:
         return str(e["name"]).lower()
 
-    return {"cameras": sorted(cameras, key=key), "entities": sorted(gate, key=key)}
+    return {
+        "cameras": sorted(cameras, key=key),
+        "microphones": sorted(mics, key=key),
+        "entities": sorted(gate, key=key),
+    }
 
 
 _TASKS: set[asyncio.Task[None]] = set()
@@ -254,8 +275,12 @@ def create_app(deps: SetupDeps) -> web.Application:
         rooms = body.get("rooms") if isinstance(body, dict) else None
         if not isinstance(rooms, list):
             raise web.HTTPBadRequest(text="rooms: list of gate strings")
+        keep = body.get("keep") if isinstance(body.get("keep"), list) else []
         return web.json_response(
-            {"rooms": [check_gate(str(g or ""), states) for g in rooms]}
+            {
+                "rooms": [check_gate(str(g or ""), states) for g in rooms],
+                "keep": [check_gate(str(k or ""), states) for k in keep],
+            }
         )
 
     async def save(request: web.Request) -> web.Response:

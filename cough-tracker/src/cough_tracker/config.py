@@ -20,6 +20,7 @@ SUPERVISOR_MQTT_URL = "http://supervisor/services/mqtt"
 LOG_LEVELS = ("debug", "info", "warning", "error")
 _ENTITY_RE = re.compile(r"^[a-z_]+\.[a-z0-9_]+$")
 _CAMERA_RE = re.compile(r"^camera\.[a-z0-9_]+$")
+_SWITCH_RE = re.compile(r"^switch\.[a-z0-9_]+$")
 _HHMM_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 #: States that never satisfy a condition, whatever it asks for: the gate
 #: fails closed when a sensor drops off.
@@ -106,6 +107,8 @@ class Room:
     #: even if the gate stops holding (sound machine off in the morning).
     keep_listening: tuple[Condition, ...] = ()
     stream_url: str = field(default="", repr=False)
+    #: An ESPHome microphone's "Cough Tracker stream" switch (no camera).
+    microphone: str = ""
     cough_threshold: float = 0.25
 
     @property
@@ -146,8 +149,16 @@ def parse_room(raw: Mapping[str, Any], default_threshold: float) -> Room:
         raise ConfigError(
             f"{name}: camera_entity must be a camera entity, got {camera!r}"
         )
-    if not camera and not stream_url:
-        raise ConfigError(f"{name}: set camera_entity or stream_url (RTSP)")
+    microphone = str(raw.get("microphone") or "").strip()
+    if microphone and not _SWITCH_RE.match(microphone):
+        raise ConfigError(
+            f"{name}: microphone must be the device's Cough Tracker stream "
+            f"switch, got {microphone!r}"
+        )
+    if microphone and (camera or stream_url):
+        raise ConfigError(f"{name}: listen through a camera or a microphone, not both")
+    if not (camera or stream_url or microphone):
+        raise ConfigError(f"{name}: set camera_entity, stream_url (RTSP) or microphone")
     if stream_url and not stream_url.startswith(("rtsp://", "rtsps://")):
         raise ConfigError(f"{name}: stream_url must be an rtsp:// or rtsps:// URL")
     threshold = raw.get("cough_threshold")
@@ -158,6 +169,7 @@ def parse_room(raw: Mapping[str, Any], default_threshold: float) -> Room:
         keep_listening=keep_listening,
         camera_entity=camera,
         stream_url=stream_url,
+        microphone=microphone,
         cough_threshold=(
             default_threshold if threshold is None else _threshold(threshold, name)
         ),

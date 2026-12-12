@@ -27,6 +27,7 @@ from .config import (
 )
 from .discovery import Topics, discovery_payload
 from .ha import SUPERVISOR_CORE, HomeAssistant, HomeAssistantError
+from .mic import MIC_PORT, MicServer, mic_windows
 from .mqtt import MqttLink
 from .sessions import Store
 from .setup_page import INGRESS_PORT, SetupDeps, Supervisor, serve
@@ -79,6 +80,23 @@ async def run() -> None:
         await ha.close()
 
 
+async def _start_mics(
+    env: os._Environ[str], rooms: tuple[Room, ...], ha: HomeAssistant
+) -> MicServer | None:
+    """Open the UDP port when a room listens through an ESPHome microphone."""
+    if not any(room.microphone for room in rooms):
+        return None
+    mics = MicServer(ha.set_switch)
+    await mics.start(int(env.get("COUGH_TRACKER_MIC_PORT", MIC_PORT)))
+    for room in rooms:
+        if room.microphone:  # nothing streams until a room listens
+            try:
+                await ha.set_switch(room.microphone, False)
+            except HomeAssistantError as err:
+                _LOGGER.warning("%s: %s", room.name, err)
+    return mics
+
+
 async def _track(
     env: os._Environ[str],
     options_path: Path,
@@ -113,12 +131,20 @@ async def _track(
             )
 
     link = MqttLink(mqtt_settings, on_connect)
+    mics = await _start_mics(env, options.rooms, ha)
 
     def make_tracker(room: Room) -> Tracker:
         async def read_gate() -> dict[str, str]:
             return await ha.states(room.gate_entities)
 
         async def open_audio() -> AudioSource:
+            if room.microphone and mics is not None:
+                server = mics
+
+                def mic_source() -> AsyncIterator[npt.NDArray[np.float32]]:
+                    return mic_windows(server, room.name, room.microphone)
+
+                return mic_source
             if room.stream_url:
                 args = audio.ffmpeg_args(room.stream_url)
             else:
@@ -156,12 +182,15 @@ async def _track(
             room.name,
             " and ".join(str(c) for c in room.gate),
             " and ".join(str(c) for c in room.keep_listening) or "they hold",
-            "stream URL" if room.stream_url else room.camera_entity,
+            room.microphone
+            or ("stream URL" if room.stream_url else room.camera_entity),
             room.cough_threshold,
         )
     try:
         await asyncio.gather(*(t.run(stop) for t in trackers))
     finally:
+        if mics is not None:
+            mics.close()
         await link.stop()
 
 

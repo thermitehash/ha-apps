@@ -53,6 +53,19 @@ class HomeAssistant:
         except (aiohttp.ClientError, TimeoutError, ValueError) as err:
             raise HomeAssistantError(f"GET {path}: {err!r}") from err
 
+    async def set_switch(self, entity_id: str, on: bool) -> None:
+        """Turn a switch on or off (a microphone's stream switch)."""
+        service = "turn_on" if on else "turn_off"
+        path = f"/services/switch/{service}"
+        try:
+            async with self._http().post(
+                f"{self.base}/api{path}", json={"entity_id": entity_id}
+            ) as resp:
+                if resp.status >= 400:
+                    raise HomeAssistantError(f"POST {path}: HTTP {resp.status}")
+        except (aiohttp.ClientError, TimeoutError) as err:
+            raise HomeAssistantError(f"POST {path}: {err!r}") from err
+
     async def states(self, entity_ids: list[str]) -> dict[str, str]:
         """Return the current state of each entity (a missing one is left out)."""
         result: dict[str, str] = {}
