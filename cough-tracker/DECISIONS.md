@@ -129,3 +129,8 @@
     rest** (Heather: filter by that area). A saved device from another
     area opens the list in "all" mode so nothing looks lost; an area with
     nothing of that kind lists every room.
+33. **A slow Home Assistant doesn't pause a room** (0.1.5, Heather's OK):
+    a failed read of the gate entities reuses the last good read for up to
+    60 s, then fails closed as before. Trade-off: a door opened during a
+    Home Assistant outage is noticed up to a minute late; the same delay
+    already exists between 15-second polls.

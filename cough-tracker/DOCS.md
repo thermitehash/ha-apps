@@ -128,6 +128,9 @@ the device or the host. The app ignores sound from any other address.
   hold, listening stops at once; if it re-opens within
   **pause_grace_minutes** (10), the same session continues. Otherwise the
   session ends, at the moment listening stopped.
+- If Home Assistant doesn't answer when the app checks the conditions, the
+  last answer is used for up to a minute, so a slow moment doesn't pause
+  the room. After a minute with no answer, the room stops listening.
 - Sessions that start between **night_starts** and **night_ends**
   (16:00–04:00) are nights, filed under the evening's date; others are naps.
 - **Coughing episode**: coughs less than **episode_gap_seconds** (30) apart.
