@@ -34,6 +34,9 @@ capacity. Heather asked for macOS jobs to run on her own Mac instead.
    matrix, so `Pytest (ubuntu-latest)` and `Pytest (macOS, self-hosted)` are
    now separate jobs with the same steps. No branch protection requires the
    old `Pytest (macos-latest)` check name, so nothing else had to change.
-6. **Python comes from `actions/setup-python`** on the Mac too (3.14 into
-   the runner's own tool cache), not the system Python, so CI matches the
-   Ubuntu job and nothing is installed system-wide.
+6. **Python on the Mac comes from `astral-sh/setup-uv`**, not
+   `actions/setup-python`. setup-python's macOS builds install a `.pkg` with
+   `sudo installer` into `/Library/Frameworks`, which fails on a self-hosted
+   runner (first run: `mkdir: /Users/runner: Permission denied`). uv puts a
+   managed Python 3.14 in the user's own folders, with no sudo and nothing
+   system-wide; the Ubuntu jobs keep setup-python.
