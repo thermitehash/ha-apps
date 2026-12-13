@@ -84,3 +84,16 @@
   labels onto Bermuda devices, which would need redoing for every new phone and
   could make Phone Pairing see two devices per person. The list is admin-only;
   for a non-admin viewer the card falls back to the old behaviour.
+
+- 0.1.5: long-press a room opens its area. "That area card" is read as the
+  dashboard view holding that area's Area card (type: area): the card's own
+  navigate tap target when set (Woodbine's room cards point at room views),
+  else the view it sits on. Found by reading dashboard configs
+  (lovelace/dashboards/list + lovelace/config, once per page load) rather than
+  a hand-kept map, so new Area cards work without editing the floor plan; a
+  room's navigation_path overrides. Hold is 500 ms, cancelled by moving 10 px
+  or releasing (watched on window so a redraw mid-press can't leave it armed);
+  the click after a hold is swallowed so a long press on a marker doesn't also
+  open its info. A room with no Area card shows a toast instead of doing
+  nothing silently. Hit-testing is by room polygon in feet, so a press on a
+  marker counts for the room under it.

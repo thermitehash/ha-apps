@@ -45,6 +45,13 @@ made-up house in `example-dashboard.yaml`.
   room it was seen in. Needs Bermuda's "Nearest RSSI", "Nearest Scanner"
   and "Area Last Seen" sensors, which Bermuda creates disabled: enable them
   per device (Settings > Entities). Without them only the distance shows.
+- **Long-press a room to open it.** Hold a room for half a second (it
+  tints while you hold) to jump to the dashboard view that has that area's
+  Area card, or to the card's own tap target when it has one. A room with no
+  Area card says so. The card reads your dashboards once per page load to
+  find them, which needs an admin user; `area_dashboards` limits the search,
+  and a room's `navigation_path` overrides it. `hold_action: false` turns it
+  off.
 - Tap a marker or a row for the device's history. Away / not seen devices
   are listed under "Not on the plan". Follows the HA theme (light and dark).
 
@@ -76,6 +83,8 @@ everything there is readable without signing in.
 | `stack` | `true` | One marker per person per room with a device count, instead of one per device |
 | `settle` | `10` | Minutes: a marker shows the room its device spent the most of this window in, so it doesn't flicker between rooms; `0` = live |
 | `show_list` | `true` | List of devices under the plans |
+| `hold_action` | `true` | Long-press a room to open the view with its area's Area card |
+| `area_dashboards` | every dashboard | Dashboard url_paths to look for Area cards in, first match wins, e.g. `[home-dashboard]` |
 
 ### `floors`
 
@@ -94,6 +103,7 @@ floors:
         rect: [10, -6, 30, 0]
         style: porch           # porch | open (open to below) | solid | closet
         # label_at: [x, y]     # move the label; label: false hides it
+        # navigation_path: /my-dash/porch   # where a long press goes, instead of the area's Area card
 ```
 
 Two rooms can share an area (for example an open dining area mapped to the

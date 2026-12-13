@@ -102,6 +102,26 @@ const out = process.env.OUT || path.join(__dirname, "..", "screenshots");
     /in this room for \d+ h/.test(detail.title) && (detail.row === null || detail.row.startsWith(want));
   failed ||= !detailOk;
   console.log(`signal details: ${detailOk ? "OK" : "FAIL"}`, detail);
+  // long press a room: go to the view with its area card (or the card's own tap target);
+  // a room without an area card says so; a short tap does neither
+  const nav = await p.evaluate(() => {
+    window.__nav = []; window.__toast = [];
+    history.pushState = (s, t, url) => window.__nav.push(url);
+    document.addEventListener("hass-notification", (e) => window.__toast.push(e.detail.message));
+    const r = document.querySelector("woodbine-floor-plan-card").shadowRoot.querySelectorAll(".plan")[1].getBoundingClientRect();
+    const at = (x, y) => [r.left + ((x + 1.5) / 43) * r.width, r.top + ((29.5 - y) / 37) * r.height];
+    return { kitchen: at(9, 26), office: at(32, 3), entry: at(21, 14), living: at(4, 2) };
+  });
+  const press = async ([x, y], ms) => { await p.mouse.move(x, y); await p.mouse.down(); await p.waitForTimeout(ms); await p.mouse.up(); await p.waitForTimeout(150); };
+  await press(nav.kitchen, 120);
+  const afterTap = await p.evaluate(() => window.__nav.length);
+  await press(nav.kitchen, 700);
+  await press(nav.office, 700);
+  await press(nav.entry, 700);
+  const got = await p.evaluate(() => ({ nav: window.__nav, toast: window.__toast, info: window.__info.length }));
+  const holdOk = afterTap === 0 && got.info === 1 && got.nav.join() === "/home/downstairs,/home/office" && got.toast.join() === "Entry has no area card";
+  failed ||= !holdOk;
+  console.log(`long press -> area card: ${holdOk ? "OK" : "FAIL"}`, got);
   const xyOk = process.env.CARD_JSON ? !!style : !!style && style.includes("left:10.465%") && style.includes("top:63.514%");
   failed ||= !xyOk;
   console.log(`x/y placement: ${xyOk ? "OK" : "FAIL"} ${style}`);
