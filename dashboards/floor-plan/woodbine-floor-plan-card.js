@@ -10,7 +10,7 @@
  *
  * No build step, no dependencies. Follows the Home Assistant theme (light/dark).
  */
-const VERSION = "0.1.4";
+const VERSION = "0.1.5";
 
 // ---------- Geometry comes from the card config (`floors:`), never from this file,
 // so a house layout stays inside Home Assistant (behind its login) and out of
@@ -57,6 +57,7 @@ function normalizeFloors(floors) {
       closet: r.style === "closet",
       labelAt: r.label_at || null,
       label: r.label,
+      nav: r.navigation_path || null,
     })).filter((r) => r.r || r.poly),
   }));
 }
@@ -75,6 +76,39 @@ function viewFor(floors) {
 function rectPoly(r) {
   return [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]];
 }
+// Ray casting: is the point (feet) inside the polygon?
+function inPoly([x, y], poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i];
+    const [xj, yj] = poly[j];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+// Area id -> where its area card lives, from the given dashboards' configs: the
+// card's own tap target when it has one, otherwise the view the card is on.
+function areaTargets(dashboards) {
+  const out = {};
+  for (const { url, config } of dashboards) {
+    (config && Array.isArray(config.views) ? config.views : []).forEach((view, vi) => {
+      const viewPath = `/${url}/${view.path || vi}`;
+      const walk = (o) => {
+        if (Array.isArray(o)) { o.forEach(walk); return; }
+        if (!o || typeof o !== "object") return;
+        if (o.type === "area" && o.area && !out[o.area]) {
+          const tap = o.tap_action && o.tap_action.action === "navigate" ? o.tap_action.navigation_path : null;
+          out[o.area] = tap || o.navigation_path || viewPath;
+        }
+        for (const v of Object.values(o)) if (v && typeof v === "object") walk(v);
+      };
+      walk(view);
+    });
+  }
+  return out;
+}
+
 function bbox(poly) {
   const xs = poly.map((p) => p[0]);
   const ys = poly.map((p) => p[1]);
@@ -138,6 +172,8 @@ class WoodbineFloorPlanCard extends HTMLElement {
       move_threshold: 8, // shift in median Bermuda distance (its unit, ft here) that counts as moving within a room
       stack: true, // one marker per person per room, with a count, instead of one per device
       settle: 10, // minutes: a marker shows the room the device spent the most of this window in, so it doesn't flicker; 0 = live
+      hold_action: true, // long-press a room to open the view with that area's area card (or the room's navigation_path)
+      // area_dashboards: [url_path, ...] limits where area cards are looked for; default: every dashboard
       ...config,
     };
     this._floors = normalizeFloors(config.floors);
@@ -157,7 +193,7 @@ class WoodbineFloorPlanCard extends HTMLElement {
   set hass(hass) {
     const first = !this._hass;
     this._hass = hass;
-    if (first) this._loadLabels();
+    if (first) { this._loadLabels(); this._areaNav = null; }
     this._render();
   }
 
@@ -455,6 +491,88 @@ class WoodbineFloorPlanCard extends HTMLElement {
       }));
     const card = this.shadowRoot.querySelector("ha-card");
     if (card) card.addEventListener("click", () => this._setOpen(null));
+    if (this._config.hold_action !== false) this.shadowRoot.querySelectorAll(".plan").forEach((el) => this._bindHold(el));
+  }
+
+  // ---------- Long press on a room: go to its area card
+  _bindHold(plan) {
+    let timer = null;
+    let start = null;
+    const cancel = () => { clearTimeout(timer); timer = null; plan.querySelectorAll(".room.press").forEach((r) => r.classList.remove("press")); };
+    plan.addEventListener("pointerdown", (ev) => {
+      if (ev.button !== 0) return;
+      cancel();
+      start = [ev.clientX, ev.clientY];
+      const hit = this._roomAt(plan, ev.clientX, ev.clientY);
+      if (!hit) return;
+      // on window, so a release still cancels if a state update redraws the plan mid-press
+      for (const t of ["pointerup", "pointercancel"]) window.addEventListener(t, cancel, { once: true, capture: true });
+      const poly = plan.querySelector(`polygon[data-room="${hit.index}"]`);
+      timer = setTimeout(() => {
+        timer = null;
+        if (poly) poly.classList.remove("press");
+        this._held = Date.now(); // swallow the click that follows the release
+        this._openRoom(hit.room);
+      }, 500);
+      // show the press only after a moment, so ordinary taps don't flash
+      setTimeout(() => { if (timer && poly) poly.classList.add("press"); }, 150);
+    });
+    plan.addEventListener("pointermove", (ev) => {
+      if (timer && start && Math.hypot(ev.clientX - start[0], ev.clientY - start[1]) > 10) cancel();
+    });
+    plan.addEventListener("pointerleave", cancel);
+    plan.addEventListener("click", (ev) => {
+      if (this._held && Date.now() - this._held < 800) { ev.stopPropagation(); ev.preventDefault(); this._held = 0; }
+    }, true);
+    plan.addEventListener("contextmenu", (ev) => { if (timer || this._held) ev.preventDefault(); });
+  }
+
+  _roomAt(plan, cx, cy) {
+    const f = this._floors.find((x) => x.id === plan.dataset.floor);
+    const b = plan.getBoundingClientRect();
+    if (!f || !b.width) return null;
+    const k = b.width / this._W;
+    const pt = [this._view.x0 + (cx - b.left) / k, this._view.y1 - (cy - b.top) / k];
+    // the last room drawn is on top, so search from the end
+    for (let i = f.rooms.length - 1; i >= 0; i--) {
+      const room = f.rooms[i];
+      if (inPoly(pt, room.poly || rectPoly(room.r))) return { room, index: `${f.id}|${i}` };
+    }
+    return null;
+  }
+
+  async _openRoom(room) {
+    let path = room.nav;
+    if (!path && room.area) path = (await this._areaTargets())[room.area];
+    const name = this._roomLabel(room) || "This room";
+    if (!path) { this._toast(`${name} has no area card`); return; }
+    this.dispatchEvent(new CustomEvent("haptic", { detail: "medium", bubbles: true, composed: true }));
+    history.pushState(null, "", path);
+    window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+  }
+
+  // Area cards are looked up once per page load. Reading dashboard configs other
+  // than the current one needs an admin user; if that fails the card stays quiet.
+  async _areaTargets() {
+    if (this._areaNav) return this._areaNav;
+    const want = this._config.area_dashboards;
+    let urls = Array.isArray(want) ? want : null;
+    if (!urls) {
+      try {
+        const list = await this._hass.callWS({ type: "lovelace/dashboards/list" });
+        urls = list.filter((d) => d.mode !== "yaml").map((d) => d.url_path);
+      } catch (e) { urls = []; }
+    }
+    const dashboards = [];
+    for (const url of urls) {
+      try { dashboards.push({ url, config: await this._hass.callWS({ type: "lovelace/config", url_path: url }) }); } catch (e) { /* skip */ }
+    }
+    this._areaNav = areaTargets(dashboards);
+    return this._areaNav;
+  }
+
+  _toast(message) {
+    this.dispatchEvent(new CustomEvent("hass-notification", { detail: { message }, bubbles: true, composed: true }));
   }
 
   // Plan scale in px per foot; when it changes (first paint, rotation, resize)
@@ -499,7 +617,7 @@ class WoodbineFloorPlanCard extends HTMLElement {
       const label = room.label === false || !text ? "" :
         `<text class="label" style="font-size:${size.toFixed(2)}px" x="${this._sx(lx).toFixed(2)}" y="${this._sy(ly).toFixed(2)}">${esc(text)}</text>`;
       const fill = room.open ? ` style="fill:url(#hatch-${f.id})"` : "";
-      return `<polygon class="${cls}"${fill} points="${this._pts(poly)}"/>${label}`;
+      return `<polygon class="${cls}"${fill} data-room="${esc(f.id)}|${f.rooms.indexOf(room)}" points="${this._pts(poly)}"/>${label}`;
     }).join("");
     const st = f.stairs;
     let stairs = "";
@@ -534,7 +652,7 @@ class WoodbineFloorPlanCard extends HTMLElement {
     return `
       <section class="floor">
         ${heading ? `<div class="floor-name">${esc(f.name)}${devs.length ? ` <span class="count">${devs.length}</span>` : ""}</div>` : ""}
-        <div class="plan" style="aspect-ratio:${this._W.toFixed(2)} / ${this._H.toFixed(2)}">
+        <div class="plan" data-floor="${esc(f.id)}" style="aspect-ratio:${this._W.toFixed(2)} / ${this._H.toFixed(2)}">
           <svg viewBox="0 0 ${this._W.toFixed(2)} ${this._H.toFixed(2)}" preserveAspectRatio="xMidYMid meet" aria-label="${esc(f.name)} plan">
             <defs>
               <pattern id="hatch-${f.id}" width="1.6" height="1.6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
@@ -850,11 +968,12 @@ const STYLE = `
   .count { display: inline-block; min-width: 1.3em; padding: 0 .35em; border-radius: 1em; background: var(--primary-color); color: var(--text-primary-color, #fff); font-size: .75rem; line-height: 1.4em; text-align: center; font-weight: 500; }
   .floor + .floor { margin-top: 6px; }
   .floor-name { font-size: .85rem; font-weight: 500; letter-spacing: .02em; color: var(--secondary-text-color); text-transform: uppercase; padding: 4px 4px 2px; }
-  .plan { position: relative; width: 100%; }
+  .plan { position: relative; width: 100%; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
   .plan > svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   .outline { fill: none; stroke: var(--primary-text-color); stroke-opacity: .85; stroke-width: .55; stroke-linejoin: round; }
   .room { fill: var(--primary-text-color); fill-opacity: .035; stroke: var(--primary-text-color); stroke-opacity: .35; stroke-width: .22; stroke-linejoin: round; }
   .room.occ { fill: var(--primary-color); fill-opacity: .10; }
+  .room.press { fill: var(--primary-color); fill-opacity: .25; }
   .room.porch { fill-opacity: 0; stroke-dasharray: .8 .6; }
   .room.solid { fill-opacity: .09; stroke-opacity: .2; }
   .room.closet { fill-opacity: .07; }
