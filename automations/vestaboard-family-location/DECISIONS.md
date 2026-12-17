@@ -71,3 +71,7 @@
   `variables:` block sorted by key, so `who` would render before `who_id`.
 - 2026-12-10 (Heather): deployed with the automation left off until she turns
   it on.
+- 2026-12-17: the header's centring pad is the blank tile code `{0}`, not a
+  space. Home Assistant trims leading whitespace from a rendered template, so a
+  leading space was lost and every row shifted one cell left (colour squares
+  ended up at the end of the row above).

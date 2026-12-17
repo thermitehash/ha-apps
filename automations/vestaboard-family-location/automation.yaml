@@ -203,7 +203,7 @@ actions:
         {%- set verb = {'left': 'LEFT', 'home': 'IS HOME', 'zone': 'ARRIVED', 'event': 'ARRIVED'}[trigger.id] -%}
         {%- set head = who.name ~ ' ' ~ verb -%}
         {%- set lpad = ((15 - (head | length)) / 2) | int -%}
-        {{ (' ' * lpad ~ head ~ ' ' * 15)[:15] -}}
+        {{ '{0}' * lpad ~ (head ~ ' ' * 15)[:15 - lpad] -}}
         {%- for p in ['person.alex', 'person.sam'] -%}
           {%- set l = places[p].label -%}
           {{ people[p].tile }}{{ people[p].name[0] }} {{ (l ~ ' ' * 12)[:12] }}
