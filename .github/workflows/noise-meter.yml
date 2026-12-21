@@ -1,0 +1,39 @@
+name: Noise meter
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "esphome/noise-meter/**"
+      - ".github/workflows/noise-meter.yml"
+  pull_request:
+    paths:
+      - "esphome/noise-meter/**"
+      - ".github/workflows/noise-meter.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  atom-echo:
+    name: ESPHome noise meter (ATOM Echo compile)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: esphome/noise-meter/tests
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: pip install esphome==2026.12.1
+      - name: Secrets for the check
+        run: |
+          sed "s|PASTE-YOUR-GENERATED-KEY-HERE|$(openssl rand -base64 32)|" \
+            ../secrets.yaml.example > secrets.yaml
+      - name: Validate config
+        run: esphome config atom-echo-ci.yaml > /dev/null
+      - name: Compile firmware
+        run: esphome compile atom-echo-ci.yaml

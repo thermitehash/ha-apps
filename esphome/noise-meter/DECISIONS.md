@@ -1,0 +1,17 @@
+# Decisions (noise meter)
+
+- 2026-12-21: ESPHome's own `sound_level` sensor (RMS and peak dBFS) instead
+  of a third-party sound-meter component: no external component to track,
+  and certification isn't needed. Shifted by +116 dB (the SPM1423
+  microphone reads -22 dBFS at 94 dB SPL) plus a per-device Calibration
+  offset. No A-weighting.
+- 2026-12-21: The LED is decided on the device, not by a Home Assistant
+  automation, so the light keeps working if Home Assistant or Wi-Fi is down
+  and reacts within a second.
+- 2026-12-21: Home Assistant gets a 5 s average and a 5 s peak, not every
+  half-second reading, to keep history small.
+- 2026-12-21: A colour change needs two readings in a row (1 s); default
+  limits 60 dB (getting loud) and 70 dB (too loud), both adjustable from
+  Home Assistant and kept across restarts.
+- 2026-12-21: The button toggles the light by hand; the light is on by
+  default after a restart unless it was switched off.

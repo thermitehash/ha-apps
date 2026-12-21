@@ -12,6 +12,11 @@ substitutions:
   # led_chipset: WS2812
   # button_pin: GPIO41
 
+# One compile job at a time: small hosts (ODROID-N2, Raspberry Pi) can run
+# out of memory otherwise (exit 137).
+esphome:
+  compile_process_limit: 1
+
 api:
   encryption:
     key: !secret ble_proxy_kitchen_api_key

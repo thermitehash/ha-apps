@@ -1,0 +1,22 @@
+# Stub for ESPHome Builder: one per ATOM Echo used as a noise meter. Change
+# the two names and keep the API key Builder generated when you created the
+# device. Pick the room when you add the device in Home Assistant.
+substitutions:
+  name: noise-meter-playroom
+  friendly_name: Noise Meter Playroom
+
+# One compile job at a time: small hosts (ODROID-N2, Raspberry Pi) can run
+# out of memory otherwise (exit 137).
+esphome:
+  compile_process_limit: 1
+
+api:
+  encryption:
+    key: !secret noise_meter_playroom_api_key
+
+packages:
+  noise_meter:
+    url: https://github.com/thermitehash/ha-apps
+    ref: main
+    files: [esphome/noise-meter/atom-echo-noise-meter.yaml]
+    refresh: 0s
