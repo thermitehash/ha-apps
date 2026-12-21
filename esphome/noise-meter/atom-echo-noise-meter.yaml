@@ -260,7 +260,7 @@ light:
     name: Status LED
     pin: GPIO27
     num_leds: 1
-    rgb_order: GRB
+    channel_colors: GRB
     chipset: SK6812
     default_transition_length: 0s
     restore_mode: ALWAYS_OFF
