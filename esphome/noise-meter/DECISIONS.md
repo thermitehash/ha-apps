@@ -19,3 +19,18 @@
   built-in statistics graph, which can't colour bars by value. It reads
   hourly `max` long-term statistics of Sound peak (kept forever) and the
   limit numbers live, so new limits recolour old hours too.
+- 2026-12-22: The live gauge is part of the hourly card (`gauge: true`),
+  not HA's built-in gauge card: the built-in gauge's severity colours are
+  fixed numbers in the card config, so they wouldn't follow the meter's
+  limit numbers. One card also lets the dial sit above the chart on a phone
+  and beside it on a wide screen without a layout card.
+- 2026-12-22: The hourly chart no longer squeezes the whole window into the
+  card width (at 14 days on a phone that is under 1 px per hour, and a new
+  meter's first hours were slivers at the edge). It starts at the first
+  hour on record, gives each hour 8-28 px and scrolls sideways when full,
+  pinned to the newest hour unless the reader swipes back.
+- 2026-12-22 (Heather OK'd): The hourly chart plots the hourly max of Sound
+  level (5 s average), not Sound peak. A quiet room's 5 s peak already sits
+  at 60-64 dB, at the default "Getting loud" limit, so empty hours showed
+  amber while the light (which follows the averaged level) stayed green.
+  Sound peak is still recorded; the card accepts it via `entity`.

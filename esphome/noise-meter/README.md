@@ -52,19 +52,31 @@ Nothing is recorded or sent except the numbers. The speaker is unused.
 
 ## Hourly history card
 
-`dashboard/noise-hourly-card.js` draws one bar per hour, the loudest moment
-of that hour, for the last 14 days (`days:` 1-60). It reads Home
+`dashboard/noise-hourly-card.js` draws one bar per hour, the loudest 5 s
+average (**Sound level**, the reading the light follows) of that hour, for the last 14 days (`days:` 1-60). It reads Home
 Assistant's long-term statistics, which are kept indefinitely, so the
 window doesn't depend on the recorder's purge setting. Bars are green,
 yellow or red by the meter's own **Getting loud at** / **Too loud at**
-numbers, read live: change a limit and the history recolours.
+numbers, read live: change a limit and the history recolours. The chart
+starts at the first hour on record and grows toward the full window; each
+hour gets 8 to 28 px, so once the hours no longer fit (about two days on a
+phone) it scrolls sideways, newest hour at the right. Tap a bar to read it.
 
 ```yaml
 type: custom:noise-hourly-card
-entity: sensor.noise_meter_playroom_sound_peak
+entity: sensor.noise_meter_playroom_sound_level
+# or _sound_peak for the loudest split second (reads ~10 dB higher)
 # Optional: leave out hours before the meter reached its spot.
 start: "2026-01-01T08:00:00-06:00"
+# Optional: live dial of Sound level, bands at the same two limits.
+gauge: true
 ```
+
+With `gauge: true` the card adds a live dial of the 5 s **Sound level**
+(`gauge_entity` to override; range `gauge_min` 30 to `gauge_max` 100 dB).
+Its green, amber and red bands move with the limit numbers, like the bars.
+On a phone the dial sits above the chart; once the card is wide enough for
+both it sits beside it.
 
 Add the file as a dashboard resource (JavaScript module). Smoke test at
 390x844, light and dark: `cd dashboard/smoke && node run.js`.
