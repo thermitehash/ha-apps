@@ -1,0 +1,46 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<style>
+  body{margin:0;padding:8px;font-family:Roboto,Arial,sans-serif;background:var(--primary-background-color)}
+  .light{--primary-background-color:#fafafa;--card-background-color:#fff;--primary-text-color:#212121;--secondary-text-color:#727272;--divider-color:#e0e0e0}
+  .dark{--primary-background-color:#111;--card-background-color:#1c1c1c;--primary-text-color:#e1e1e1;--secondary-text-color:#9b9b9b;--divider-color:#333}
+  ha-card{display:block;background:var(--card-background-color);border-radius:12px;margin-bottom:12px}
+</style></head>
+<body>
+<noise-hourly-card id="full"></noise-hourly-card>
+<noise-hourly-card id="empty"></noise-hourly-card>
+<noise-hourly-card id="nolim"></noise-hourly-card>
+<script>
+  document.body.className = new URLSearchParams(location.search).get("theme") || "light";
+  customElements.define("ha-card", class extends HTMLElement {});
+</script>
+<script src="../noise-hourly-card.js"></script>
+<script>
+  // 14 days of hourly maxima: quiet nights, louder afternoons, a few spikes.
+  const now = Date.now(), H = 3600000;
+  const rows = [];
+  const first = Math.floor((now - 14 * 86400000) / H) * H + H;
+  for (let t = first; t < now - H; t += H) {
+    const h = new Date(t).getHours();
+    let v = h < 7 || h > 21 ? 42 + (t / H % 5) : 55 + ((t / H) % 9);
+    if (h === 17 && Math.floor(t / 86400000) % 3 === 0) v = 78;
+    if (h === 12 && Math.floor(t / 86400000) % 2 === 1) v = 66;
+    rows.push({ start: t, end: t + H, max: v });
+  }
+  const states = (lim) => ({
+    "sensor.noise_meter_great_room_sound_peak": { state: "60" },
+    ...(lim ? { "number.noise_meter_great_room_getting_loud_at": { state: "60.0" },
+                "number.noise_meter_great_room_too_loud_at": { state: "70.0" } } : {}),
+  });
+  const hass = (data, lim) => ({ states: states(lim), callWS: async (m) => {
+    window.__calls = (window.__calls || []).concat([m]);
+    return { [m.statistic_ids[0]]: data };
+  } });
+  const cfg = { entity: "sensor.noise_meter_great_room_sound_peak" };
+  const full = document.getElementById("full"); full.setConfig(cfg); full.hass = hass(rows, true);
+  const empty = document.getElementById("empty"); empty.setConfig({ ...cfg, title: "Empty" }); empty.hass = hass([], true);
+  const nolim = document.getElementById("nolim"); nolim.setConfig({ ...cfg, days: 3, title: "No limits" }); nolim.hass = hass(rows.slice(-72), false);
+  window.__rows = rows.length;
+  try { document.createElement("noise-hourly-card").setConfig({ entity: "sensor.x" }); window.__bad = true; } catch (e) { window.__bad = false; }
+</script>
+</body></html>

@@ -1,0 +1,11 @@
+# CI: the ATOM Echo noise meter package from this checkout (not from GitHub main).
+substitutions:
+  name: noise-meter-ci
+  friendly_name: Noise Meter CI
+
+api:
+  encryption:
+    key: !secret noise_meter_playroom_api_key
+
+packages:
+  noise_meter: !include ../atom-echo-noise-meter.yaml
