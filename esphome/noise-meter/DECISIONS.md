@@ -19,3 +19,8 @@
   built-in statistics graph, which can't colour bars by value. It reads
   hourly `max` long-term statistics of Sound peak (kept forever) and the
   limit numbers live, so new limits recolour old hours too.
+- 2026-12-22: The live gauge is part of the hourly card (`gauge: true`),
+  not HA's built-in gauge card: the built-in gauge's severity colours are
+  fixed numbers in the card config, so they wouldn't follow the meter's
+  limit numbers. One card also lets the dial sit above the chart on a phone
+  and beside it on a wide screen without a layout card.

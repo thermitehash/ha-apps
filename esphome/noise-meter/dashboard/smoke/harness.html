@@ -7,6 +7,7 @@
   ha-card{display:block;background:var(--card-background-color);border-radius:12px;margin-bottom:12px}
 </style></head>
 <body>
+<noise-hourly-card id="gauge"></noise-hourly-card>
 <noise-hourly-card id="full"></noise-hourly-card>
 <noise-hourly-card id="empty"></noise-hourly-card>
 <noise-hourly-card id="nolim"></noise-hourly-card>
@@ -29,6 +30,7 @@
   }
   const states = (lim) => ({
     "sensor.noise_meter_great_room_sound_peak": { state: "60" },
+    "sensor.noise_meter_great_room_sound_level": { state: "72.4" },
     ...(lim ? { "number.noise_meter_great_room_getting_loud_at": { state: "60.0" },
                 "number.noise_meter_great_room_too_loud_at": { state: "70.0" } } : {}),
   });
@@ -40,6 +42,7 @@
   const full = document.getElementById("full"); full.setConfig(cfg); full.hass = hass(rows, true);
   const empty = document.getElementById("empty"); empty.setConfig({ ...cfg, title: "Empty" }); empty.hass = hass([], true);
   const nolim = document.getElementById("nolim"); nolim.setConfig({ ...cfg, days: 3, title: "No limits" }); nolim.hass = hass(rows.slice(-72), false);
+  const gauge = document.getElementById("gauge"); gauge.setConfig({ ...cfg, title: "Great Room: noise", gauge: true }); gauge.hass = hass(rows, true);
   window.__rows = rows.length;
   try { document.createElement("noise-hourly-card").setConfig({ entity: "sensor.x" }); window.__bad = true; } catch (e) { window.__bad = false; }
 </script>

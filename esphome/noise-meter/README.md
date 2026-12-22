@@ -64,7 +64,15 @@ type: custom:noise-hourly-card
 entity: sensor.noise_meter_playroom_sound_peak
 # Optional: leave out hours before the meter reached its spot.
 start: "2026-01-01T08:00:00-06:00"
+# Optional: live dial of Sound level, bands at the same two limits.
+gauge: true
 ```
+
+With `gauge: true` the card adds a live dial of the 5 s **Sound level**
+(`gauge_entity` to override; range `gauge_min` 30 to `gauge_max` 100 dB).
+Its green, amber and red bands move with the limit numbers, like the bars.
+On a phone the dial sits above the chart; once the card is wide enough for
+both it sits beside it.
 
 Add the file as a dashboard resource (JavaScript module). Smoke test at
 390x844, light and dark: `cd dashboard/smoke && node run.js`.

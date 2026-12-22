@@ -12,17 +12,24 @@
  *   days: 14                            # optional, 1-60
  *   title: Loudest sound per hour       # optional
  *   start: "2026-01-01T08:00:00-06:00"   # optional: ignore hours before this
+ *   gauge: true                         # optional: live gauge beside the chart
+ *
+ * With gauge: true the card also shows the live sound level
+ * (sensor.<meter>_sound_level, or gauge_entity) on a dial whose green, amber
+ * and red bands sit at the same two limits. The gauge sits above the chart on
+ * a phone and beside it once the card is wide enough for both.
  *
  * The limits default to number.<meter>_getting_loud_at and
  * number.<meter>_too_loud_at; set loud_entity / too_loud_entity to override.
  * Tap or hover the chart to read one hour.
  */
 (() => {
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 const H = 190;
 const PAD = { l: 30, r: 8, t: 10, b: 22 };
 const COLORS = { calm: "#43a047", loud: "#fb8c00", too: "#e53935" };
 const REFRESH_MS = 5 * 60 * 1000;
+const G = { cx: 100, cy: 100, r: 78, w: 16 };
 
 class NoiseHourlyCard extends HTMLElement {
   setConfig(config) {
@@ -32,14 +39,22 @@ class NoiseHourlyCard extends HTMLElement {
     const days = config.days === undefined ? 14 : Number(config.days);
     if (!Number.isFinite(days) || days < 1 || days > 60) throw new Error("days must be 1 to 60");
     if (config.start !== undefined && !Number.isFinite(Date.parse(config.start))) throw new Error("start must be a date and time");
+    if (config.gauge_min !== undefined && !Number.isFinite(Number(config.gauge_min))) throw new Error("gauge_min must be a number");
+    if (config.gauge_max !== undefined && !Number.isFinite(Number(config.gauge_max))) throw new Error("gauge_max must be a number");
     const base = config.entity.replace(/^sensor\./, "").replace(/_sound_peak$/, "");
     this._config = {
       title: "Loudest sound per hour",
       loud_entity: `number.${base}_getting_loud_at`,
       too_loud_entity: `number.${base}_too_loud_at`,
+      gauge_entity: `sensor.${base}_sound_level`,
+      gauge_min: 30,
+      gauge_max: 100,
       ...config,
       days,
     };
+    this._config.gauge_min = Number(this._config.gauge_min);
+    this._config.gauge_max = Number(this._config.gauge_max);
+    if (this._config.gauge_max <= this._config.gauge_min) throw new Error("gauge_max must be above gauge_min");
     this._data = null;
     this._fetchedAt = 0;
     this._sel = null;
@@ -59,8 +74,19 @@ class NoiseHourlyCard extends HTMLElement {
         .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--secondary-text-color);margin-top:4px}
         .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
         .note{font-size:12px;color:var(--secondary-text-color);margin-top:4px;min-height:16px}
-      </style><ha-card><h1></h1><div class="sum"></div><div class="chart"></div>
-      <div class="legend"></div><div class="note"></div></ha-card>`;
+        .wrap{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center}
+        .gauge{flex:1 1 200px;max-width:260px;margin:0 auto;text-align:center}
+        .gauge[hidden]{display:none}
+        .gauge svg{height:auto;margin:4px 0 0;touch-action:auto}
+        .gauge .val{font-size:30px;font-weight:500;fill:var(--primary-text-color)}
+        .gauge .unit{font-size:13px;fill:var(--secondary-text-color)}
+        .gauge .end{font-size:10px;fill:var(--secondary-text-color)}
+        .gauge .state{font-size:15px;font-weight:500;margin-top:-2px}
+        .gauge .cap{font-size:12px;color:var(--secondary-text-color)}
+        .main{flex:999 1 320px;min-width:0}
+      </style><ha-card><h1></h1><div class="wrap"><div class="gauge" hidden></div>
+      <div class="main"><div class="sum"></div><div class="chart"></div>
+      <div class="legend"></div><div class="note"></div></div></div></ha-card>`;
       this._ro = new ResizeObserver(() => this._render());
       this._ro.observe(this);
       const chart = this.shadowRoot.querySelector(".chart");
@@ -151,7 +177,7 @@ class NoiseHourlyCard extends HTMLElement {
 
   _pick(ev) {
     if (!this._data || !this._data.rows.length) return;
-    const svg = this.shadowRoot.querySelector("svg");
+    const svg = this.shadowRoot.querySelector(".chart svg");
     if (!svg) return;
     const box = svg.getBoundingClientRect();
     const g = this._geom();
@@ -167,6 +193,42 @@ class NoiseHourlyCard extends HTMLElement {
     }
   }
 
+  // Live dial: three bands at the meter's two limits, a needle at the
+  // current 5-second average, and the band's name under it.
+  _renderGauge(lim) {
+    const el = this.shadowRoot.querySelector(".gauge");
+    el.hidden = !this._config.gauge;
+    if (!this._config.gauge) return;
+    const { gauge_min: lo, gauge_max: hi } = this._config;
+    const s = this._hass.states[this._config.gauge_entity];
+    const v = s ? parseFloat(s.state) : NaN;
+    const f = (x) => Math.min(1, Math.max(0, (x - lo) / (hi - lo)));
+    const pt = (fr, r = G.r) => {
+      const a = Math.PI * (1 - fr);
+      return `${(G.cx + r * Math.cos(a)).toFixed(2)} ${(G.cy - r * Math.sin(a)).toFixed(2)}`;
+    };
+    const arc = (a, b, c) => (b - a > 0.001 ? `<path d="M ${pt(a)} A ${G.r} ${G.r} 0 0 1 ${pt(b)}" stroke="${c}" stroke-width="${G.w}" fill="none"/>` : "");
+    const fl = lim.loud !== null ? f(lim.loud) : 1;
+    const ft = lim.too !== null ? Math.max(fl, f(lim.too)) : 1;
+    let svg = `<svg viewBox="0 0 200 142" role="img" aria-label="Sound level now">`;
+    svg += arc(0, fl, COLORS.calm) + arc(fl, ft, COLORS.loud) + arc(ft, 1, COLORS.too);
+    svg += `<text class="end" x="${G.cx - G.r}" y="${G.cy + 16}" text-anchor="middle">${lo}</text>`;
+    svg += `<text class="end" x="${G.cx + G.r}" y="${G.cy + 16}" text-anchor="middle">${hi}</text>`;
+    let label = "No reading";
+    let color = "var(--secondary-text-color)";
+    if (Number.isFinite(v)) {
+      color = this._color(v, lim);
+      label = color === COLORS.too ? "Too loud" : color === COLORS.loud ? "Getting loud" : "Calm";
+      const [nx, ny] = pt(f(v), G.r - 4).split(" ");
+      svg += `<line class="needle" x1="${G.cx}" y1="${G.cy}" x2="${nx}" y2="${ny}" stroke="var(--primary-text-color)" stroke-width="3" stroke-linecap="round"/>`;
+      svg += `<circle cx="${G.cx}" cy="${G.cy}" r="5" fill="var(--primary-text-color)"/>`;
+      svg += `<text class="val" x="${G.cx}" y="${G.cy + 38}" text-anchor="middle">${Math.round(v)}<tspan class="unit" dx="3">dB</tspan></text>`;
+    } else {
+      svg += `<text class="val" x="${G.cx}" y="${G.cy + 38}" text-anchor="middle">–</text>`;
+    }
+    el.innerHTML = svg + `</svg><div class="state" style="color:${color}">${label}</div><div class="cap">Now</div>`;
+  }
+
   _render() {
     if (!this._config || !this.shadowRoot) return;
     const root = this.shadowRoot;
@@ -174,6 +236,7 @@ class NoiseHourlyCard extends HTMLElement {
     root.querySelector("h1").style.display = this._config.title ? "" : "none";
     if (!this._hass) return;
     const lim = this._limits();
+    this._renderGauge(lim);
     const fmtH = (t) => new Date(t).toLocaleString([], { weekday: "short", hour: "numeric" });
     const legend = [
       [COLORS.calm, lim.loud !== null ? `Calm (< ${lim.loud} dB)` : "Calm"],
