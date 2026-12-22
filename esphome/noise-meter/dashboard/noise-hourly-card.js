@@ -1,16 +1,21 @@
 /*
  * Noise hourly card for the ESPHome noise meter
  * (https://github.com/thermitehash/ha-apps, esphome/noise-meter).
- * One bar per hour: the loudest 5-second average of that hour (entity
- * sensor.<meter>_sound_level, the reading the meter's light follows), or
- * with sensor.<meter>_sound_peak the loudest split second. From Home Assistant's
+ * One bar per hour: the loudest 5-minute average of that hour (entity
+ * sensor.<meter>_sound_level_5_min, a Statistics helper: time-weighted
+ * average of Sound level over 5 min), the loudest 5-second average
+ * (sensor.<meter>_sound_level) or the loudest split second
+ * (sensor.<meter>_sound_peak). For hours before the 5-minute helper existed,
+ * the card reads them from Sound level's 5-minute statistics (Home Assistant
+ * keeps those for the recorder's keep period). The helper's hourly max is
+ * kept in long-term statistics with no time limit. From Home Assistant's
  * long-term statistics (kept indefinitely, so the window isn't limited by
  * the recorder's purge setting). Bars are coloured by the meter's own two
  * limits, read live from its number entities, so changing "Getting loud at"
  * or "Too loud at" recolours the history at once, with no card edit.
  *
  *   type: custom:noise-hourly-card
- *   entity: sensor.<meter>_sound_level  # required (or _sound_peak)
+ *   entity: sensor.<meter>_sound_level_5_min  # required (or _sound_level, _sound_peak)
  *   days: 14                            # optional, 1-60
  *   title: Loudest sound per hour       # optional
  *   start: "2026-01-01T08:00:00-06:00"   # optional: ignore hours before this
@@ -28,7 +33,7 @@
  * Tap or hover the chart to read one hour.
  */
 (() => {
-const VERSION = "1.3.0";
+const VERSION = "1.4.0";
 const H = 190;
 const PAD = { t: 10, b: 36, l: 4 };
 const AXIS_W = 30;
@@ -43,20 +48,22 @@ const G = { cx: 100, cy: 100, r: 78, w: 16 };
 
 class NoiseHourlyCard extends HTMLElement {
   setConfig(config) {
-    if (!config || !config.entity || !/^sensor\..+_sound_(level|peak)$/.test(config.entity)) {
-      throw new Error("entity must be a noise meter sensor.<meter>_sound_level or _sound_peak");
+    if (!config || !config.entity || !/^sensor\..+_sound_(level|peak|level_5_min)$/.test(config.entity)) {
+      throw new Error("entity must be a noise meter sensor.<meter>_sound_level_5_min, _sound_level or _sound_peak");
     }
     const peak = /_sound_peak$/.test(config.entity);
+    const m5 = /_sound_level_5_min$/.test(config.entity);
     // What one bar is, in the card's own words.
-    this._what = peak ? "loudest split second" : "loudest 5-second average";
+    this._what = m5 ? "loudest 5-minute average" : peak ? "loudest split second" : "loudest 5-second average";
     const days = config.days === undefined ? 14 : Number(config.days);
     if (!Number.isFinite(days) || days < 1 || days > 60) throw new Error("days must be 1 to 60");
     if (config.start !== undefined && !Number.isFinite(Date.parse(config.start))) throw new Error("start must be a date and time");
     if (config.gauge_min !== undefined && !Number.isFinite(Number(config.gauge_min))) throw new Error("gauge_min must be a number");
     if (config.gauge_max !== undefined && !Number.isFinite(Number(config.gauge_max))) throw new Error("gauge_max must be a number");
-    const base = config.entity.replace(/^sensor\./, "").replace(/_sound_(level|peak)$/, "");
+    const base = config.entity.replace(/^sensor\./, "").replace(/_sound_(level_5_min|level|peak)$/, "");
     this._config = {
-      title: peak ? "Loudest moment per hour" : "Loudest 5-second average per hour",
+      title: m5 ? "Loudest 5-minute average per hour" : peak ? "Loudest moment per hour" : "Loudest 5-second average per hour",
+      fill_entity: m5 ? `sensor.${base}_sound_level` : null,
       loud_entity: `number.${base}_getting_loud_at`,
       too_loud_entity: `number.${base}_too_loud_at`,
       gauge_entity: `sensor.${base}_sound_level`,
@@ -133,7 +140,8 @@ class NoiseHourlyCard extends HTMLElement {
   }
 
   static getStubConfig(hass) {
-    const id = Object.keys((hass && hass.states) || {}).find((e) => /^sensor\..+_sound_level$/.test(e));
+    const id = Object.keys((hass && hass.states) || {}).find((e) => /^sensor\..+_sound_level_5_min$/.test(e)) ||
+      Object.keys((hass && hass.states) || {}).find((e) => /^sensor\..+_sound_level$/.test(e));
     return { entity: id || "sensor.noise_meter_sound_level" };
   }
 
@@ -155,13 +163,15 @@ class NoiseHourlyCard extends HTMLElement {
         period: "hour",
         types: ["max"],
       });
-      const rows = (res && res[this._config.entity]) || [];
+      const ts = (r) => (typeof r.start === "number" ? r.start : Date.parse(r.start));
+      let rows = ((res && res[this._config.entity]) || [])
+        .map((r) => ({ t: ts(r), v: r.max }))
+        .filter((r) => Number.isFinite(r.t) && typeof r.v === "number");
+      if (this._config.fill_entity) rows = await this._fill(rows, start, end, ts);
       this._data = {
         start: start.getTime(),
         end: end.getTime(),
-        rows: rows
-          .map((r) => ({ t: typeof r.start === "number" ? r.start : Date.parse(r.start), v: r.max }))
-          .filter((r) => Number.isFinite(r.t) && typeof r.v === "number" && r.t + 3600000 > from),
+        rows: rows.filter((r) => r.t + 3600000 > from),
       };
       this._error = null;
     } catch (e) {
@@ -169,6 +179,38 @@ class NoiseHourlyCard extends HTMLElement {
     }
     this._loading = false;
     this._render();
+  }
+
+  // Hours before the 5-minute helper existed (and its first, partial hour):
+  // take each hour's loudest 5-minute average from Sound level's 5-minute
+  // statistics (fixed 5-minute blocks, so it can read a little lower than
+  // the helper's rolling average).
+  async _fill(rows, start, end, ts) {
+    const H1 = 3600000;
+    const upTo = Math.min(end.getTime(), rows.length ? rows[0].t + H1 : end.getTime());
+    if (upTo <= start.getTime()) return rows;
+    const id = this._config.fill_entity;
+    const res = await this._hass.callWS({
+      type: "recorder/statistics_during_period",
+      start_time: start.toISOString(),
+      end_time: new Date(upTo).toISOString(),
+      statistic_ids: [id],
+      period: "5minute",
+      types: ["mean"],
+    });
+    const bins = ((res && res[id]) || [])
+      .map((r) => ({ t: ts(r), v: r.mean }))
+      .filter((r) => Number.isFinite(r.t) && typeof r.v === "number")
+      .sort((a, b) => a.t - b.t);
+    const byHour = new Map();
+    bins.forEach((b) => {
+      const avg = b.v;
+      const h = Math.floor(b.t / H1) * H1;
+      byHour.set(h, Math.max(byHour.get(h) ?? -Infinity, avg));
+    });
+    const merged = new Map(rows.map((r) => [r.t, r.v]));
+    for (const [h, v] of byHour) merged.set(h, Math.max(merged.get(h) ?? -Infinity, v));
+    return [...merged].map(([t, v]) => ({ t, v })).sort((a, b) => a.t - b.t);
   }
 
   _limits() {
@@ -346,7 +388,7 @@ if (!customElements.get("noise-hourly-card")) {
   window.customCards.push({
     type: "noise-hourly-card",
     name: "Noise hourly",
-    description: "Loudest 5-second average per hour from a noise meter, coloured by its limits.",
+    description: "Loudest 5-minute average per hour from a noise meter, coloured by its limits.",
   });
   console.info(`%c noise-hourly-card ${VERSION} `, "background:#43a047;color:#fff");
 }
