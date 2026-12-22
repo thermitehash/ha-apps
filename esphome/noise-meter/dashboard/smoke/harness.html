@@ -12,6 +12,7 @@
 <noise-hourly-card id="empty"></noise-hourly-card>
 <noise-hourly-card id="nolim"></noise-hourly-card>
 <noise-hourly-card id="fresh"></noise-hourly-card>
+<noise-hourly-card id="backfill"></noise-hourly-card>
 <script>
   document.body.className = new URLSearchParams(location.search).get("theme") || "light";
   customElements.define("ha-card", class extends HTMLElement {});
@@ -32,20 +33,30 @@
   const states = (lim) => ({
     "sensor.noise_meter_great_room_sound_peak": { state: "60" },
     "sensor.noise_meter_great_room_sound_level": { state: "72.4" },
+    "sensor.noise_meter_great_room_sound_level_5_min": { state: "61.2" },
     ...(lim ? { "number.noise_meter_great_room_getting_loud_at": { state: "60.0" },
                 "number.noise_meter_great_room_too_loud_at": { state: "70.0" } } : {}),
   });
-  const hass = (data, lim) => ({ states: states(lim), callWS: async (m) => {
+  // Hourly max rows answer period "hour"; fill answers the 5-minute backfill.
+  const hass = (data, lim, fill = []) => ({ states: states(lim), callWS: async (m) => {
     window.__calls = (window.__calls || []).concat([m]);
-    return { [m.statistic_ids[0]]: data };
+    return { [m.statistic_ids[0]]: m.period === "5minute" ? fill : data };
   } });
-  const cfg = { entity: "sensor.noise_meter_great_room_sound_level" };
+  const cfg = { entity: "sensor.noise_meter_great_room_sound_level_5_min" };
   const full = document.getElementById("full"); full.setConfig(cfg); full.hass = hass(rows, true);
   const empty = document.getElementById("empty"); empty.setConfig({ ...cfg, title: "Empty" }); empty.hass = hass([], true);
   const nolim = document.getElementById("nolim"); nolim.setConfig({ ...cfg, entity: "sensor.noise_meter_great_room_sound_peak", days: 3, title: "No limits" }); nolim.hass = hass(rows.slice(-72), false);
   const gauge = document.getElementById("gauge"); gauge.setConfig({ ...cfg, title: "Great Room: noise", gauge: true }); gauge.hass = hass(rows, true);
   const fresh = document.getElementById("fresh"); fresh.setConfig({ ...cfg, title: "Two hours in" });
   fresh.hass = hass([{ start: first + (rows.length - 2) * H, max: 96 }, { start: first + (rows.length - 1) * H, max: 66 }], true);
+  // Helper only has the last hour (62); the hour before comes from 5-minute
+  // means (loudest 71), and a louder 5-minute mean (85) in the helper's first
+  // hour wins over its partial value.
+  const L = first + (rows.length - 1) * H, M = 300000;
+  const backfill = document.getElementById("backfill"); backfill.setConfig({ ...cfg, title: "Backfill" });
+  backfill.hass = hass([{ start: L, max: 62 }], true,
+    [{ start: L - H, mean: 50 }, { start: L - H + M, mean: 71 }, { start: L - H + 2 * M, mean: 55 }, { start: L + M, mean: 85 }]);
+  window.__L = L;
   window.__rows = rows.length;
   try { document.createElement("noise-hourly-card").setConfig({ entity: "sensor.x" }); window.__bad = true; } catch (e) { window.__bad = false; }
 </script>

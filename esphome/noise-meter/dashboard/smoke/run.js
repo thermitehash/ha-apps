@@ -1,7 +1,7 @@
 // Smoke test: renders the noise hourly card (14 days, empty, no limit
 // entities) at 390x844 in light and dark, fails on page errors, horizontal
 // overflow, wrong bar counts or colours, or an accepted bad config, and
-// writes screenshots to ../screenshots/. Also checks the live gauge: above
+// writes screenshots to ../screenshots/. Checks the 5-minute backfill too. Also checks the live gauge: above
 // the chart at 390 px, beside it at 1024 px, bands and needle drawn.
 // Usage: cd esphome/noise-meter/dashboard/smoke && node run.js
 const path = require("path");
@@ -53,15 +53,19 @@ const out = process.env.OUT || path.join(__dirname, "..", "screenshots");
         fullBarW: +sr("full").querySelector("rect.bar").getAttribute("width"),
         freshBars: [...sr("fresh").querySelectorAll("rect.bar")].map((e) => [+e.getAttribute("x"), +e.getAttribute("width")]),
         freshSum: sr("fresh").querySelector(".sum").textContent,
+        backBars: sr("backfill").querySelectorAll("rect.bar").length, backSum: sr("backfill").querySelector(".sum").textContent,
+        fillCall: window.__calls.find((c) => c.period === "5minute" && new Date(c.end_time).getTime() === window.__L + 3600000),
       };
     });
     const ok = !errs.length && r.sw <= 390 && r.bars === r.rows && r.red > 0 && r.amber > 0 && r.limits === 2 &&
-      /loudest 5-second average \d+ dB/.test(r.note) && r.empty === 1 && r.nolimBars > 0 && r.nolimRed === 0 && r.bad === false &&
+      /loudest 5-minute average \d+ dB/.test(r.note) && r.empty === 1 && r.nolimBars > 0 && r.nolimRed === 0 && r.bad === false &&
       r.call.period === "hour" && r.call.types[0] === "max" && gOk &&
       r.scroll.sw > r.scroll.cw && r.scroll.right && r.fullBarW >= 6 &&
-      /split second/.test(r.nolimSum) && !!r.nolimCall && r.call.statistic_ids[0].endsWith("_sound_level") &&
+      /split second/.test(r.nolimSum) && !!r.nolimCall && r.call.statistic_ids[0].endsWith("_sound_level_5_min") &&
       r.freshBars.length === 2 && r.freshBars[0][0] < 10 && r.freshBars[0][1] >= 20 &&
-      /^Each bar is the hour's loudest 5-second average\. Loudest: 96 dB on .+\. 2 hours measured: 1 too loud, 1 getting loud, 0 calm\.$/.test(r.freshSum);
+      /^Each bar is the hour's loudest 5-minute average\. Loudest: 96 dB on .+\. 2 hours measured: 1 too loud, 1 getting loud, 0 calm\.$/.test(r.freshSum) &&
+      r.backBars === 2 && /Loudest: 85 dB on .+\. 2 hours measured: 2 too loud, 0 getting loud, 0 calm\.$/.test(r.backSum) &&
+      !!r.fillCall && r.fillCall.statistic_ids[0] === "sensor.noise_meter_great_room_sound_level" && r.fillCall.types[0] === "mean";
     failed ||= !ok;
     console.log(`${theme}: ${ok ? "OK" : "FAIL"}`, errs, JSON.stringify({ ...r, call: undefined }));
     await p.close();

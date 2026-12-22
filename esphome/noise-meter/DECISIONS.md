@@ -34,3 +34,14 @@
   at 60-64 dB, at the default "Getting loud" limit, so empty hours showed
   amber while the light (which follows the averaged level) stayed green.
   Sound peak is still recorded; the card accepts it via `entity`.
+- 2026-12-22 (Heather asked): Each hourly bar is the hour's loudest
+  5-minute average of Sound level. The loudest 5 s average still made calm
+  hours amber (a door or a laugh is enough). HA keeps 5-minute statistics
+  only for the recorder's keep period, so a Statistics helper (rolling
+  5-minute linear average) records the value and its hourly max lands in
+  long-term statistics, kept indefinitely. No mark for the loudest moment
+  (Heather: "No dots").
+- 2026-12-22: Hours before that helper existed are backfilled from Sound
+  level's fixed 5-minute statistics blocks; these can read slightly lower
+  than the helper's rolling average. Where both exist for an hour, the card
+  shows the higher.

@@ -52,10 +52,17 @@ Nothing is recorded or sent except the numbers. The speaker is unused.
 
 ## Hourly history card
 
-`dashboard/noise-hourly-card.js` draws one bar per hour, the loudest 5 s
-average (**Sound level**, the reading the light follows) of that hour, for the last 14 days (`days:` 1-60). It reads Home
-Assistant's long-term statistics, which are kept indefinitely, so the
-window doesn't depend on the recorder's purge setting. Bars are green,
+`dashboard/noise-hourly-card.js` draws one bar per hour, the loudest
+5-minute average of **Sound level** in that hour, for the last 14 days
+(`days:` 1-60). The 5-minute average comes from a Statistics helper
+(Settings > Devices & services > Helpers > Statistics): source
+`sensor.<meter>_sound_level`, characteristic *Average (linear)*, max age
+5 minutes, sampling size 200, entity id `sensor.<meter>_sound_level_5_min`.
+The card reads the helper's hourly `max` from Home Assistant's long-term
+statistics, which are kept indefinitely, so the window doesn't depend on the
+recorder's purge setting. Hours before the helper existed are filled from
+Sound level's 5-minute statistics while the recorder still has them
+(10 days by default). Bars are green,
 yellow or red by the meter's own **Getting loud at** / **Too loud at**
 numbers, read live: change a limit and the history recolours. The chart
 starts at the first hour on record and grows toward the full window; each
@@ -64,8 +71,9 @@ phone) it scrolls sideways, newest hour at the right. Tap a bar to read it.
 
 ```yaml
 type: custom:noise-hourly-card
-entity: sensor.noise_meter_playroom_sound_level
-# or _sound_peak for the loudest split second (reads ~10 dB higher)
+entity: sensor.noise_meter_playroom_sound_level_5_min
+# or _sound_level for the loudest 5 s average, _sound_peak for the loudest
+# split second (each reads higher: short bursts count in full)
 # Optional: leave out hours before the meter reached its spot.
 start: "2026-01-01T08:00:00-06:00"
 # Optional: live dial of Sound level, bands at the same two limits.
