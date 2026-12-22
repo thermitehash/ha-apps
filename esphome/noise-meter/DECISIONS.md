@@ -29,3 +29,8 @@
   meter's first hours were slivers at the edge). It starts at the first
   hour on record, gives each hour 8-28 px and scrolls sideways when full,
   pinned to the newest hour unless the reader swipes back.
+- 2026-12-22 (Heather OK'd): The hourly chart plots the hourly max of Sound
+  level (5 s average), not Sound peak. A quiet room's 5 s peak already sits
+  at 60-64 dB, at the default "Getting loud" limit, so empty hours showed
+  amber while the light (which follows the averaged level) stayed green.
+  Sound peak is still recorded; the card accepts it via `entity`.

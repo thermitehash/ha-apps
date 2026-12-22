@@ -52,8 +52,8 @@ Nothing is recorded or sent except the numbers. The speaker is unused.
 
 ## Hourly history card
 
-`dashboard/noise-hourly-card.js` draws one bar per hour, the loudest moment
-of that hour, for the last 14 days (`days:` 1-60). It reads Home
+`dashboard/noise-hourly-card.js` draws one bar per hour, the loudest 5 s
+average (**Sound level**, the reading the light follows) of that hour, for the last 14 days (`days:` 1-60). It reads Home
 Assistant's long-term statistics, which are kept indefinitely, so the
 window doesn't depend on the recorder's purge setting. Bars are green,
 yellow or red by the meter's own **Getting loud at** / **Too loud at**
@@ -64,7 +64,8 @@ phone) it scrolls sideways, newest hour at the right. Tap a bar to read it.
 
 ```yaml
 type: custom:noise-hourly-card
-entity: sensor.noise_meter_playroom_sound_peak
+entity: sensor.noise_meter_playroom_sound_level
+# or _sound_peak for the loudest split second (reads ~10 dB higher)
 # Optional: leave out hours before the meter reached its spot.
 start: "2026-01-01T08:00:00-06:00"
 # Optional: live dial of Sound level, bands at the same two limits.
