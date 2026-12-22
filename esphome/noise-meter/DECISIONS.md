@@ -24,3 +24,8 @@
   fixed numbers in the card config, so they wouldn't follow the meter's
   limit numbers. One card also lets the dial sit above the chart on a phone
   and beside it on a wide screen without a layout card.
+- 2026-12-22: The hourly chart no longer squeezes the whole window into the
+  card width (at 14 days on a phone that is under 1 px per hour, and a new
+  meter's first hours were slivers at the edge). It starts at the first
+  hour on record, gives each hour 8-28 px and scrolls sideways when full,
+  pinned to the newest hour unless the reader swipes back.

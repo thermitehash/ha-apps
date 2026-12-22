@@ -21,12 +21,20 @@
  *
  * The limits default to number.<meter>_getting_loud_at and
  * number.<meter>_too_loud_at; set loud_entity / too_loud_entity to override.
+ * The chart starts at the first hour on record and grows to `days`; once
+ * the hours no longer fit the width it scrolls sideways, newest at right.
  * Tap or hover the chart to read one hour.
  */
 (() => {
-const VERSION = "1.1.0";
+const VERSION = "1.2.0";
 const H = 190;
-const PAD = { l: 30, r: 8, t: 10, b: 22 };
+const PAD = { t: 10, b: 36, l: 4 };
+const AXIS_W = 30;
+const HOUR = 3600000;
+// Each hour gets 8 to 28 px. A short history fills from the left and grows;
+// once the hours no longer fit, the chart scrolls sideways (newest at right).
+const SLOT_MIN = 8;
+const SLOT_MAX = 28;
 const COLORS = { calm: "#43a047", loud: "#fb8c00", too: "#e53935" };
 const REFRESH_MS = 5 * 60 * 1000;
 const G = { cx: 100, cy: 100, r: 78, w: 16 };
@@ -65,7 +73,10 @@ class NoiseHourlyCard extends HTMLElement {
         ha-card{padding:0 16px 14px;overflow:hidden}
         h1{font-size:24px;font-weight:400;margin:0;padding:20px 0 6px;color:var(--ha-card-header-color,var(--primary-text-color))}
         .sum{font-size:14px;line-height:1.5;color:var(--primary-text-color)}
-        svg{display:block;width:100%;height:${H}px;margin-top:8px;overflow:visible;touch-action:pan-y}
+        .plot{display:flex;margin-top:8px}
+        .yax{flex:0 0 ${AXIS_W}px;width:${AXIS_W}px;height:${H}px;display:block}
+        .scroll{flex:1 1 auto;min-width:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;overscroll-behavior-x:contain}
+        .bars{display:block;height:${H}px}
         .axis{fill:var(--secondary-text-color);font-size:11px}
         .grid{stroke:var(--divider-color)}
         .lim{stroke-dasharray:4 3;stroke-width:1}
@@ -170,25 +181,16 @@ class NoiseHourlyCard extends HTMLElement {
     return COLORS.calm;
   }
 
-  _geom() {
-    const w = Math.max(200, this.shadowRoot.querySelector(".chart").clientWidth || 340);
-    return { w, x0: PAD.l, x1: w - PAD.r, y0: PAD.t, y1: H - PAD.b };
-  }
-
   _pick(ev) {
-    if (!this._data || !this._data.rows.length) return;
-    const svg = this.shadowRoot.querySelector(".chart svg");
-    if (!svg) return;
-    const box = svg.getBoundingClientRect();
-    const g = this._geom();
-    const x = ((ev.clientX - box.left) / box.width) * g.w;
-    const t = this._data.start + ((x - g.x0) / (g.x1 - g.x0)) * (this._data.end - this._data.start);
-    let best = null;
-    for (const r of this._data.rows) {
-      if (best === null || Math.abs(r.t + 1800000 - t) < Math.abs(best.t + 1800000 - t)) best = r;
-    }
-    if (best && (!this._sel || this._sel.t !== best.t)) {
-      this._sel = best;
+    if (ev.type === "pointermove" && ev.pointerType !== "mouse") return;
+    const g = this._g;
+    const svg = this.shadowRoot.querySelector(".bars");
+    if (!g || !svg || !this._data || !this._data.rows.length) return;
+    const x = ev.clientX - svg.getBoundingClientRect().left;
+    const t = g.first + Math.floor((x - PAD.l) / g.slot) * HOUR;
+    const hit = this._data.rows.find((r) => r.t === t);
+    if (hit && (!this._sel || this._sel.t !== hit.t)) {
+      this._sel = hit;
       this._render();
     }
   }
@@ -247,7 +249,6 @@ class NoiseHourlyCard extends HTMLElement {
     const chart = root.querySelector(".chart");
     const sum = root.querySelector(".sum");
     const note = root.querySelector(".note");
-    const g = this._geom();
     if (this._error) {
       sum.textContent = "";
       chart.innerHTML = "";
@@ -260,57 +261,77 @@ class NoiseHourlyCard extends HTMLElement {
       note.textContent = "";
       return;
     }
-    const { rows, start, end } = this._data;
-    const span = end - start;
-    const X = (t) => g.x0 + ((t - start) / span) * (g.x1 - g.x0);
+    const { rows } = this._data;
+    const old = chart.querySelector(".scroll");
+    // Stay pinned to the newest hour unless the reader has swiped back.
+    const keep = { left: old ? old.scrollLeft : 0, right: this._atRight !== false };
+    const view = Math.max(160, (chart.clientWidth || 340) - AXIS_W);
+    const nowHour = Math.floor(Date.now() / HOUR) * HOUR;
+    const first = rows.length ? rows[0].t : nowHour;
+    const last = Math.max(first, nowHour - HOUR, rows.length ? rows[rows.length - 1].t : first);
+    const n = Math.round((last - first) / HOUR) + 1;
+    const slot = Math.min(SLOT_MAX, Math.max(SLOT_MIN, (view - PAD.l - 2) / n));
+    const w = Math.max(view, PAD.l + n * slot + 2);
+    const bw = Math.max(2, slot - Math.max(1, Math.round(slot * 0.2)));
+    this._g = { first, slot };
+    const X = (t) => PAD.l + ((t - first) / HOUR) * slot;
+    const y0 = PAD.t, y1 = H - PAD.b;
     const vals = rows.map((r) => r.v);
     const yMin = Math.min(30, ...vals.map((v) => Math.floor(v / 10) * 10));
     const yMax = Math.max(90, (lim.too || 0) + 10, ...vals.map((v) => Math.ceil(v / 10) * 10));
-    const Y = (v) => g.y1 - ((v - yMin) / (yMax - yMin)) * (g.y1 - g.y0);
-    let svg = `<svg viewBox="0 0 ${g.w} ${H}" preserveAspectRatio="none">`;
+    const Y = (v) => y1 - ((v - yMin) / (yMax - yMin)) * (y1 - y0);
+    let ax = `<svg class="yax" viewBox="0 0 ${AXIS_W} ${H}">`;
+    let svg = `<svg class="bars" width="${w}" height="${H}" viewBox="0 0 ${w} ${H}">`;
     for (let v = yMin; v <= yMax; v += 10) {
-      svg += `<line class="grid" x1="${g.x0}" x2="${g.x1}" y1="${Y(v)}" y2="${Y(v)}"/>`;
-      svg += `<text class="axis" x="${g.x0 - 4}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
+      ax += `<text class="axis" x="${AXIS_W - 4}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
+      svg += `<line class="grid" x1="0" x2="${w}" y1="${Y(v)}" y2="${Y(v)}"/>`;
     }
-    // Midnight ticks, labelled often enough to stay readable at phone width.
-    const dayMs = 86400000;
-    const nDays = Math.ceil(span / dayMs);
-    const every = Math.max(1, Math.ceil(nDays / Math.max(1, Math.floor((g.x1 - g.x0) / 46))));
-    const d = new Date(start);
-    d.setHours(24, 0, 0, 0);
-    for (let i = 0; d.getTime() < end; i++, d.setDate(d.getDate() + 1)) {
-      const x = X(d.getTime());
-      svg += `<line class="grid" x1="${x}" x2="${x}" y1="${g.y0}" y2="${g.y1 + 4}"/>`;
-      if (i % every === 0) {
-        const label = d.toLocaleDateString([], nDays > 7 ? { month: "numeric", day: "numeric" } : { weekday: "short" });
-        svg += `<text class="axis" x="${x + 2}" y="${H - 6}">${label}</text>`;
+    // Hour marks every 2 to 6 h (by slot width) and a date under each midnight (and under the
+    // first hour), thinned when the slots are narrow.
+    const hourLbl = (h) => (h === 0 ? "12a" : h === 12 ? "12p" : h < 12 ? `${h}a` : `${h - 12}p`);
+    const dateLbl = (t) => new Date(t).toLocaleDateString([], { weekday: "short", month: "numeric", day: "numeric" });
+    const hourEvery = [1, 2, 3, 6].find((e) => slot * e >= 30) || 6;
+    const dayEvery = Math.max(1, Math.ceil(76 / (slot * 24)));
+    let lastDate = -Infinity;
+    for (let k = 0; k < n; k++) {
+      const t = first + k * HOUR;
+      const h = new Date(t).getHours();
+      const x = X(t);
+      if (h === 0) svg += `<line class="grid" x1="${x}" x2="${x}" y1="${y0}" y2="${y1 + 4}"/>`;
+      if ((h % hourEvery === 0 || k === 0) && slot * hourEvery >= 30) svg += `<text class="axis" x="${x + 1}" y="${H - 21}">${hourLbl(h)}</text>`;
+      if ((k === 0 || h === 0) && t - lastDate >= dayEvery * 86400000 - HOUR && x + 64 <= w + (k === 0 ? 64 : 0)) {
+        svg += `<text class="axis day" x="${x + 1}" y="${H - 6}">${dateLbl(t)}</text>`;
+        lastDate = t;
       }
     }
-    const bw = Math.max(1, ((g.x1 - g.x0) * 3600000) / span - (span > 3 * dayMs ? 0 : 1));
     for (const r of rows) {
       const y = Y(r.v);
-      svg += `<rect class="bar" x="${X(r.t)}" y="${y}" width="${bw}" height="${Math.max(0.5, g.y1 - y)}" fill="${this._color(r.v, lim)}"/>`;
+      svg += `<rect class="bar" x="${X(r.t)}" y="${y}" width="${bw}" height="${Math.max(0.5, y1 - y)}" rx="${bw >= 6 ? 1.5 : 0}" fill="${this._color(r.v, lim)}"/>`;
     }
     for (const [v, c] of [[lim.loud, COLORS.loud], [lim.too, COLORS.too]]) {
-      if (v !== null && v >= yMin && v <= yMax) svg += `<line class="lim" x1="${g.x0}" x2="${g.x1}" y1="${Y(v)}" y2="${Y(v)}" stroke="${c}"/>`;
+      if (v !== null && v >= yMin && v <= yMax) svg += `<line class="lim" x1="0" x2="${w}" y1="${Y(v)}" y2="${Y(v)}" stroke="${c}"/>`;
     }
     if (this._sel) {
       const x = X(this._sel.t) + bw / 2;
-      svg += `<line class="sel" x1="${x}" x2="${x}" y1="${g.y0}" y2="${g.y1}"/>`;
+      svg += `<line class="sel" x1="${x}" x2="${x}" y1="${y0}" y2="${y1}"/>`;
     }
-    if (!rows.length) svg += `<text class="empty" x="${(g.x0 + g.x1) / 2}" y="${(g.y0 + g.y1) / 2}" text-anchor="middle">No hourly data yet</text>`;
-    chart.innerHTML = svg + "</svg>";
+    if (!rows.length) svg += `<text class="empty" x="${w / 2}" y="${(y0 + y1) / 2}" text-anchor="middle">No hourly data yet</text>`;
+    chart.innerHTML = `<div class="plot">${ax}</svg><div class="scroll">${svg}</svg></div></div>`;
+    const sc = chart.querySelector(".scroll");
+    sc.scrollLeft = keep.right ? sc.scrollWidth : keep.left;
+    sc.addEventListener("scroll", () => { this._atRight = sc.scrollLeft + sc.clientWidth >= sc.scrollWidth - 2; }, { passive: true });
     if (rows.length) {
       const top = rows.reduce((a, b) => (b.v > a.v ? b : a));
-      const tooMany = lim.too === null ? 0 : rows.filter((r) => r.v >= lim.too).length;
-      const loudMany = lim.loud === null ? 0 : rows.filter((r) => r.v >= lim.loud && (lim.too === null || r.v < lim.too)).length;
-      sum.textContent = `Loudest: ${Math.round(top.v)} dB (${fmtH(top.t)}). Hours too loud: ${tooMany}, getting loud: ${loudMany}, of ${rows.length}.`;
+      const too = lim.too === null ? 0 : rows.filter((r) => r.v >= lim.too).length;
+      const loud = lim.loud === null ? 0 : rows.filter((r) => r.v >= lim.loud && (lim.too === null || r.v < lim.too)).length;
+      const hrs = (k) => `${k} hour${k === 1 ? "" : "s"}`;
+      sum.textContent = `Loudest: ${Math.round(top.v)} dB on ${fmtH(top.t)}. ${hrs(rows.length)} measured: ${too} too loud, ${loud} getting loud, ${rows.length - too - loud} calm.`;
     } else {
       sum.textContent = `Last ${this._config.days} days`;
     }
     note.textContent = this._sel
       ? `${fmtH(this._sel.t)}: loudest ${Math.round(this._sel.v)} dB`
-      : rows.length ? "Tap the chart to read an hour." : "";
+      : rows.length ? (n * slot > view ? "Swipe for earlier hours. " : "") + "Tap a bar to read its hour." : "";
   }
 }
 

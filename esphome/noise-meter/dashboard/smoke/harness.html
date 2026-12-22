@@ -11,6 +11,7 @@
 <noise-hourly-card id="full"></noise-hourly-card>
 <noise-hourly-card id="empty"></noise-hourly-card>
 <noise-hourly-card id="nolim"></noise-hourly-card>
+<noise-hourly-card id="fresh"></noise-hourly-card>
 <script>
   document.body.className = new URLSearchParams(location.search).get("theme") || "light";
   customElements.define("ha-card", class extends HTMLElement {});
@@ -43,6 +44,8 @@
   const empty = document.getElementById("empty"); empty.setConfig({ ...cfg, title: "Empty" }); empty.hass = hass([], true);
   const nolim = document.getElementById("nolim"); nolim.setConfig({ ...cfg, days: 3, title: "No limits" }); nolim.hass = hass(rows.slice(-72), false);
   const gauge = document.getElementById("gauge"); gauge.setConfig({ ...cfg, title: "Great Room: noise", gauge: true }); gauge.hass = hass(rows, true);
+  const fresh = document.getElementById("fresh"); fresh.setConfig({ ...cfg, title: "Two hours in" });
+  fresh.hass = hass([{ start: first + (rows.length - 2) * H, max: 96 }, { start: first + (rows.length - 1) * H, max: 66 }], true);
   window.__rows = rows.length;
   try { document.createElement("noise-hourly-card").setConfig({ entity: "sensor.x" }); window.__bad = true; } catch (e) { window.__bad = false; }
 </script>

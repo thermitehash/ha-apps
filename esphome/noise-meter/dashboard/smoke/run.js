@@ -18,7 +18,7 @@ const out = process.env.OUT || path.join(__dirname, "..", "screenshots");
     await p.goto("file://" + path.join(__dirname, "harness.html") + "?theme=" + theme);
     await p.waitForTimeout(400);
     // Tap one bar to check the readout.
-    const box = await p.evaluate(() => { const r = document.getElementById("full").shadowRoot.querySelector("svg").getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
+    const box = await p.evaluate(() => { const r = document.getElementById("full").shadowRoot.querySelector(".scroll").getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
     await p.mouse.click(box.x + box.w * 0.6, box.y + box.h / 2);
     await p.waitForTimeout(100);
     await p.screenshot({ path: path.join(out, `noise-hourly-390-${theme}.png`), fullPage: true });
@@ -48,11 +48,18 @@ const out = process.env.OUT || path.join(__dirname, "..", "screenshots");
         empty: sr("empty").querySelectorAll("text.empty").length, nolimBars: sr("nolim").querySelectorAll("rect.bar").length,
         nolimRed: [...sr("nolim").querySelectorAll("rect.bar")].filter((e) => e.getAttribute("fill") !== "#43a047").length,
         bad: window.__bad, call: window.__calls[0],
+        scroll: (() => { const e = sr("full").querySelector(".scroll"); return { sw: e.scrollWidth, cw: e.clientWidth, right: e.scrollLeft + e.clientWidth >= e.scrollWidth - 2 }; })(),
+        fullBarW: +sr("full").querySelector("rect.bar").getAttribute("width"),
+        freshBars: [...sr("fresh").querySelectorAll("rect.bar")].map((e) => [+e.getAttribute("x"), +e.getAttribute("width")]),
+        freshSum: sr("fresh").querySelector(".sum").textContent,
       };
     });
     const ok = !errs.length && r.sw <= 390 && r.bars === r.rows && r.red > 0 && r.amber > 0 && r.limits === 2 &&
       /loudest \d+ dB/.test(r.note) && r.empty === 1 && r.nolimBars > 0 && r.nolimRed === 0 && r.bad === false &&
-      r.call.period === "hour" && r.call.types[0] === "max" && gOk;
+      r.call.period === "hour" && r.call.types[0] === "max" && gOk &&
+      r.scroll.sw > r.scroll.cw && r.scroll.right && r.fullBarW >= 6 &&
+      r.freshBars.length === 2 && r.freshBars[0][0] < 10 && r.freshBars[0][1] >= 20 &&
+      /^Loudest: 96 dB on .+\. 2 hours measured: 1 too loud, 1 getting loud, 0 calm\.$/.test(r.freshSum);
     failed ||= !ok;
     console.log(`${theme}: ${ok ? "OK" : "FAIL"}`, errs, JSON.stringify({ ...r, call: undefined }));
     await p.close();

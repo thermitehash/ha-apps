@@ -57,7 +57,10 @@ of that hour, for the last 14 days (`days:` 1-60). It reads Home
 Assistant's long-term statistics, which are kept indefinitely, so the
 window doesn't depend on the recorder's purge setting. Bars are green,
 yellow or red by the meter's own **Getting loud at** / **Too loud at**
-numbers, read live: change a limit and the history recolours.
+numbers, read live: change a limit and the history recolours. The chart
+starts at the first hour on record and grows toward the full window; each
+hour gets 8 to 28 px, so once the hours no longer fit (about two days on a
+phone) it scrolls sideways, newest hour at the right. Tap a bar to read it.
 
 ```yaml
 type: custom:noise-hourly-card
