@@ -11,6 +11,7 @@
  *   entity: sensor.<meter>_sound_peak   # required
  *   days: 14                            # optional, 1-60
  *   title: Loudest sound per hour       # optional
+ *   start: "2026-01-01T08:00:00-06:00"   # optional: ignore hours before this
  *
  * The limits default to number.<meter>_getting_loud_at and
  * number.<meter>_too_loud_at; set loud_entity / too_loud_entity to override.
@@ -30,6 +31,7 @@ class NoiseHourlyCard extends HTMLElement {
     }
     const days = config.days === undefined ? 14 : Number(config.days);
     if (!Number.isFinite(days) || days < 1 || days > 60) throw new Error("days must be 1 to 60");
+    if (config.start !== undefined && !Number.isFinite(Date.parse(config.start))) throw new Error("start must be a date and time");
     const base = config.entity.replace(/^sensor\./, "").replace(/_sound_peak$/, "");
     this._config = {
       title: "Loudest sound per hour",
@@ -100,6 +102,8 @@ class NoiseHourlyCard extends HTMLElement {
     const end = new Date();
     const start = new Date(end.getTime() - this._config.days * 86400000);
     start.setMinutes(0, 0, 0);
+    // Hours before `start` (e.g. before the meter reached its spot) are left out.
+    const from = this._config.start !== undefined ? Date.parse(this._config.start) : -Infinity;
     try {
       const res = await this._hass.callWS({
         type: "recorder/statistics_during_period",
@@ -115,7 +119,7 @@ class NoiseHourlyCard extends HTMLElement {
         end: end.getTime(),
         rows: rows
           .map((r) => ({ t: typeof r.start === "number" ? r.start : Date.parse(r.start), v: r.max }))
-          .filter((r) => Number.isFinite(r.t) && typeof r.v === "number"),
+          .filter((r) => Number.isFinite(r.t) && typeof r.v === "number" && r.t + 3600000 > from),
       };
       this._error = null;
     } catch (e) {

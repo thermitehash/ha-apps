@@ -62,6 +62,8 @@ numbers, read live: change a limit and the history recolours.
 ```yaml
 type: custom:noise-hourly-card
 entity: sensor.noise_meter_playroom_sound_peak
+# Optional: leave out hours before the meter reached its spot.
+start: "2026-01-01T08:00:00-06:00"
 ```
 
 Add the file as a dashboard resource (JavaScript module). Smoke test at
