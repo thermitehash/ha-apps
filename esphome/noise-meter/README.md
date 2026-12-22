@@ -49,3 +49,20 @@ sound-meter app next to the device in a steady sound (a fan, music), compare
 with **Sound level**, and set **Calibration offset** to the difference.
 
 Nothing is recorded or sent except the numbers. The speaker is unused.
+
+## Hourly history card
+
+`dashboard/noise-hourly-card.js` draws one bar per hour, the loudest moment
+of that hour, for the last 14 days (`days:` 1-60). It reads Home
+Assistant's long-term statistics, which are kept indefinitely, so the
+window doesn't depend on the recorder's purge setting. Bars are green,
+yellow or red by the meter's own **Getting loud at** / **Too loud at**
+numbers, read live: change a limit and the history recolours.
+
+```yaml
+type: custom:noise-hourly-card
+entity: sensor.noise_meter_playroom_sound_peak
+```
+
+Add the file as a dashboard resource (JavaScript module). Smoke test at
+390x844, light and dark: `cd dashboard/smoke && node run.js`.

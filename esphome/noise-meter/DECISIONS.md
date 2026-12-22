@@ -15,3 +15,7 @@
   Home Assistant and kept across restarts.
 - 2026-12-21: The button toggles the light by hand; the light is on by
   default after a restart unless it was switched off.
+- 2026-12-22: Hourly history card is a small custom card rather than the
+  built-in statistics graph, which can't colour bars by value. It reads
+  hourly `max` long-term statistics of Sound peak (kept forever) and the
+  limit numbers live, so new limits recolour old hours too.
