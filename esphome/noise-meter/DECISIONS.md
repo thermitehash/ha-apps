@@ -45,3 +45,11 @@
   level's fixed 5-minute statistics blocks; these can read slightly lower
   than the helper's rolling average. Where both exist for an hour, the card
   shows the higher.
+- 2026-12-24 (Heather asked, "Just great room tv"): TV marks come from a
+  0/100 template sensor of media_player.great_room_tv (the Android TV
+  media player flaps to unavailable; the TV one is a clean on/off), so the
+  hourly mean lands in long-term statistics and survives the recorder purge.
+  Off-like states: off, standby, unavailable, unknown. An hour is marked when
+  the TV was on 30 s or more. Earlier hours are filled from the media
+  player's state history. The marks are a band one slot wide per hour, so a
+  run of TV hours reads as one bar rather than dots.

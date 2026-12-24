@@ -20,6 +20,14 @@
  *   title: Loudest sound per hour       # optional
  *   start: "2026-01-01T08:00:00-06:00"   # optional: ignore hours before this
  *   gauge: true                         # optional: live gauge beside the chart
+ *   tv_entity: sensor.great_room_tv_on  # optional: mark hours the TV was on
+ *   tv_source: media_player.great_room_tv  # optional: backfill for tv_entity
+ *
+ * tv_entity is a sensor that reads 100 while the TV is on and 0 while off,
+ * with state_class measurement (a template helper), so its hourly mean, the
+ * share of the hour the TV was on, is kept in long-term statistics. Hours
+ * before it existed are worked out from tv_source's state history while the
+ * recorder still has it. Each such hour gets a mark above its bar.
  *
  * With gauge: true the card also shows the live sound level
  * (sensor.<meter>_sound_level, or gauge_entity) on a dial whose green, amber
@@ -33,9 +41,13 @@
  * Tap or hover the chart to read one hour.
  */
 (() => {
-const VERSION = "1.4.0";
+const VERSION = "1.5.0";
 const H = 190;
 const PAD = { t: 10, b: 36, l: 4 };
+// Strip above the bars for "TV on" marks (only when tv_entity is set).
+const MARK = { y: 6, h: 6, pad: 14 };
+const TV_COLOR = "#5c6bc0";
+const TV_OFF = ["off", "standby", "unavailable", "unknown"];
 const AXIS_W = 30;
 const HOUR = 3600000;
 // Each hour gets 8 to 28 px. A short history fills from the left and grows;
@@ -168,10 +180,12 @@ class NoiseHourlyCard extends HTMLElement {
         .map((r) => ({ t: ts(r), v: r.max }))
         .filter((r) => Number.isFinite(r.t) && typeof r.v === "number");
       if (this._config.fill_entity) rows = await this._fill(rows, start, end, ts);
+      const tv = this._config.tv_entity ? await this._fetchTv(start, end, ts) : null;
       this._data = {
         start: start.getTime(),
         end: end.getTime(),
         rows: rows.filter((r) => r.t + 3600000 > from),
+        tv,
       };
       this._error = null;
     } catch (e) {
@@ -211,6 +225,62 @@ class NoiseHourlyCard extends HTMLElement {
     const merged = new Map(rows.map((r) => [r.t, r.v]));
     for (const [h, v] of byHour) merged.set(h, Math.max(merged.get(h) ?? -Infinity, v));
     return [...merged].map(([t, v]) => ({ t, v })).sort((a, b) => a.t - b.t);
+  }
+
+  // Minutes the TV was on, per hour start (ms). Long-term statistics of
+  // tv_entity (hourly mean of 0/100) where they exist; before them, and for
+  // their first partial hour, tv_source's state history.
+  async _fetchTv(start, end, ts) {
+    const H1 = 3600000;
+    const id = this._config.tv_entity;
+    const res = await this._hass.callWS({
+      type: "recorder/statistics_during_period",
+      start_time: start.toISOString(),
+      end_time: end.toISOString(),
+      statistic_ids: [id],
+      period: "hour",
+      types: ["mean"],
+    });
+    const tv = new Map();
+    for (const r of (res && res[id]) || []) {
+      const t = ts(r);
+      if (Number.isFinite(t) && typeof r.mean === "number") tv.set(t, (r.mean / 100) * 60);
+    }
+    const src = this._config.tv_source;
+    const known = [...tv.keys()].sort((a, b) => a - b);
+    const upTo = Math.min(end.getTime(), known.length ? known[0] + H1 : end.getTime());
+    if (!src || upTo <= start.getTime()) return tv;
+    let hist;
+    try {
+      hist = await this._hass.callWS({
+        type: "history/history_during_period",
+        start_time: start.toISOString(),
+        end_time: new Date(upTo).toISOString(),
+        entity_ids: [src],
+        minimal_response: true,
+        no_attributes: true,
+        significant_changes_only: false,
+      });
+    } catch (e) {
+      return tv;
+    }
+    const pts = ((hist && hist[src]) || [])
+      .map((p) => ({ t: (p.lu ?? p.lc) * 1000, on: !TV_OFF.includes(p.s) }))
+      .filter((p) => Number.isFinite(p.t))
+      .sort((a, b) => a.t - b.t);
+    // Minutes on per hour from the history; the higher of the two sources wins.
+    const acc = new Map();
+    pts.forEach((p, i) => {
+      if (!p.on) return;
+      const a = Math.max(p.t, start.getTime());
+      const b = i + 1 < pts.length ? pts[i + 1].t : upTo;
+      for (let h = Math.floor(a / H1) * H1; h < b; h += H1) {
+        const m = (Math.min(b, h + H1) - Math.max(a, h)) / 60000;
+        if (m > 0) acc.set(h, (acc.get(h) || 0) + m);
+      }
+    });
+    for (const [h, m] of acc) tv.set(h, Math.min(60, Math.max(tv.get(h) ?? 0, m)));
+    return tv;
   }
 
   _limits() {
@@ -292,6 +362,7 @@ class NoiseHourlyCard extends HTMLElement {
       [COLORS.loud, lim.loud !== null ? `Getting loud (${lim.loud}+)` : "Getting loud"],
       [COLORS.too, lim.too !== null ? `Too loud (${lim.too}+)` : "Too loud"],
     ];
+    if (this._config.tv_entity) legend.push([TV_COLOR, "TV on"]);
     root.querySelector(".legend").innerHTML = legend.map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join("");
     const chart = root.querySelector(".chart");
     const sum = root.querySelector(".sum");
@@ -309,6 +380,9 @@ class NoiseHourlyCard extends HTMLElement {
       return;
     }
     const { rows } = this._data;
+    const tv = this._data.tv;
+    const tvMin = (t) => (tv ? tv.get(t) || 0 : 0);
+    const tvOn = (t) => tvMin(t) >= 0.5;
     const old = chart.querySelector(".scroll");
     // Stay pinned to the newest hour unless the reader has swiped back.
     const keep = { left: old ? old.scrollLeft : 0, right: this._atRight !== false };
@@ -322,7 +396,7 @@ class NoiseHourlyCard extends HTMLElement {
     const bw = Math.max(2, slot - Math.max(1, Math.round(slot * 0.2)));
     this._g = { first, slot };
     const X = (t) => PAD.l + ((t - first) / HOUR) * slot;
-    const y0 = PAD.t, y1 = H - PAD.b;
+    const y0 = PAD.t + (tv ? MARK.pad : 0), y1 = H - PAD.b;
     const vals = rows.map((r) => r.v);
     const yMin = Math.min(30, ...vals.map((v) => Math.floor(v / 10) * 10));
     const yMax = Math.max(90, (lim.too || 0) + 10, ...vals.map((v) => Math.ceil(v / 10) * 10));
@@ -355,6 +429,14 @@ class NoiseHourlyCard extends HTMLElement {
       const y = Y(r.v);
       svg += `<rect class="bar" x="${X(r.t)}" y="${y}" width="${bw}" height="${Math.max(0.5, y1 - y)}" rx="${bw >= 6 ? 1.5 : 0}" fill="${this._color(r.v, lim)}"/>`;
     }
+    // TV marks: one above each hour (with a bar) the TV was on in.
+    if (tv) {
+      for (const r of rows) {
+        // Full slot width, so TV-on hours in a row join into one band.
+        if (tvOn(r.t)) svg += `<rect class="tv" x="${X(r.t)}" y="${MARK.y}" width="${slot}" height="${MARK.h}" fill="${TV_COLOR}"/>`;
+      }
+      ax += `<text class="axis" x="${AXIS_W - 4}" y="${MARK.y + MARK.h}" text-anchor="end">TV</text>`;
+    }
     for (const [v, c] of [[lim.loud, COLORS.loud], [lim.too, COLORS.too]]) {
       if (v !== null && v >= yMin && v <= yMax) svg += `<line class="lim" x1="0" x2="${w}" y1="${Y(v)}" y2="${Y(v)}" stroke="${c}"/>`;
     }
@@ -372,12 +454,13 @@ class NoiseHourlyCard extends HTMLElement {
       const too = lim.too === null ? 0 : rows.filter((r) => r.v >= lim.too).length;
       const loud = lim.loud === null ? 0 : rows.filter((r) => r.v >= lim.loud && (lim.too === null || r.v < lim.too)).length;
       const hrs = (k) => `${k} hour${k === 1 ? "" : "s"}`;
-      sum.textContent = `Each bar is the hour's ${this._what}. Loudest: ${Math.round(top.v)} dB on ${fmtH(top.t)}. ${hrs(rows.length)} measured: ${too} too loud, ${loud} getting loud, ${rows.length - too - loud} calm.`;
+      sum.textContent = `Each bar is the hour's ${this._what}. Loudest: ${Math.round(top.v)} dB on ${fmtH(top.t)}. ${hrs(rows.length)} measured: ${too} too loud, ${loud} getting loud, ${rows.length - too - loud} calm.${tv ? ` TV on in ${rows.filter((r) => tvOn(r.t)).length} of them.` : ""}`;
     } else {
       sum.textContent = `Each bar will be the hour's ${this._what}.`;
     }
     note.textContent = this._sel
-      ? `${fmtH(this._sel.t)}: ${this._what} ${Math.round(this._sel.v)} dB`
+      ? `${fmtH(this._sel.t)}: ${this._what} ${Math.round(this._sel.v)} dB` +
+        (tv ? (tvOn(this._sel.t) ? `, TV on ${Math.max(1, Math.round(tvMin(this._sel.t)))} min` : ", TV off") : "")
       : rows.length ? (n * slot > view ? "Swipe for earlier hours. " : "") + "Tap a bar to read its hour." : "";
   }
 }
@@ -388,7 +471,7 @@ if (!customElements.get("noise-hourly-card")) {
   window.customCards.push({
     type: "noise-hourly-card",
     name: "Noise hourly",
-    description: "Loudest 5-minute average per hour from a noise meter, coloured by its limits.",
+    description: "Loudest 5-minute average per hour from a noise meter, coloured by its limits, with optional TV-on marks.",
   });
   console.info(`%c noise-hourly-card ${VERSION} `, "background:#43a047;color:#fff");
 }
