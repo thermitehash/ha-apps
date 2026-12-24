@@ -53,6 +53,10 @@ const out = process.env.OUT || path.join(__dirname, "..", "screenshots");
         fullBarW: +sr("full").querySelector("rect.bar").getAttribute("width"),
         freshBars: [...sr("fresh").querySelectorAll("rect.bar")].map((e) => [+e.getAttribute("x"), +e.getAttribute("width")]),
         freshSum: sr("fresh").querySelector(".sum").textContent,
+        tvMarks: [...sr("tv").querySelectorAll("rect.tv")].length, tvSum: sr("tv").querySelector(".sum").textContent,
+        tvLegend: sr("tv").querySelector(".legend").textContent, fullMarks: sr("full").querySelectorAll("rect.tv").length,
+        tvTop: Math.min(...[...sr("tv").querySelectorAll("rect.bar")].map((e) => +e.getAttribute("y"))),
+        L: window.__L, histCall: window.__calls.find((c) => c.type === "history/history_during_period"),
         backBars: sr("backfill").querySelectorAll("rect.bar").length, backSum: sr("backfill").querySelector(".sum").textContent,
         fillCall: window.__calls.find((c) => c.period === "5minute" && new Date(c.end_time).getTime() === window.__L + 3600000),
       };
@@ -65,7 +69,10 @@ const out = process.env.OUT || path.join(__dirname, "..", "screenshots");
       r.freshBars.length === 2 && r.freshBars[0][0] < 10 && r.freshBars[0][1] >= 20 &&
       /^Each bar is the hour's loudest 5-minute average\. Loudest: 96 dB on .+\. 2 hours measured: 1 too loud, 1 getting loud, 0 calm\.$/.test(r.freshSum) &&
       r.backBars === 2 && /Loudest: 85 dB on .+\. 2 hours measured: 2 too loud, 0 getting loud, 0 calm\.$/.test(r.backSum) &&
-      !!r.fillCall && r.fillCall.statistic_ids[0] === "sensor.noise_meter_great_room_sound_level" && r.fillCall.types[0] === "mean";
+      !!r.fillCall && r.fillCall.statistic_ids[0] === "sensor.noise_meter_great_room_sound_level" && r.fillCall.types[0] === "mean" &&
+      r.tvMarks === 5 && /TV on in 5 of them\.$/.test(r.tvSum) && /TV on/.test(r.tvLegend) && r.fullMarks === 0 &&
+      r.tvTop >= 24 && !!r.histCall && r.histCall.entity_ids[0] === "media_player.great_room_tv" &&
+      new Date(r.histCall.end_time).getTime() === r.L;
     failed ||= !ok;
     console.log(`${theme}: ${ok ? "OK" : "FAIL"}`, errs, JSON.stringify({ ...r, call: undefined }));
     await p.close();

@@ -13,6 +13,7 @@
 <noise-hourly-card id="nolim"></noise-hourly-card>
 <noise-hourly-card id="fresh"></noise-hourly-card>
 <noise-hourly-card id="backfill"></noise-hourly-card>
+<noise-hourly-card id="tv"></noise-hourly-card>
 <script>
   document.body.className = new URLSearchParams(location.search).get("theme") || "light";
   customElements.define("ha-card", class extends HTMLElement {});
@@ -38,8 +39,11 @@
                 "number.noise_meter_great_room_too_loud_at": { state: "70.0" } } : {}),
   });
   // Hourly max rows answer period "hour"; fill answers the 5-minute backfill.
-  const hass = (data, lim, fill = []) => ({ states: states(lim), callWS: async (m) => {
+  // tv: { stats: hourly mean rows of the TV helper, hist: TV state history }.
+  const hass = (data, lim, fill = [], tv = null) => ({ states: states(lim), callWS: async (m) => {
     window.__calls = (window.__calls || []).concat([m]);
+    if (m.type === "history/history_during_period") return { [m.entity_ids[0]]: tv ? tv.hist : [] };
+    if (m.statistic_ids[0] === "sensor.great_room_tv_on") return { [m.statistic_ids[0]]: tv ? tv.stats : [] };
     return { [m.statistic_ids[0]]: m.period === "5minute" ? fill : data };
   } });
   const cfg = { entity: "sensor.noise_meter_great_room_sound_level_5_min" };
@@ -57,6 +61,17 @@
   backfill.hass = hass([{ start: L, max: 62 }], true,
     [{ start: L - H, mean: 50 }, { start: L - H + M, mean: 71 }, { start: L - H + 2 * M, mean: 55 }, { start: L + M, mean: 85 }]);
   window.__L = L;
+  // TV card: helper stats for the last 2 hours (60 and 15 min on); history
+  // before that turns the TV on for 30 min (L-5H+30m .. L-4H) and 90 min
+  // across two hours (L-3H+30m .. L-H). Expect marks on 5 hours.
+  const tvc = document.getElementById("tv");
+  tvc.setConfig({ ...cfg, title: "TV marks", tv_entity: "sensor.great_room_tv_on", tv_source: "media_player.great_room_tv" });
+  const sec = (t) => t / 1000;
+  tvc.hass = hass(rows, true, [], {
+    stats: [{ start: L - H, mean: 100 }, { start: L, mean: 25 }],
+    hist: [{ s: "off", lu: sec(first) }, { s: "on", lu: sec(L - 5 * H + 30 * 60000) }, { s: "off", lu: sec(L - 4 * H) },
+           { s: "playing", lu: sec(L - 3 * H + 30 * 60000) }, { s: "standby", lu: sec(L - H) }],
+  });
   window.__rows = rows.length;
   try { document.createElement("noise-hourly-card").setConfig({ entity: "sensor.x" }); window.__bad = true; } catch (e) { window.__bad = false; }
 </script>

@@ -86,5 +86,26 @@ Its green, amber and red bands move with the limit numbers, like the bars.
 On a phone the dial sits above the chart; once the card is wide enough for
 both it sits beside it.
 
+### TV marks
+
+With `tv_entity` the card draws a band above the bars over every hour the
+TV was on, and the tap readout adds how many minutes. `tv_entity` is a
+template sensor helper (Settings > Devices & services > Helpers > Template >
+Sensor) with state class *Measurement*, unit `%` and this state:
+
+```
+{{ 0 if states('media_player.great_room_tv') in ['off', 'standby', 'unavailable', 'unknown'] else 100 }}
+```
+
+Its hourly mean (the share of the hour the TV was on) goes into long-term
+statistics, kept indefinitely. `tv_source` (the media player) fills the
+hours before the helper existed from state history, while the recorder still
+has it.
+
+```yaml
+tv_entity: sensor.great_room_tv_on
+tv_source: media_player.great_room_tv
+```
+
 Add the file as a dashboard resource (JavaScript module). Smoke test at
 390x844, light and dark: `cd dashboard/smoke && node run.js`.
