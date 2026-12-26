@@ -5,6 +5,12 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      macos_on:
+        description: Where the macOS jobs run (GitHub when the Mac is away)
+        type: choice
+        options: [mac, github]
+        default: mac
 
 permissions:
   contents: read
@@ -14,7 +20,8 @@ permissions:
 # were being cancelled for lack of capacity. This repo is public, so those
 # jobs skip pull requests from forks and untrusted code never runs on the Mac.
 # The repo also requires approval before any outside contributor's workflow
-# runs at all. See DECISIONS.md.
+# runs at all. See DECISIONS.md. When the Mac is away, run this workflow by hand
+# on the branch with "macos_on: github".
 
 jobs:
   pytest:
@@ -42,7 +49,9 @@ jobs:
 
   pytest-macos:
     name: Pytest (macOS, self-hosted)
-    runs-on: [self-hosted, macOS, woodbine-mac]
+    runs-on: >-
+      ${{ inputs.macos_on == 'github' && 'macos-latest'
+      || fromJSON('["self-hosted", "macOS", "woodbine-mac"]') }}
     # Same-repo PRs, pushes and manual runs only: never fork code on the Mac.
     if: >-
       github.event_name != 'pull_request' ||
@@ -74,7 +83,9 @@ jobs:
   # v0.3.0). Run it 200 times with its original 8 s wait to confirm.
   macos-repeat:
     name: Sweep-now repeat ×200 (macOS)
-    runs-on: [self-hosted, macOS, woodbine-mac]
+    runs-on: >-
+      ${{ inputs.macos_on == 'github' && 'macos-latest'
+      || fromJSON('["self-hosted", "macOS", "woodbine-mac"]') }}
     if: >-
       github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository
