@@ -1,0 +1,112 @@
+"""Calls on disk: one JSON file and one recording per call, under /data."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field, fields
+from datetime import datetime, timedelta
+import json
+import logging
+from pathlib import Path
+import re
+from typing import Any
+
+_LOGGER = logging.getLogger(__name__)
+KEY = re.compile(r"^[0-9A-Za-z_-]{1,64}$")
+
+
+@dataclass
+class Call:
+    """One page and what was made of it."""
+
+    key: str
+    paged_at: str
+    source: str
+    status: str = "working"
+    error: str = ""
+    transcript: str = ""
+    kind: str = "unknown"
+    nature: str = ""
+    address: str = ""
+    address_sure: bool = False
+    # What was heard, when the road was matched to a real one nearby.
+    address_heard: str = ""
+    cross_streets: str = ""
+    units: str = ""
+    details: str = ""
+    unsure: str = ""
+    maps_url: str = ""
+    latitude: float | None = None
+    longitude: float | None = None
+    miles: float | None = None
+    risk: str = "unknown"
+    risk_reason: str = ""
+    rule: str = ""
+    notified: list[str] = field(default_factory=list)
+    # Corrected field -> what the app had before the first correction.
+    corrected: dict[str, Any] = field(default_factory=dict)
+
+
+class Store:
+    """Reads and writes calls."""
+
+    def __init__(self, root: Path) -> None:
+        """Use (and create) ``root``, readable only by the app."""
+        self.root = root
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+
+    def _path(self, key: str, suffix: str) -> Path:
+        if not KEY.match(key):
+            raise ValueError("bad call key")
+        return self.root / f"{key}{suffix}"
+
+    def save(self, call: Call) -> None:
+        """Write a call, replacing the previous version in one step."""
+        path = self._path(call.key, ".json")
+        temp = path.with_suffix(".tmp")
+        temp.write_text(json.dumps(asdict(call)), encoding="utf-8")
+        temp.replace(path)
+
+    def get(self, key: str) -> Call | None:
+        """Return one call."""
+        path = self._path(key, ".json")
+        if not path.is_file():
+            return None
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            known = {f.name for f in fields(Call)}
+            return Call(**{k: v for k, v in data.items() if k in known})
+        except ValueError, TypeError, AttributeError:
+            _LOGGER.warning("Skipped a damaged call file")
+            return None
+
+    def all(self) -> list[Call]:
+        """Every call, newest first."""
+        calls = [self.get(p.stem) for p in self.root.glob("*.json")]
+        return sorted(
+            (c for c in calls if c is not None), key=lambda c: c.paged_at, reverse=True
+        )
+
+    def save_audio(self, key: str, audio: bytes) -> None:
+        """Keep the recording so it can be played back."""
+        self._path(key, ".mp3").write_bytes(audio)
+
+    def audio(self, key: str) -> Path | None:
+        """Return the recording's path, if kept."""
+        path = self._path(key, ".mp3")
+        return path if path.is_file() else None
+
+    def delete(self, key: str) -> None:
+        """Remove a call and its recording."""
+        for suffix in (".json", ".mp3"):
+            self._path(key, suffix).unlink(missing_ok=True)
+
+    def prune_audio(self, days: int, now: datetime) -> int:
+        """Delete recordings older than ``days``; the calls stay."""
+        limit = (now - timedelta(days=days)).isoformat()
+        removed = 0
+        for call in self.all():
+            path = self.audio(call.key)
+            if path is not None and call.paged_at < limit:
+                path.unlink()
+                removed += 1
+        return removed

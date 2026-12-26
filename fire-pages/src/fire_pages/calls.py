@@ -1,0 +1,84 @@
+"""Kinds of call, distance and risk to home. No I/O here."""
+
+from __future__ import annotations
+
+from math import asin, cos, radians, sin, sqrt
+import re
+
+GROUPS = ("Medical", "Fire", "Alarm", "Crash or rescue", "Hazard", "Other")
+# kind -> (label, group)
+KINDS: dict[str, tuple[str, str]] = {
+    "medical": ("Medical", "Medical"),
+    "lift_assist": ("Lift assist", "Medical"),
+    "structure_fire": ("Structure fire", "Fire"),
+    "grass_fire": ("Grass or field fire", "Fire"),
+    "vehicle_fire": ("Vehicle fire", "Fire"),
+    "fire_alarm": ("Fire alarm", "Alarm"),
+    "crash": ("Vehicle crash", "Crash or rescue"),
+    "rescue": ("Rescue", "Crash or rescue"),
+    "hazmat_gas": ("Gas or hazmat", "Hazard"),
+    "lines_down": ("Lines down", "Hazard"),
+    "other": ("Other", "Other"),
+    "unknown": ("Unknown", "Other"),
+}
+# Miles from home: (high within, watch within). A rough guide, not a forecast:
+# it knows nothing about wind, terrain or how large the incident is.
+REACH: dict[str, tuple[float, float]] = {
+    "structure_fire": (0.25, 1.0),
+    "grass_fire": (1.0, 3.0),
+    "vehicle_fire": (0.1, 0.5),
+    "hazmat_gas": (1.0, 3.0),
+    "lines_down": (0.1, 0.25),
+}
+# Used only when no AI task answered. First match wins.
+_WORDS = (
+    ("hazmat_gas", r"gas (?:leak|odor|smell)|odor of gas|hazmat|propane|chemical"),
+    ("lines_down", r"(?:line|wire)s? (?:is |are )?down|arcing"),
+    ("vehicle_fire", r"(?:vehicle|car|truck|semi) (?:is )?(?:on )?fire"),
+    ("grass_fire", r"(?:grass|field|brush|corn|bean|ditch) fire"),
+    ("fire_alarm", r"(?:fire|smoke) (?:alarm|detector)|alarm activation"),
+    ("structure_fire", r"(?:structure|house|building|garage|barn|kitchen) fire"),
+    ("crash", r"accident|crash|collision|rollover|\bmvc\b|\bmva\b"),
+    ("lift_assist", r"lift assist"),
+    ("rescue", r"rescue call|entrap|water rescue"),
+    ("medical", r"\bems\b|medical|year[- ]old|chest pain|breathing|unresponsive"),
+)
+
+
+def kind_from_words(transcript: str) -> str:
+    """Guess the kind of call from plain words."""
+    text = transcript.lower()
+    for kind, pattern in _WORDS:
+        if re.search(pattern, text):
+            return kind
+    return "unknown"
+
+
+def miles(a: tuple[float, float], b: tuple[float, float]) -> float:
+    """Straight-line distance between two (latitude, longitude) points."""
+    lat1, lon1, lat2, lon2 = map(radians, (*a, *b))
+    h = sin((lat2 - lat1) / 2) ** 2
+    h += cos(lat1) * cos(lat2) * sin((lon2 - lon1) / 2) ** 2
+    return 3958.8 * 2 * asin(sqrt(h))
+
+
+def home_risk(kind: str, distance: float | None, *, sure: bool) -> tuple[str, str]:
+    """Return (level, reason): high, watch, none or unknown.
+
+    Anything that can't be placed, or whose address or kind is in doubt, is
+    "unknown". Doubt never lowers a risk, and never reads as "none".
+    """
+    if distance is None:
+        return "unknown", "The address couldn't be placed on the map."
+    where = f"{distance:.1f} miles from home"
+    here = f"{KINDS.get(kind, KINDS['unknown'])[0]}, {where}."
+    high, watch = REACH.get(kind, (0.0, 0.0))
+    if distance <= high:
+        return "high", here
+    if distance <= watch:
+        return "watch", here
+    if kind == "unknown":
+        return "unknown", f"The kind of call isn't clear. It is {where}."
+    if not sure:
+        return "unknown", f"The address may be misheard. As heard, it is {where}."
+    return "none", here

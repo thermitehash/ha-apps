@@ -1,0 +1,282 @@
+"""Ingress web page and JSON API.
+
+Only the Supervisor's ingress proxy (172.30.32.2) may connect, unless the
+allow list says otherwise (tests, local development). Every write needs the
+per-start CSRF token the page is served with.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from dataclasses import asdict
+from datetime import datetime
+import html
+import json
+import logging
+from pathlib import Path
+import secrets
+from typing import Any
+
+from aiohttp import web
+
+from .calls import GROUPS, KINDS
+from .ha import HomeAssistantError
+from .pipeline import EDITABLE, Pipeline
+from .rules import LEVELS, parse_rules
+from .sources import FtrLinkSource, FtrPage, SourceError, parse_ftr
+from .store import KEY, Call
+from .tools import read_screenshot
+
+_LOGGER = logging.getLogger(__name__)
+
+INGRESS_PROXY = "172.30.32.2"
+STATIC_DIR = Path(__file__).parent / "static"
+ALLOW_KEY: web.AppKey[frozenset[str]] = web.AppKey("allow", frozenset)
+MAX_UPLOAD = 15 * 1024 * 1024
+# The alert can arrive before the recording is uploaded (about 40 s).
+UPLOAD_WAITS = (10.0, 20.0, 30.0)
+
+
+def ftr_source(page: FtrPage) -> FtrLinkSource:
+    """Return the source for a shared FireTextResponse page."""
+    return FtrLinkSource(page, waits=UPLOAD_WAITS)
+
+
+class PagesWeb:
+    """The aiohttp application."""
+
+    def __init__(
+        self,
+        pipeline: Pipeline,
+        version: str,
+        *,
+        allow: frozenset[str] = frozenset({INGRESS_PROXY}),
+        source: Callable[[FtrPage], FtrLinkSource] = ftr_source,
+    ) -> None:
+        """Build routes."""
+        self.pipeline = pipeline
+        self.version = version
+        self.token = secrets.token_urlsafe(24)
+        self._source = source
+        self.app = web.Application(
+            middlewares=[self._guard], client_max_size=MAX_UPLOAD
+        )
+        self.app[ALLOW_KEY] = allow
+        r = self.app.router
+        r.add_get("/", self.index)
+        r.add_get("/api/calls", self.api_calls)
+        r.add_static("/static", STATIC_DIR)
+        r.add_post("/api/rules", self.api_rules)
+        r.add_post("/api/test", self.api_test)
+        r.add_post("/api/submit", self.api_submit)
+        r.add_post("/api/screenshot", self.api_screenshot)
+        r.add_get("/api/calls/{key}/audio", self.api_audio)
+        r.add_post("/api/calls/{key}/retry", self.api_retry)
+        r.add_post("/api/calls/{key}/correct", self.api_correct)
+        r.add_post("/api/calls/{key}/delete", self.api_delete)
+        self._runner: web.AppRunner | None = None
+
+    async def start(self, host: str, port: int) -> None:
+        """Serve on ``host:port``."""
+        self._runner = web.AppRunner(self.app, access_log=None)
+        await self._runner.setup()
+        await web.TCPSite(self._runner, host, port).start()
+        _LOGGER.info("Fire Pages page listening on %s:%d (ingress)", host, port)
+
+    async def stop(self) -> None:
+        """Stop serving."""
+        if self._runner is not None:
+            await self._runner.cleanup()
+            self._runner = None
+
+    def submit_text(self, text: str) -> Call:
+        """Start the page named in a link, a notification or a screenshot."""
+        page = parse_ftr(text, self.pipeline.settings.department)
+        return self.pipeline.submit(page.stamp, page.paged_at, self._source(page))
+
+    @web.middleware
+    async def _guard(
+        self,
+        request: web.Request,
+        handler: Callable[[web.Request], Awaitable[web.StreamResponse]],
+    ) -> web.StreamResponse:
+        allow = request.app[ALLOW_KEY]
+        if "*" not in allow and request.remote not in allow:
+            _LOGGER.warning("Refused request from %s (not ingress)", request.remote)
+            raise web.HTTPForbidden(text="Open Fire Pages from Home Assistant")
+        if request.method == "POST" and request.headers.get("X-CSRF") != self.token:
+            raise web.HTTPForbidden(text="Reload the page and try again")
+        key = request.match_info.get("key")
+        if key is not None and not KEY.match(key):
+            raise web.HTTPNotFound
+        try:
+            return await handler(request)
+        except SourceError as err:
+            return web.json_response({"error": str(err)}, status=400)
+        except HomeAssistantError as err:
+            return web.json_response(
+                {"error": f"Home Assistant said: {err}"}, status=502
+            )
+
+    async def index(self, request: web.Request) -> web.Response:
+        """Serve the page with the ingress prefix and CSRF token baked in."""
+        base = request.headers.get("X-Ingress-Path", "").rstrip("/")
+        boot = {
+            "base": base,
+            "csrf": self.token,
+            "groups": GROUPS,
+            "kinds": {k: {"label": v[0], "group": v[1]} for k, v in KINDS.items()},
+        }
+        page = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+        page = page.replace(
+            "__BOOT__", html.escape(json.dumps(boot), quote=True)
+        ).replace("__VERSION__", html.escape(self.version))
+        page = page.replace("__BASE__", html.escape(base, quote=True))
+        return web.Response(
+            text=page,
+            content_type="text/html",
+            headers={"Cache-Control": "no-store"},
+        )
+
+    def _view(self, call: Call) -> dict[str, object]:
+        return asdict(call) | {"audio": self.pipeline.store.audio(call.key) is not None}
+
+    async def api_calls(self, request: web.Request) -> web.Response:
+        """Every kept call, and which settings are missing."""
+        settings = self.pipeline.settings
+        missing = [
+            name
+            for name, value in (
+                ("department", settings.department),
+                ("speech_entity", settings.speech_entity),
+                ("ai_entity", settings.ai_entity),
+            )
+            if not value
+        ]
+        return web.json_response(
+            {
+                "calls": [self._view(c) for c in self.pipeline.store.all()],
+                "missing": missing,
+                "rules": self.pipeline.rules.as_json(),
+                "home": await self.pipeline.read_home(),
+                "phones": len(settings.notify),
+                "audio_days": settings.keep_audio_days,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    async def api_submit(self, request: web.Request) -> web.Response:
+        """Start a page from pasted text."""
+        text = (await _body(request)).get("text")
+        if not isinstance(text, str) or len(text) > 20000:
+            raise SourceError("Bad request")
+        return web.json_response(self._view(self.submit_text(text)))
+
+    async def api_screenshot(self, request: web.Request) -> web.Response:
+        """Start a page from a screenshot, read on this machine and not kept."""
+        problem = SourceError("No page recording link found in that picture.")
+        async for text in read_screenshot(await request.read()):
+            try:
+                return web.json_response(self._view(self.submit_text(text)))
+            except SourceError as err:
+                problem = err
+        raise problem
+
+    async def api_audio(self, request: web.Request) -> web.StreamResponse:
+        """Play the recording."""
+        path = self.pipeline.store.audio(request.match_info["key"])
+        if path is None:
+            raise web.HTTPNotFound
+        return web.FileResponse(
+            path, headers={"Content-Type": "audio/mpeg", "Cache-Control": "no-store"}
+        )
+
+    async def api_retry(self, request: web.Request) -> web.Response:
+        """Run a failed page again."""
+        key = request.match_info["key"]
+        if self.pipeline.store.get(key) is None:
+            raise web.HTTPNotFound
+        return web.json_response(self._view(self.submit_text(f"PAGE AUDIO {key}")))
+
+    async def api_correct(self, request: web.Request) -> web.Response:
+        """Save corrected fields and work out the map and risk again."""
+        key = request.match_info["key"]
+        if self.pipeline.running(key):
+            raise SourceError("Still working on that one. Try again in a moment.")
+        call = self.pipeline.store.get(key)
+        if call is None:
+            raise web.HTTPNotFound
+        await self.pipeline.correct(call, _changes(await _body(request)))
+        return web.json_response(self._view(call))
+
+    async def api_rules(self, request: web.Request) -> web.Response:
+        """Replace the notification rules."""
+        try:
+            rules = parse_rules((await _body(request)).get("rules"))
+        except ValueError as err:
+            raise SourceError(str(err)) from err
+        self.pipeline.rules.save(rules)
+        return web.json_response({"rules": self.pipeline.rules.as_json()})
+
+    async def api_test(self, request: web.Request) -> web.Response:
+        """Send a test notification."""
+        level = (await _body(request)).get("level")
+        if level not in LEVELS or level == "none":
+            raise SourceError("Choose how it alerts.")
+        sent = await self.pipeline.test_alert(level)
+        if not sent:
+            raise SourceError("No phone was reached. Check the phones to notify.")
+        return web.json_response({"sent": len(sent)})
+
+    async def api_delete(self, request: web.Request) -> web.Response:
+        """Delete a call and its recording."""
+        key = request.match_info["key"]
+        if self.pipeline.running(key):
+            raise SourceError("Still working on that one. Try again in a moment.")
+        self.pipeline.store.delete(key)
+        return web.json_response({"ok": True})
+
+
+async def _body(request: web.Request) -> dict[str, Any]:
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        raise SourceError("Bad request")
+    return body
+
+
+def _changes(body: dict[str, Any]) -> dict[str, Any]:
+    """Check corrections from the page."""
+    changes: dict[str, Any] = {}
+    for name in EDITABLE:
+        if name not in body:
+            continue
+        value = body[name]
+        if not isinstance(value, str) or len(value) > 2000:
+            raise SourceError("Bad request")
+        changes[name] = value.strip()
+    if "kind" in changes and changes["kind"] not in KINDS:
+        raise SourceError("Choose a kind of call.")
+    if "paged_at" in changes:
+        try:
+            when = datetime.fromisoformat(changes["paged_at"])
+        except ValueError as err:
+            raise SourceError("That isn't a real date and time.") from err
+        changes["paged_at"] = when.replace(tzinfo=None).isoformat()
+    if "point" in body:
+        changes["point"] = _point(body["point"])
+    return changes
+
+
+def _point(value: Any) -> list[float] | None:
+    if value is None:
+        return None
+    try:
+        latitude, longitude = (float(v) for v in value)
+    except (TypeError, ValueError) as err:
+        raise SourceError("Bad request") from err
+    if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+        raise SourceError("Bad request")
+    return [round(latitude, 6), round(longitude, 6)]

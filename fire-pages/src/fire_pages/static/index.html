@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Fire Pages</title>
+<link rel="stylesheet" href="__BASE__/static/vendor/leaflet.css">
+<style>
+  :root {
+    --bg: #fafafa; --card: #fff; --text: #212121; --muted: #616161; --line: #e0e0e0;
+    --accent: #0277bd; --accent-text: #fff; --warn-bg: #fff4e5; --warn: #8a4b00;
+    --danger: #c62828;
+    --g0: #257de0; --g1: #f47230; --g2: #00b894; --g3: #f2a600; --g4: #ee7fac; --g5: #008a17;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111; --card: #1c1c1c; --text: #e1e1e1; --muted: #a5a5a5; --line: #333;
+      --accent: #4fc3f7; --accent-text: #00121a; --warn-bg: #3a2a10; --warn: #ffcc80;
+      --danger: #ef9a9a;
+      --g0: #338ced; --g1: #e76624; --g2: #00a888; --g3: #d28e05; --g4: #e24d8b; --g5: #0aac23;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 22px; margin: 4px 0; }
+  h2 { font-size: 19px; line-height: 1.3; margin: 2px 0 10px; overflow-wrap: anywhere; }
+  p { margin: 0 0 10px; }
+  .muted { color: var(--muted); font-size: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+          padding: 14px; margin: 0 0 12px; }
+  .warn { background: var(--warn-bg); color: var(--warn); border-radius: 8px;
+          padding: 10px 12px; margin: 0 0 10px; }
+  .error { color: var(--danger); }
+  .error:empty { display: none; }
+  input, select, textarea { width: 100%; font: inherit; color: var(--text); background: var(--bg);
+             border: 1px solid var(--line); border-radius: 8px; padding: 10px; resize: vertical;
+             min-height: 44px; }
+  label { display: block; margin: 0 0 10px; font-size: 14px; color: var(--muted); }
+  label > input, label > select, label > textarea { margin-top: 4px; }
+  .row > .button { margin: 0; }
+  label.check { display: inline-flex; align-items: center; gap: 6px; margin: 0 14px 0 0;
+                min-height: 36px; color: var(--text); }
+  .check input { width: 20px; height: 20px; min-height: 0; margin: 0; }
+  fieldset { border: 0; padding: 0; margin: 0 0 10px; }
+  legend { font-size: 14px; color: var(--muted); padding: 0; }
+  nav { display: flex; gap: 6px; margin: 0 0 14px; }
+  nav button { flex: 1; justify-content: center; padding: 8px; }
+  nav button[aria-current=page] { background: var(--text); color: var(--bg);
+    border-color: var(--text); font-weight: 600; }
+  .filters { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .filters label { margin: 0; }
+  #map, .pick { height: 340px; border-radius: 8px; border: 1px solid var(--line);
+    z-index: 0; margin: 0 0 10px; color: #212121; }
+  .pick { height: 260px; }
+  .risk { border-left: 4px solid var(--line); padding: 2px 0 2px 10px; margin: 0 0 12px; }
+  .risk.high { border-color: var(--danger); font-weight: 600; }
+  .risk.watch { border-color: #f2a600; }
+  .key { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 14px; margin: 0 0 8px; }
+  .key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px;
+    margin-right: 6px; }
+  #chart { position: relative; } #chart svg { display: block; width: 100%; }
+  #chart text { fill: var(--muted); font-size: 12px; }
+  #tip { position: absolute; pointer-events: none; background: var(--text); color: var(--bg);
+    font-size: 13px; border-radius: 6px; padding: 6px 8px; white-space: pre; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 6px 0; border-bottom: 1px solid var(--line);
+    font-weight: 400; }
+  td { text-align: right; font-variant-numeric: tabular-nums; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  button, .button { font: inherit; display: inline-flex; align-items: center; min-height: 44px;
+           border-radius: 8px; padding: 8px 16px; cursor: pointer; text-decoration: none;
+           border: 1px solid var(--line); background: transparent; color: var(--text); }
+  .primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent);
+             font-weight: 600; }
+  .delete { color: var(--danger); }
+  button:disabled, .busy { opacity: .5; pointer-events: none; }
+  button:focus-visible, .button:focus-within, a:focus-visible, summary:focus-visible {
+    outline: 3px solid var(--accent); outline-offset: 2px; }
+  .map { width: 100%; margin: 0 0 12px; overflow-wrap: anywhere; }
+  .file input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 12px; margin: 0 0 12px; }
+  dt { color: var(--muted); } dd { margin: 0; overflow-wrap: anywhere; }
+  audio { width: 100%; margin: 0 0 10px; }
+  summary { cursor: pointer; padding: 8px 0; color: var(--muted); }
+</style>
+</head>
+<body data-boot="__BOOT__">
+<main>
+  <h1>Fire Pages</h1>
+  <p class="muted">Machine transcripts can be wrong. Your official alert comes first.</p>
+  <nav aria-label="Sections">
+    <button type="button" data-tab="calls" aria-current="page">Calls</button>
+    <button type="button" data-tab="history">History</button>
+    <button type="button" data-tab="rules">Alerts</button>
+  </nav>
+  <div id="setup"></div>
+  <section id="tab-calls">
+    <form class="card" id="add">
+      <label>Paste the alert or its recording link
+        <textarea id="text" rows="2" autocomplete="off"></textarea></label>
+      <div class="row">
+        <button class="primary">Transcribe</button>
+        <label class="button file" id="pick">Choose screenshot
+          <input type="file" id="shot" accept="image/*"></label>
+      </div>
+      <p class="error" id="error" role="alert"></p>
+    </form>
+    <div id="calls"></div>
+  </section>
+  <section id="tab-history" hidden>
+    <div class="card filters">
+      <label>Period <select id="period">
+        <option value="3">Last 3 months</option>
+        <option value="12" selected>Last 12 months</option>
+        <option value="0">All</option></select></label>
+      <label>Calls <select id="group"><option value="">All kinds</option></select></label>
+    </div>
+    <div class="card"><h2>Where</h2><div id="map"></div>
+      <p class="muted" id="placed"></p></div>
+    <div class="card"><h2>Kinds of call by month</h2>
+      <div class="key" id="key"></div><div id="chart"></div>
+      <table id="counts"></table></div>
+  </section>
+  <section id="tab-rules" hidden>
+    <p>The first rule that fits a call decides how it alerts.</p>
+    <div id="rules"></div>
+    <div class="row">
+      <button type="button" id="add-rule">Add rule</button>
+      <button type="button" class="primary" id="save-rules">Save alerts</button>
+    </div>
+    <p id="rules-said" role="status"></p>
+    <div class="card"><h2>Test</h2>
+      <p class="muted">Critical alerts sound even on silent or in a Focus. Each iPhone
+        must allow Critical Alerts for Home Assistant.</p>
+      <div class="row" id="tests"></div></div>
+    <div class="card"><h2>How home risk is judged</h2>
+      <p>By the kind of call and its straight-line distance from home. It doesn't know the
+        wind or how big the fire is. If the address isn't clear, risk shows as unknown.</p>
+      <table>
+        <tr><th>Kind</th><td>High</td><td>Watch</td></tr>
+        <tr><th>Grass fire, gas or hazmat</th><td>1 mi</td><td>3 mi</td></tr>
+        <tr><th>Structure fire</th><td>0.25 mi</td><td>1 mi</td></tr>
+        <tr><th>Vehicle fire</th><td>0.1 mi</td><td>0.5 mi</td></tr>
+        <tr><th>Lines down</th><td>0.1 mi</td><td>0.25 mi</td></tr>
+      </table></div>
+  </section>
+  <p class="muted">Fire Pages __VERSION__</p>
+</main>
+<script src="__BASE__/static/vendor/leaflet.js"></script>
+<script src="__BASE__/static/vendor/leaflet-heat.js"></script>
+<script src="__BASE__/static/app.js"></script>
+</body>
+</html>

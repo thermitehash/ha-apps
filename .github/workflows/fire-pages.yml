@@ -1,0 +1,92 @@
+name: Fire Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "fire-pages/**"
+      - ".github/workflows/fire-pages.yml"
+  pull_request:
+    paths:
+      - "fire-pages/**"
+      - ".github/workflows/fire-pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: fire-pages
+
+jobs:
+  test:
+    name: Lint, types, tests, UI smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: fire-pages/pyproject.toml
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg tesseract-ocr
+      - run: pip install -e ".[dev,ui]"
+      - run: ruff format --check .
+      - run: ruff check .
+      - run: mypy
+      - run: python -m playwright install --with-deps chromium
+      - name: Tests (API + browser at 390x844 / 1280x800, light and dark)
+        env:
+          FIRE_PAGES_SCREENSHOTS: ${{ github.workspace }}/ui-screenshots
+        run: python -m pytest -q
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fire-pages-screenshots
+          path: ui-screenshots/
+          if-no-files-found: warn
+
+  app-linter:
+    name: HA app linter
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v5
+      - uses: frenck/action-addon-linter@v2.21
+        with:
+          path: "./fire-pages"
+
+  image:
+    name: Image builds and serves the page (${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            os: ubuntu-24.04
+          - arch: aarch64
+            os: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker build -t fire-pages:test .
+      - name: Starts, answers on 8099, stops on SIGTERM
+        run: |
+          set -euo pipefail
+          docker run -d --name fp -e SUPERVISOR_TOKEN=smoke \
+            -e FIRE_PAGES_ALLOW='*' -p 8099:8099 fire-pages:test
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8099/ | grep -q "Fire Pages"; then ok=1; break; fi
+            sleep 1
+          done
+          docker logs fp
+          test "${ok:-0}" = 1
+          docker stop -t 10 fp
+          docker logs fp 2>&1 | tail -5
+          # grep -q in a pipe can SIGPIPE docker logs (exit 141 under pipefail).
+          docker logs fp > /tmp/fp.log 2>&1
+          grep -q "Fire Pages stopped" /tmp/fp.log

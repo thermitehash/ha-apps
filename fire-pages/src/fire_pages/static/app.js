@@ -1,0 +1,432 @@
+const boot = JSON.parse(document.body.dataset.boot);
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...kids.filter((kid) => kid || kid === 0));
+  return node;
+};
+const names = {
+  department: "department folder", speech_entity: "speech-to-text entity",
+  ai_entity: "AI task entity",
+};
+const levels = {
+  critical: "Critical (sounds on silent)", "time-sensitive": "Time-sensitive",
+  active: "Normal", passive: "Quiet", none: "Don't notify",
+};
+const risks = {
+  high: "Possible risk to home", watch: "Near home", none: "No risk to home seen",
+  unknown: "Risk to home unknown",
+};
+let data = { calls: [], rules: [], home: null };
+let shown = "";
+let editing = null;
+
+async function api(path, body, raw = false) {
+  const options = body === undefined ? {} : {
+    method: "POST", body: raw ? body : JSON.stringify(body),
+  };
+  const resp = await fetch(boot.base + path, {
+    ...options, headers: { "X-CSRF": boot.csrf },
+  });
+  const type = resp.headers.get("Content-Type") || "";
+  const answer = type.includes("json") ? await resp.json() : { error: await resp.text() };
+  if (!resp.ok) throw new Error(answer.error || "Something went wrong");
+  return answer;
+}
+
+/* Calls */
+
+const when = (iso) => new Date(iso).toLocaleString([], {
+  weekday: "short", month: "short", day: "numeric", year: "numeric",
+  hour: "numeric", minute: "2-digit",
+});
+
+function act(label, run, className = "") {
+  const button = el("button", { type: "button", textContent: label, className });
+  button.onclick = async () => {
+    if (className === "delete" && !button.dataset.sure) {
+      button.dataset.sure = "1";
+      button.textContent = "Tap again to delete";
+      return;
+    }
+    button.disabled = true;
+    try { await run(); $("error").textContent = ""; }
+    catch (err) { $("error").textContent = err.message; }
+    button.disabled = false;
+    await refresh(true);
+  };
+  return button;
+}
+
+function card(call) {
+  const url = `/api/calls/${call.key}`;
+  const working = call.status === "working";
+  if (editing === call.key && !working) return editor(call);
+  const rows = [["Kind", boot.kinds[call.kind].label], ["Cross streets", call.cross_streets],
+    ["Units", call.units], ["Details", call.details]].filter(([, value]) => value);
+  const list = el("dl");
+  for (const [name, value] of rows) {
+    list.append(el("dt", { textContent: name }), el("dd", { textContent: value }));
+  }
+  const done = call.status === "done";
+  const corrected = Object.keys(call.corrected).length > 0;
+  return el("article", { className: "card", id: `call-${call.key}` },
+    el("div", { className: "muted",
+      textContent: when(call.paged_at) + (corrected ? " · corrected" : "") }),
+    el("h2", { textContent: call.nature || (working ? "Working on it…" : "Fire page") }),
+    call.maps_url && el("a", { className: "button primary map", href: call.maps_url,
+      target: "_blank", rel: "noopener noreferrer",
+      textContent: `Map: ${call.address || "place set by hand"}` }),
+    call.address_heard && el("p", { className: "warn",
+      textContent: `Heard "${call.address_heard}". Matched by sound to a road nearby.` }),
+    call.unsure && el("p", { className: "warn", textContent: `Check: ${call.unsure}` }),
+    done && el("p", { className: `risk ${call.risk}` }, risks[call.risk],
+      el("span", { className: "muted", textContent: ` ${call.risk_reason}` })),
+    (done || corrected) && list,
+    call.error && el("p", { className: "error", textContent: call.error }),
+    call.audio && el("audio", { controls: true, preload: "none",
+      src: `${boot.base}${url}/audio` }),
+    call.transcript && el("details", { open: !call.nature },
+      el("summary", { textContent: "Transcript" }), el("p", { textContent: call.transcript })),
+    !working && el("div", { className: "row" },
+      act("Correct", async () => { editing = call.key; }),
+      call.status === "failed" && act("Try again", () => api(`${url}/retry`, {})),
+      act("Delete", () => api(`${url}/delete`, {}), "delete")));
+}
+
+function editor(call) {
+  const field = (label, name, props = {}) => {
+    const { tag = "input", ...rest } = props;
+    return el("label", { textContent: label },
+      el(tag, { name, value: call[name], autocomplete: "off", ...rest }));
+  };
+  const kind = el("select", { name: "kind" }, ...Object.entries(boot.kinds)
+    .map(([value, { label }]) => el("option", { value, textContent: label })));
+  kind.value = call.kind;
+  let point;
+  const spot = el("div", { className: "pick" });
+  const unset = "point" in call.corrected && act("Use the address instead", async () => {
+    await api(`/api/calls/${call.key}/correct`, { point: null });
+  });
+  const form = el("form", { className: "card" },
+    el("h2", { textContent: "Correct this call" }),
+    field("Date and time", "paged_at", { type: "datetime-local", step: 1, required: true }),
+    el("label", { textContent: "Kind" }, kind),
+    field("Nature", "nature"), field("Address", "address"),
+    field("Cross streets", "cross_streets"), field("Units", "units"),
+    field("Details", "details", { tag: "textarea", rows: 3 }),
+    field("Still unsure about", "unsure", { tag: "textarea", rows: 2 }),
+    el("p", { className: "muted",
+      textContent: "Tap the map to set the place yourself." }), spot, unset,
+    el("p", { className: "error" }),
+    el("div", { className: "row" },
+      el("button", { className: "primary", textContent: "Save" }),
+      act("Cancel", async () => { editing = null; })));
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    const body = Object.fromEntries(new FormData(form));
+    if (point) body.point = point;
+    form.classList.add("busy");
+    try {
+      await api(`/api/calls/${call.key}/correct`, body);
+      editing = null;
+      await refresh(true);
+    } catch (err) {
+      form.querySelector(".error").textContent = err.message;
+      form.classList.remove("busy");
+    }
+  };
+  requestAnimationFrame(() => {
+    if (!spot.isConnected) return;
+    const at = call.latitude === null ? data.home : [call.latitude, call.longitude];
+    const map = base(spot, at);
+    const mark = L.circleMarker(at || [0, 0], { radius: 9, color: "#c62828" });
+    if (call.latitude !== null) mark.addTo(map);
+    map.on("click", ({ latlng }) => {
+      const spotted = latlng.wrap();
+      point = [spotted.lat, spotted.lng];
+      mark.setLatLng(latlng).addTo(map);
+    });
+  });
+  return form;
+}
+
+/* History */
+
+function base(node, center) {
+  const map = L.map(node).setView(center || [39.8, -98.6], center ? 12 : 4);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19, referrerPolicy: "strict-origin-when-cross-origin",
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright"'
+      + ' target="_blank" rel="noopener">OpenStreetMap</a>',
+  }).addTo(map);
+  return map;
+}
+
+let hist = null;
+const month = (date) => date.getFullYear() * 12 + date.getMonth();
+const groupOf = (call) => boot.kinds[call.kind].group;
+
+function selection() {
+  const span = Number($("period").value);
+  const now = month(new Date());
+  return data.calls.filter((call) => call.status === "done"
+    && (!span || month(new Date(call.paged_at)) > now - span)
+    && (!$("group").value || groupOf(call) === $("group").value));
+}
+
+function drawHistory() {
+  if ($("tab-history").hidden) {
+    // The heat layer can't redraw at zero size, so it goes while out of sight.
+    if (hist) hist.layer.clearLayers();
+    return;
+  }
+  const calls = selection();
+  if (!hist) {
+    hist = { map: base($("map"), data.home), layer: L.layerGroup() };
+    hist.layer.addTo(hist.map);
+  }
+  hist.layer.clearLayers();
+  const placed = calls.filter((call) => call.latitude !== null);
+  if (data.home) {
+    L.circleMarker(data.home, { radius: 8, color: "#fff", weight: 2, fillColor: "#0e3d7e",
+      fillOpacity: 1 }).bindTooltip("Home").addTo(hist.layer);
+  }
+  if (placed.length) {
+    L.heatLayer(placed.map((c) => [c.latitude, c.longitude, 1]), {
+      radius: 28, blur: 20, minOpacity: 0.35, maxZoom: 11,
+      gradient: { 0.2: "#fbb48d", 0.5: "#f47230", 0.8: "#b8430b", 1: "#7a2a04" },
+    }).addTo(hist.layer);
+  }
+  for (const call of placed) {
+    const title = call.nature || boot.kinds[call.kind].label;
+    L.circleMarker([call.latitude, call.longitude], { radius: 5, color: "#fff", weight: 2,
+      fillColor: "#7a2a04", fillOpacity: 1 })
+      .bindPopup(el("div", {}, el("strong", { textContent: title }), el("br"),
+        `${when(call.paged_at)}`, el("br"), call.address)).addTo(hist.layer);
+  }
+  hist.map.invalidateSize();
+  const missing = calls.length - placed.length;
+  $("placed").textContent = calls.length
+    ? `${placed.length} of ${calls.length} calls on the map.`
+      + (missing ? " Correct a call to place the rest." : "")
+    : "No calls in this period.";
+  drawChart(calls);
+}
+
+const NS = "http://www.w3.org/2000/svg";
+const draw = (tag, attrs, text) => {
+  const node = document.createElementNS(NS, tag);
+  for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value);
+  if (text !== undefined) node.textContent = text;
+  return node;
+};
+
+function drawChart(calls) {
+  const months = calls.map((call) => month(new Date(call.paged_at)));
+  const last = month(new Date());
+  const span = Number($("period").value) || last - Math.min(last, ...months) + 1;
+  const first = last - span + 1;
+  const counts = Array.from({ length: span }, () => boot.groups.map(() => 0));
+  calls.forEach((call, i) => {
+    if (months[i] <= last) counts[months[i] - first][boot.groups.indexOf(groupOf(call))] += 1;
+  });
+  const totals = boot.groups.map((_, g) => counts.reduce((sum, row) => sum + row[g], 0));
+  const used = boot.groups.map((_, g) => g).filter((g) => totals[g]);
+  $("key").replaceChildren(...used.map((g) => {
+    const swatch = el("i");
+    swatch.style.background = `var(--g${g})`;
+    return el("span", {}, swatch, boot.groups[g]);
+  }));
+  $("counts").replaceChildren(...used.map((g) => el("tr", {},
+    el("th", { textContent: boot.groups[g] }), el("td", { textContent: totals[g] }))));
+  $("chart").replaceChildren();
+  if (!calls.length) return;
+
+  const width = $("chart").clientWidth || 320;
+  const [height, left, top, bottom] = [200, 26, 18, 24];
+  const sums = counts.map((row) => row.reduce((a, b) => a + b, 0));
+  const most = Math.max(...sums);
+  const step = Math.max(1, Math.ceil(most / 4));
+  const ceiling = Math.ceil(most / step) * step;
+  const y = (value) => top + (height - top - bottom) * (1 - value / ceiling);
+  const slot = (width - left) / span;
+  const bar = Math.min(24, slot * 0.7);
+  const svg = draw("svg", { viewBox: `0 0 ${width} ${height}`, height, role: "img",
+    "aria-label": "Calls by month and kind. The table below has the totals." });
+  for (let value = 0; value <= ceiling; value += step) {
+    svg.append(draw("line", { x1: left, x2: width, y1: y(value), y2: y(value),
+      stroke: "var(--line)" }),
+    draw("text", { x: left - 6, y: y(value) + 4, "text-anchor": "end" }, value));
+  }
+  const tip = el("div", { id: "tip", hidden: true });
+  const every = Math.ceil(span / Math.max(1, Math.floor((width - left) / 48)));
+  counts.forEach((row, i) => {
+    const x = left + slot * i + (slot - bar) / 2;
+    const date = new Date(Math.floor((first + i) / 12), (first + i) % 12, 1);
+    let total = 0;
+    row.forEach((count, g) => {
+      if (!count) return;
+      const [from, to] = [y(total), y(total + count)];
+      total += count;
+      const free = total === sums[i];
+      const tall = Math.max(1, from - to - (total === count ? 0 : 2));
+      const r = free ? Math.min(4, tall, bar / 2) : 0;
+      svg.append(draw("path", { fill: `var(--g${g})`, d: `M${x} ${to + tall}V${to + r}`
+        + `Q${x} ${to} ${x + r} ${to}H${x + bar - r}Q${x + bar} ${to} ${x + bar} ${to + r}`
+        + `V${to + tall}Z` }));
+    });
+    if (i % every === (span - 1) % every) {
+      svg.append(draw("text", { x: x + bar / 2, y: height - 6, "text-anchor": "middle" },
+        date.toLocaleString([], span > 12 ? { month: "short", year: "2-digit" }
+          : { month: "short" })));
+    }
+    const hit = draw("rect", { x: left + slot * i, y: 0, width: slot, height,
+      fill: "transparent" });
+    const show = () => {
+      tip.textContent = [`${date.toLocaleString([], { month: "long", year: "numeric" })}: `
+        + sums[i], ...used.filter((g) => row[g]).map((g) => `${boot.groups[g]}: ${row[g]}`)]
+        .join("\n");
+      tip.hidden = false;
+      tip.style.left = `${Math.min(x, width - tip.offsetWidth)}px`;
+      tip.style.top = "0";
+    };
+    hit.addEventListener("pointerenter", show);
+    hit.addEventListener("click", show);
+    hit.addEventListener("pointerleave", () => { tip.hidden = true; });
+    svg.append(hit);
+  });
+  $("chart").append(svg, tip);
+}
+
+/* Alerts */
+
+let rules = [];
+
+function checks(label, options, chosen) {
+  return el("fieldset", {}, el("legend", { textContent: label }),
+    ...Object.entries(options).map(([value, text]) => {
+      const box = el("input", { type: "checkbox", checked: chosen.includes(value) });
+      box.onchange = () => {
+        if (box.checked) chosen.push(value);
+        else chosen.splice(chosen.indexOf(value), 1);
+      };
+      return el("label", { className: "check" }, box, text);
+    }));
+}
+
+function drawRules() {
+  const bind = (label, rule, key, props = {}) => {
+    const input = el("input", { value: rule[key] ?? "", autocomplete: "off", ...props });
+    input.oninput = () => {
+      rule[key] = props.type === "number"
+        ? (input.value === "" ? null : Number(input.value)) : input.value;
+    };
+    return el("label", { textContent: label }, input);
+  };
+  const kinds = Object.fromEntries(
+    Object.entries(boot.kinds).map(([key, { label }]) => [key, label]));
+  $("rules").replaceChildren(...rules.map((rule, i) => {
+    const level = el("select", {}, ...Object.entries(levels)
+      .map(([value, textContent]) => el("option", { value, textContent })));
+    level.value = rule.level;
+    level.onchange = () => { rule.level = level.value; };
+    const move = (label, to) => {
+      const button = el("button", { type: "button", textContent: label,
+        disabled: to < 0 || to >= rules.length });
+      button.onclick = () => { rules.splice(to, 0, rules.splice(i, 1)[0]); drawRules(); };
+      return button;
+    };
+    const remove = el("button", { type: "button", className: "delete", textContent: "Remove" });
+    remove.onclick = () => { rules.splice(i, 1); drawRules(); };
+    return el("div", { className: "card" },
+      bind(`Rule ${i + 1}`, rule, "name"),
+      el("label", { textContent: "Alert" }, level),
+      el("details", {},
+        el("summary", { textContent: "When (nothing chosen means any)" }),
+        checks("Kind of call", kinds, rule.kinds),
+        checks("Risk to home", risks, rule.risks),
+        bind("Within this many miles of home", rule, "within_miles",
+          { type: "number", min: 0.1, max: 500, step: "any", inputMode: "decimal" }),
+        bind("Mentions, for example a unit", rule, "words")),
+      el("div", { className: "row" }, move("Up", i - 1), move("Down", i + 1), remove));
+  }));
+}
+
+const said = (text, className = "") => Object.assign($("rules-said"),
+  { textContent: text, className });
+
+$("add-rule").onclick = () => {
+  rules.unshift({ name: "New rule", level: "active", kinds: [], risks: [],
+    within_miles: null, words: "" });
+  drawRules();
+};
+$("save-rules").onclick = async () => {
+  try {
+    rules = (await api("/api/rules", { rules })).rules;
+    drawRules();
+    said("Saved.");
+  } catch (err) { said(err.message, "error"); }
+};
+for (const [level, label] of [["critical", "Send critical test"], ["active", "Send normal test"]]) {
+  const button = el("button", { type: "button", textContent: label });
+  button.onclick = async () => {
+    try { said(`Test sent to ${(await api("/api/test", { level })).sent} phone(s).`); }
+    catch (err) { said(err.message, "error"); }
+  };
+  $("tests").append(button);
+}
+
+/* Page */
+
+async function refresh(force = false) {
+  let fresh;
+  try { fresh = await api("/api/calls"); } catch { return; }
+  const now = JSON.stringify(fresh);
+  const busy = editing || [...document.querySelectorAll("audio")].some((a) => !a.paused);
+  if (!force && (now === shown || busy)) return;
+  if (!shown) { rules = fresh.rules; drawRules(); }
+  shown = now;
+  data = fresh;
+  $("setup").replaceChildren(data.missing.length
+    ? el("p", { className: "warn", textContent: "Not set yet: "
+        + data.missing.map((m) => names[m]).join(", ")
+        + ". Open the app's Configuration tab." }) : "");
+  $("calls").replaceChildren(...(data.calls.length ? data.calls.map(card)
+    : [el("p", { className: "muted", textContent: "No calls yet." })]));
+  drawHistory();
+}
+
+async function send(path, body, raw) {
+  $("add").classList.add("busy");
+  $("error").textContent = "";
+  try { await api(path, body, raw); $("text").value = ""; }
+  catch (err) { $("error").textContent = err.message; }
+  $("add").classList.remove("busy");
+  await refresh(true);
+}
+
+$("add").onsubmit = (event) => {
+  event.preventDefault();
+  send("/api/submit", { text: $("text").value });
+};
+$("shot").onchange = async () => {
+  const [file] = $("shot").files;
+  if (file) await send("/api/screenshot", file, true);
+  $("shot").value = "";
+};
+for (const button of document.querySelectorAll("nav button")) {
+  button.onclick = () => {
+    for (const other of document.querySelectorAll("nav button")) {
+      const on = other === button;
+      if (on) other.setAttribute("aria-current", "page");
+      else other.removeAttribute("aria-current");
+      $(`tab-${other.dataset.tab}`).hidden = !on;
+    }
+    drawHistory();
+  };
+}
+$("group").append(...boot.groups.map((g) => el("option", { value: g, textContent: g })));
+$("period").onchange = $("group").onchange = drawHistory;
+refresh();
+setInterval(() => refresh(), 4000);

@@ -1,0 +1,40 @@
+# https://developers.home-assistant.io/docs/apps/configuration
+name: Fire Pages
+version: "0.1.0"
+slug: fire_pages
+description: >-
+  Turns fire department page recordings into call details with a map link,
+  alerts by your rules, and keeps a history with a heat map and trends.
+url: https://github.com/thermitehash/ha-apps/tree/main/fire-pages
+arch:
+  - aarch64
+  - amd64
+init: false
+# Speech-to-text, the AI task, notifications and shared links all go through
+# Core's API with the Supervisor token.
+homeassistant_api: true
+# Recordings are short-lived on purpose, so they stay out of backups.
+backup_exclude:
+  - "calls/*.mp3"
+ingress: true
+panel_icon: mdi:fire-truck
+panel_title: Fire Pages
+options:
+  department: ""
+  area: ""
+  speech_entity: ""
+  ai_entity: ""
+  notify: []
+  look_up_addresses: true
+  keep_audio_days: 30
+  log_level: info
+schema:
+  department: "match(^([a-z]{3}[0-9]{1,6}[a-z]?)?$)"
+  area: str
+  speech_entity: "match(^(stt\\.[a-z0-9_]+)?$)"
+  ai_entity: "match(^(ai_task\\.[a-z0-9_]+)?$)"
+  notify:
+    - "match(^notify\\.[a-z0-9_]+$)"
+  look_up_addresses: bool
+  keep_audio_days: int(1,365)
+  log_level: list(debug|info|warning|error)

@@ -1,0 +1,155 @@
+"""Browser smoke test at phone and desktop size, light and dark."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+import os
+from typing import Any
+
+import pytest
+
+from fire_pages.pipeline import maps_url
+from fire_pages.store import Call
+
+from .conftest import DETAILS, LINK, STAMP, Rig
+
+playwright = pytest.importorskip("playwright.async_api")
+SHOTS = os.environ.get("FIRE_PAGES_SCREENSHOTS")
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("size", [(390, 844), (1280, 800)])
+async def test_page(  # noqa: PLR0915 - one walk through the whole page
+    rig: Rig, scheme: str, size: tuple[int, int]
+) -> None:
+    details: dict[str, Any] = dict(DETAILS)
+    store = rig.pipeline.store
+    store.save(
+        Call(
+            STAMP,
+            "2026-01-02T15:30:45",
+            "FireTextResponse",
+            status="done",
+            transcript="Engine 1, Tanker 2, respond to <b>123</b> Example Street.",
+            kind="fire_alarm",
+            latitude=40.03,
+            longitude=-89.02,
+            miles=2.3,
+            risk="none",
+            risk_reason="Fire alarm, 2.3 miles from home.",
+            maps_url=maps_url(DETAILS["address"], "Springfield, IL"),
+            **details,
+        )
+    )
+    store.save_audio(STAMP, b"x")
+    store.save(
+        Call(
+            "01012026080000",
+            "2026-01-01T08:00:00",
+            "FireTextResponse",
+            status="failed",
+            error="The recording isn't on the server.",
+        )
+    )
+    errors: list[Any] = []
+
+    async def shoot(page: Any, name: str) -> None:
+        if SHOTS:
+            await page.screenshot(
+                path=f"{SHOTS}/{name}-{size[0]}-{scheme}.png", full_page=name != "calls"
+            )
+
+    async with playwright.async_playwright() as p:
+        browser = await p.chromium.launch(
+            executable_path=os.environ.get("FIRE_PAGES_CHROMIUM")
+        )
+        page = await browser.new_page(
+            viewport={"width": size[0], "height": size[1]},
+            color_scheme=scheme,
+            device_scale_factor=2,
+        )
+        page.set_default_timeout(8000)
+        page.on("pageerror", errors.append)
+        # Map tiles come from the internet; the test stays offline.
+        await page.route(
+            "https://tile.openstreetmap.org/**", lambda route: route.abort()
+        )
+        await page.goto(str(rig.client.make_url("/")))
+        link = page.get_by_role("link", name="Map: 123 Example Street")
+        await link.wait_for()
+        assert "google.com/maps" in await link.get_attribute("href")
+        # Transcripts are shown as text, never as HTML.
+        assert await page.locator("article b").count() == 0
+        overflow = "document.documentElement.scrollWidth - innerWidth"
+        assert await page.evaluate(overflow) <= 0
+        await shoot(page, "calls")
+        kinds = (
+            "medical",
+            "grass_fire",
+            "crash",
+            "medical",
+            "hazmat_gas",
+            "lift_assist",
+        )
+        today = datetime.now()
+        for i in range(24):
+            store.save(
+                Call(
+                    f"sample{i}",
+                    (today - timedelta(days=1 + i * 14)).isoformat(timespec="seconds"),
+                    "test",
+                    status="done",
+                    kind=kinds[i * i % 6],
+                    nature="Sample",
+                    latitude=None if i == 5 else 40 + (i * 7 % 11 - 5) / 90,
+                    longitude=None if i == 5 else -89 + (i * 5 % 13 - 6) / 80,
+                )
+            )
+        await page.reload()
+        await link.wait_for()
+        await page.get_by_role("button", name="History").click()
+        await page.get_by_label("Period").select_option("0")
+        await page.get_by_text("24 of 25 calls").wait_for()
+        assert await page.locator("#chart path").count() > 5
+        assert await page.locator("#map canvas").count() == 1
+        assert await page.evaluate(overflow) <= 0
+        await shoot(page, "history")
+        await page.locator("#group").select_option("Fire")
+        assert await page.locator("#key span").count() == 1
+
+        await page.get_by_role("button", name="Alerts", exact=True).click()
+        await page.get_by_text("When (nothing chosen means any)").first.click()
+        assert await page.evaluate(overflow) <= 0
+        await shoot(page, "alerts")
+        await page.get_by_role("button", name="Add rule").click()
+        await page.get_by_label("Rule 1").fill("Mine")
+        await page.get_by_role("button", name="Save alerts").click()
+        await page.get_by_text("Saved.").wait_for()
+        assert rig.pipeline.rules.rules[0].name == "Mine"
+
+        await page.get_by_role("button", name="Calls", exact=True).click()
+        article = page.locator(f"#call-{STAMP}")
+        await article.get_by_role("button", name="Correct").click()
+        await page.get_by_label("Nature").fill("Corrected alarm")
+        await page.locator(".pick").click(position={"x": 100, "y": 100})
+        assert await page.evaluate(overflow) <= 0
+        if SHOTS:
+            editor = page.locator("form.card", has=page.locator(".pick"))
+            await editor.screenshot(path=f"{SHOTS}/correct-{size[0]}-{scheme}.png")
+        await page.get_by_role("button", name="Save", exact=True).click()
+        await page.get_by_role("heading", name="Corrected alarm").wait_for()
+        saved = store.get(STAMP)
+        assert saved is not None
+        assert set(saved.corrected) == {"nature", "point"}
+
+        await page.get_by_label("Paste the alert").fill(
+            LINK.replace("ftr000a", "ftr111b")
+        )
+        await page.get_by_role("button", name="Transcribe").click()
+        await page.get_by_text("isn't from your department's folder").wait_for()
+        await article.get_by_role("button", name="Delete").click()
+        await page.get_by_role("button", name="Tap again to delete").click()
+        await article.wait_for(state="detached")
+        await browser.close()
+    assert not errors
+    assert store.get(STAMP) is None

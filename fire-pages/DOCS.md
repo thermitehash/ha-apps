@@ -1,0 +1,108 @@
+# Fire Pages
+
+**A convenience, never the alert itself.** Machine transcripts can be wrong,
+and this app depends on your network, Home Assistant and several services.
+Always respond to your official alert.
+
+## Setup
+
+In the **Configuration** tab:
+
+| Option | What to enter |
+|---|---|
+| Department folder | The part after `ftrpage.com/` in your own department's recording links, such as `ftr000a`. Links for any other folder are refused. |
+| Town and state | Such as `Springfield, IL`. Added to addresses. |
+| Speech-to-text entity | Such as `stt.home_assistant_cloud`, or a local Whisper entity to keep the audio at home. |
+| AI task entity | Picks out address, nature and units from the text. Without one you get the transcript and a kind of call worked out from its words. |
+| Phones to notify | Such as `notify.mobile_app_my_phone`. |
+| Look up addresses | Places calls on the map. Needed for the heat map, risk to home and road-name matching. |
+| Keep recordings for | 30 days by default. The call details stay. |
+
+Restart the app after a change. Then open **Alerts** and send a test at each
+level. For critical alerts on an iPhone, allow **Critical Alerts** for Home
+Assistant in the iPhone's notification settings.
+
+## Sending it a page
+
+- **On the page**: paste the alert's text or link, or **Choose screenshot**.
+- **Share sheet**: share the alert's text or link to the Home Assistant app.
+- **Shortcut for screenshots**: create this script in Home Assistant, then a
+  Shortcut that gets the latest screenshot, uses **Extract Text from Image**,
+  and calls the script with Home Assistant's **Perform action**.
+
+```yaml
+alias: Send fire page
+fields:
+  text:
+    required: true
+    selector:
+      text:
+sequence:
+  - event: fire_pages_submit
+    event_data:
+      text: "{{ text }}"
+```
+
+The app can't see FireTextResponse's notifications by itself, because iPhone
+apps can't read each other's notifications. It fetches only the recording
+named in the alert and never guesses other names.
+
+## Alerts
+
+The first rule that fits a call decides how it alerts. Out of the box:
+
+1. **Risk to my home**: critical.
+2. **Fire or hazard that may be near**: time-sensitive. It includes calls
+   whose risk is unknown.
+3. **Every other call**: normal.
+
+A rule can check the kind of call, the risk to home, the distance and a word
+in the page. Tapping an alert opens the address in Google Maps.
+
+## Risk to home
+
+Uses Home Assistant's home location, the kind of call and the straight-line
+distance:
+
+| Kind | Possible risk within | Near home within |
+|---|---|---|
+| Structure fire | 0.25 mi | 1 mi |
+| Grass or field fire, gas or hazmat | 1 mi | 3 mi |
+| Vehicle fire | 0.1 mi | 0.5 mi |
+| Lines down | 0.1 mi | 0.25 mi |
+
+Other kinds never count as a risk. When the address is unclear, wasn't found, or its
+road name was matched by sound, a call that doesn't look close shows
+**unknown**, never "no risk". Wind, terrain and how a fire is spreading are
+**not** considered. Don't use this to decide whether to leave.
+
+## Road names
+
+Speech-to-text writes a road the way it sounds, so "Smyth Road" may come out
+as "Smith Road". When a road doesn't exist near your home but exactly one real
+road sounds like it, the app uses the real one and shows both. If two fit, or
+none, it leaves the words alone. House numbers are never changed. A road you
+corrected by hand is remembered.
+
+The list of roads (about 12 miles around home) comes from
+OpenStreetMap (© OpenStreetMap contributors) once a month.
+
+## Corrections
+
+**Correct** on a call changes any field, and can set the place on a map. The
+map, trends and risk are worked out again. The app remembers what the machine
+heard. Correcting a call never sends a new alert.
+
+## Automations
+
+`fire_pages_page_ready` fires after each page with `key`, `status`, `source`
+and `alert` only. Call details stay out of the event bus and the log.
+
+## When something goes wrong
+
+- **"The recording isn't on the server"**: recordings appear up to a minute
+  after the alert, and the app keeps trying for a while. Use **Try again**.
+- **No address on the map**: the lookup accepts only one exact match. Use
+  **Correct** to fix the address or tap the place.
+- **No critical sound**: check Critical Alerts in the iPhone's settings and
+  send a test from **Alerts**.
