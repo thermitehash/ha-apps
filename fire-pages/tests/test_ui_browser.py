@@ -53,6 +53,10 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
     )
     errors: list[Any] = []
 
+    # Playwright can only attach to a real function, not a list method.
+    def on_error(error: Any) -> None:
+        errors.append(error)
+
     async def shoot(page: Any, name: str) -> None:
         if SHOTS:
             await page.screenshot(
@@ -69,7 +73,7 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
             device_scale_factor=2,
         )
         page.set_default_timeout(8000)
-        page.on("pageerror", errors.append)
+        page.on("pageerror", on_error)
         # Map tiles come from the internet; the test stays offline.
         await page.route(
             "https://tile.openstreetmap.org/**", lambda route: route.abort()
