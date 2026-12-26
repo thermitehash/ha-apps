@@ -1,0 +1,7 @@
+#!/usr/bin/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Start Fire Pages (ingress web page on port 8099).
+# ==============================================================================
+bashio::log.info "Starting Fire Pages"
+exec python3 -m fire_pages

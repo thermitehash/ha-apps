@@ -1,0 +1,33 @@
+configuration:
+  department:
+    name: Department folder
+    description: >-
+      The part after ftrpage.com/ in your own department's recording links,
+      for example ftr000a. Links for any other folder are refused.
+  area:
+    name: Town and state
+    description: Added to addresses for Google Maps, for example "Springfield, IL".
+  speech_entity:
+    name: Speech-to-text entity
+    description: >-
+      Turns the audio into text. A cloud entity sends the recording to that
+      company; a local Whisper entity keeps it at home.
+  ai_entity:
+    name: AI task entity
+    description: >-
+      Picks out the address, nature and units. It receives the text, never the
+      audio. Leave empty to show only the transcript.
+  notify:
+    name: Phones to notify
+    description: Notify actions, for example notify.mobile_app_my_phone.
+  look_up_addresses:
+    name: Look up addresses
+    description: >-
+      Finds each address on the map with the US Census Bureau's free service.
+      Only the address is sent. Needed for the heat map and risk to home.
+  keep_audio_days:
+    name: Keep recordings for (days)
+    description: Older recordings are deleted. The call details stay.
+  log_level:
+    name: Log level
+    description: How much the app writes to its log. Call details are never logged.

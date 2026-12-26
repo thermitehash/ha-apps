@@ -151,6 +151,32 @@ Private BLE Device entry. When the pairing station captures a phone's
 Bluetooth identity key, the app hands it straight to Private BLE Device; it
 never logs, stores or displays it.
 
+## Fire Pages
+
+Fire Pages keeps recordings (30 days by default) and call details in its own
+data folder on your Home Assistant. Recordings stay out of backups; call
+details are included in backups. We receive nothing. These services receive only
+what they need, and only when you set them up or leave the lookup on:
+
+- **The recording's own server** (ftrpage.com), over plain HTTP: the request
+  for that one recording.
+- **The speech-to-text entity you choose**: the audio. A cloud entity sends
+  it to that company; a local one keeps it at home.
+- **The AI task entity you choose**: the transcript, which can include an
+  address and medical information.
+- **US Census Bureau geocoder**: the address of a call. Off with **Look up
+  addresses**.
+- **OpenStreetMap (Overpass)**: your home's location rounded to about half a
+  mile, once a month, to list nearby road names. Off with the same option.
+- **OpenStreetMap map tiles**: the area you look at on the History map or
+  while correcting a call, requested by your browser.
+- **Apple or Google push**, through the Home Assistant app: the text of each
+  alert.
+- **Google Maps**: the address, when you tap it.
+
+Call details are never written to the log or to Home Assistant's event bus.
+Deleting a call in the app deletes its recording and details.
+
 ## Children
 
 Pantry Hub and the iOS app are not directed at children under 13, and we

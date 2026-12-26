@@ -3,6 +3,13 @@
 Decisions that apply to the whole repo (CI, tooling). Each app keeps its own
 `DECISIONS.md` in its folder. Newest first.
 
+## 2026-12-26: macOS CI can run on GitHub when the Mac is away
+
+Heather's MacBook was packed for travel, and she asked for the tests to run on
+GitHub. The Test workflow's manual run has a `macos_on` choice: `mac` (the
+default) or `github` (`macos-latest`). Pushes and pull requests still use the
+Mac.
+
 ## 2026-12-12: macOS CI runs on Heather's Mac (self-hosted runner)
 
 GitHub-hosted macOS runners cancelled the macOS jobs on PR #34 for lack of
