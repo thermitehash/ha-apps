@@ -168,7 +168,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
-      - run: pip install esphome==2026.11.1
+      - run: pip install esphome==2026.12.1
       - name: Secrets for the check
         run: |
           sed "s|PASTE-YOUR-GENERATED-KEY-HERE|$(openssl rand -base64 32)|" \
