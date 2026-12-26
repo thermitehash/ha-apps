@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.6
+
+- The **Cough detection** switch always takes effect. A camera stream that
+  wouldn't stop could freeze the room: the switch stayed on, and the room
+  kept listening after its door opened. Stopping now waits at most
+  10 seconds for the stream, then leaves it to end itself without
+  counting anything more.
+- Switch commands are handled beside the MQTT connection, so a slow
+  command never holds up the next one.
+- Each switch command is logged.
+
 ## 0.1.5
 
 - Rides out a slow Home Assistant: when the door, shade or sound machine

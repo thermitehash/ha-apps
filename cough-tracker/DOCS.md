@@ -172,6 +172,12 @@ once (so its summary goes out). It stays off across restarts and updates
 until you switch it on. Put it on the room's dashboard page for a one-tap
 toggle (the example card below has it at the top).
 
+The switch shows the app's own state, so it flips back if the app didn't
+take the command. Each tap is logged (`Room: detection switch set OFF`).
+Turning a room off takes at most about 10 seconds even when the camera
+stream is stuck: the app stops waiting for it, and the stuck stream ends
+itself without counting anything more.
+
 ## Morning summary and dashboard
 
 - [`blueprints/morning-summary.yaml`](blueprints/morning-summary.yaml):
