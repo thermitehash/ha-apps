@@ -389,3 +389,86 @@ async def test_detection_ignores_junk(tmp_path: Path) -> None:
     )
     await tracker.set_detection("maybe")
     assert tracker.store.detection is True and T.detection not in rec.last
+
+
+class StubbornFeed(Feed):
+    """Audio that ignores the first cancel, like the stuck stream seen live."""
+
+    def __init__(self, clock: Clock) -> None:
+        super().__init__(clock)
+        self.ignored = 0
+
+    async def open(self) -> AudioSource:
+        self.opens += 1
+        feed = self
+
+        async def source() -> AsyncIterator[npt.NDArray[np.float32]]:
+            while True:
+                try:
+                    item = await feed.queue.get()
+                except asyncio.CancelledError:
+                    if feed.ignored:
+                        raise
+                    feed.ignored += 1
+                    item = await feed.queue.get()
+                if isinstance(item, Exception):
+                    raise item
+                yield np.full(4, item, dtype=np.float32)
+
+        return source
+
+
+async def test_detection_off_works_even_when_audio_is_stuck(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("cough_tracker.app.LISTEN_STOP_TIMEOUT_S", 0.05)
+    tracker, clock, _feed, rec, states = make(
+        tmp_path, datetime(2026, 12, 8, 19, tzinfo=TZ), keep_listening=f"{DOOR}=off"
+    )
+    feed = StubbornFeed(clock)
+    tracker.open_audio = feed.open
+    states.update(OPEN)
+    await tracker.check_gate()
+    await asyncio.sleep(0.01)
+    await push(tracker, feed, clock, [0.8, 0.0])
+    stuck = tracker._listen_task
+    assert stuck is not None and tracker.status == "listening"
+
+    # Before 0.1.6 this waited forever and froze the switch and the gate.
+    clock.t += 600
+    await asyncio.wait_for(tracker.set_detection("OFF"), 2)
+    assert feed.ignored == 1
+    assert tracker.store.current is None and tracker.status == "idle"
+    assert rec.last[T.detection] == b"OFF"
+    assert rec.last[LAST_NIGHT_TOPIC]["coughs"] == 1
+
+    # The left-behind audio task ends at its next window and counts nothing.
+    await feed.queue.put(0.9)
+    await asyncio.wait_for(stuck, 1)
+    assert tracker.status == "idle" and tracker._listen_task is None
+
+    # The gate keeps working afterwards.
+    states[DOOR] = "on"
+    await asyncio.wait_for(tracker.check_gate(), 1)
+    assert tracker.store.current is None
+
+
+async def test_closing_gate_with_stuck_audio_still_pauses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("cough_tracker.app.LISTEN_STOP_TIMEOUT_S", 0.05)
+    tracker, clock, _feed, _rec, states = make(
+        tmp_path, datetime(2026, 12, 8, 19, tzinfo=TZ), keep_listening=f"{DOOR}=off"
+    )
+    feed = StubbornFeed(clock)
+    tracker.open_audio = feed.open
+    states.update(OPEN)
+    await tracker.check_gate()
+    await asyncio.sleep(0.01)
+    states[DOOR] = "on"
+    await asyncio.wait_for(tracker.check_gate(), 2)
+    assert tracker.status == "paused"
+    states[DOOR] = "off"
+    await asyncio.wait_for(tracker.check_gate(), 2)
+    await asyncio.sleep(0.01)
+    assert tracker.status == "listening" and feed.opens == 2

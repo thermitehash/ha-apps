@@ -134,3 +134,13 @@
     60 s, then fails closed as before. Trade-off: a door opened during a
     Home Assistant outage is noticed up to a minute late; the same delay
     already exists between 15-second polls.
+34. **Stopping a room never waits on the audio task for more than 10 s**
+    (0.1.6). Live, a stuck camera stream ignored being cancelled, so the
+    gate check waited for it forever while holding the room's lock: the
+    door opening was missed for hours and the on/off switch did nothing.
+    Now the stop gives up waiting after 10 s, and every audio task carries
+    a generation number: a task from before the stop quits at its next
+    step and never scores or publishes again. MQTT commands run as their
+    own tasks so a slow one can't block the connection's message loop.
+    The exact place the cancel was lost wasn't found; this guards every
+    path instead of one.

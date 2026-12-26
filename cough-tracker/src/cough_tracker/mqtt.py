@@ -41,6 +41,7 @@ class MqttLink:
         self._task: asyncio.Task[None] | None = None
         self._stopping = asyncio.Event()
         self._commands: dict[str, CommandHandler] = {}
+        self._running: set[asyncio.Task[None]] = set()
         self.connected = asyncio.Event()
 
     def on_command(self, topic: str, handler: CommandHandler) -> None:
@@ -119,7 +120,14 @@ class MqttLink:
                             # Core restarted: discovery and states again.
                             await self._replay(client)
                         elif topic in self._commands:
-                            await self._command(topic, message.payload)
+                            # Handled beside the loop, so a slow handler
+                            # never holds up the next message (or a ping).
+                            task = asyncio.create_task(
+                                self._command(topic, message.payload),
+                                name=f"mqtt command {topic}",
+                            )
+                            self._running.add(task)
+                            task.add_done_callback(self._running.discard)
             except aiomqtt.MqttError as err:
                 if self._stopping.is_set():
                     break

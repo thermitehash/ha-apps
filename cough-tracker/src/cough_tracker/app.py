@@ -33,6 +33,8 @@ PUBLISH_EVERY_S = 60.0
 #: How often the session is saved while listening.
 SAVE_EVERY_S = 60.0
 STREAM_RETRY_MIN_S = 5.0
+#: How long stopping waits for the audio task before leaving it behind.
+LISTEN_STOP_TIMEOUT_S = 10.0
 STREAM_RETRY_MAX_S = 120.0
 
 AudioSource = Callable[[], AsyncIterator[npt.NDArray[np.float32]]]
@@ -81,6 +83,9 @@ class Tracker:
         self.status = "idle"
         self.status_detail: dict[str, Any] = {}
         self._listen_task: asyncio.Task[None] | None = None
+        # Bumped on every stop: an audio task from an older generation
+        # quits at its next step even if it ignored being cancelled.
+        self._listen_gen = 0
         self._peaks: deque[tuple[float, float]] = deque()
         self._last_save = 0.0
         self._last_publish = 0.0
@@ -163,6 +168,7 @@ class Tracker:
         if payload.upper() not in ("ON", "OFF"):
             _LOGGER.warning("%s: ignored detection command %r", self.room.name, payload)
             return
+        _LOGGER.info("%s: detection switch set %s", self.room.name, payload.upper())
         async with self._lock:
             await self._set_detection(on)
         if on:
@@ -202,16 +208,29 @@ class Tracker:
         self.store.current.listen(now)
         if self._listen_task is None or self._listen_task.done():
             self.detector.reset()
-            self._listen_task = asyncio.create_task(self._listen(), name="listen")
+            self._listen_task = asyncio.create_task(
+                self._listen(self._listen_gen), name="listen"
+            )
             self.status = "listening"
             self.store.save()
 
     async def _stop_listening(self, now: float) -> None:
-        if self._listen_task is not None:
-            self._listen_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await self._listen_task
-            self._listen_task = None
+        self._listen_gen += 1
+        task, self._listen_task = self._listen_task, None
+        if task is not None:
+            task.cancel()
+            # Never wait forever: a stuck audio task must not freeze the
+            # gate and the on/off switch (the generation check ends it).
+            done, _ = await asyncio.wait({task}, timeout=LISTEN_STOP_TIMEOUT_S)
+            if task in done:
+                if not task.cancelled() and task.exception() is not None:
+                    _LOGGER.debug("Audio task ended with %r", task.exception())
+            else:
+                _LOGGER.warning(
+                    "%s: audio didn't stop within %g s; leaving it to end itself",
+                    self.room.name,
+                    LISTEN_STOP_TIMEOUT_S,
+                )
         if self.store.current is not None:
             if self.store.current.listening_since is not None:
                 self.store.current.pause(now)
@@ -239,24 +258,37 @@ class Tracker:
 
     # -- audio --------------------------------------------------------------
 
-    async def _listen(self) -> None:
+    async def _listen(self, gen: int) -> None:
         """Pull audio until cancelled; reconnect with back-off on errors."""
         delay = STREAM_RETRY_MIN_S
-        while True:
+        while gen == self._listen_gen:
             try:
                 source = await self.open_audio()
-                async for window in source():
-                    score = await asyncio.to_thread(self.scorer.score, window)
-                    await self.on_score(self.clock(), score)
-                    if self.status != "listening":
-                        self.status = "listening"
-                        self.status_detail = {}
-                        await self.publish_state(force=True)
-                    delay = STREAM_RETRY_MIN_S
+                if gen != self._listen_gen:
+                    return
+                windows = source()
+                try:
+                    async for window in windows:
+                        score = await asyncio.to_thread(self.scorer.score, window)
+                        if gen != self._listen_gen:
+                            return
+                        await self.on_score(self.clock(), score)
+                        if self.status != "listening":
+                            self.status = "listening"
+                            self.status_detail = {}
+                            await self.publish_state(force=True)
+                        delay = STREAM_RETRY_MIN_S
+                finally:
+                    # Stop ffmpeg (or the mic) now, not when garbage collected.
+                    aclose = getattr(windows, "aclose", None)
+                    if aclose is not None:
+                        await aclose()
                 raise StreamError("Stream ended")
             except asyncio.CancelledError:
                 raise
             except Exception as err:  # noqa: BLE001 - retry any stream failure
+                if gen != self._listen_gen:
+                    return
                 message = redact(str(err))
                 _LOGGER.warning(
                     "%s: audio stream %s; retrying in %.0f s",
