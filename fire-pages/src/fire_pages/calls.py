@@ -225,6 +225,58 @@ def age_label(age: str) -> str:
     return f"{count}-{unit.rstrip('s')}-old" if unit else f"{count} yo" if count else ""
 
 
+# A room in a care home, or an apartment. "Unit" is left out: it names engines.
+_ROOM_WORD = r"(room|apartment|apt\.?|suite|lot)"
+ROOM = re.compile(
+    rf"\b{_ROOM_WORD}\s*(?:number\s+|no\.?\s*|#\s*)?(\d{{1,5}}-?[a-z]?\b|{_COUNT[1:-1]})",
+    re.I,
+)
+_ROOM_NAMES = {"room": "", "suite": "Suite ", "lot": "Lot "}
+
+
+def _number(text: str) -> str:
+    words = re.split(r"[\s-]+", text.lower())
+    if all(word in _NUMBERS for word in words):
+        return str(sum(_NUMBERS[word] for word in words))
+    return text.upper().replace("-", "")
+
+
+def rooms_from_words(text: str) -> set[str]:
+    """Return every room said: '29', or 'Apt 4' for what isn't a room."""
+    return {
+        _ROOM_NAMES.get(kind.lower(), "Apt ") + _number(number)
+        for kind, number in ROOM.findall(text)
+    }
+
+
+def tidy_room(text: str) -> str:
+    """'room 29' -> '29'; anything else typed stays as it is."""
+    found = ROOM.fullmatch(text.strip())
+    return rooms_from_words(text).pop() if found else text.strip()
+
+
+def room_key(room: str) -> str:
+    """Return the same key for '29', 'Room 29' and 'Apt 29'."""
+    return re.sub(r"[^A-Z0-9]", "", tidy_room(room).split(" ")[-1].upper())
+
+
+def room_label(room: str) -> str:
+    """'29' -> 'Room 29'; 'Apt 4' stays."""
+    return f"Room {room}" if room and " " not in room else room
+
+
+_SEX = {
+    "female": re.compile(r"\b(?:female|woman|lady|girl)\b", re.I),
+    "male": re.compile(r"\b(?:male|man|gentleman|boy)\b", re.I),
+}
+
+
+def sex_from_words(transcript: str) -> str:
+    """Return the one sex said, or "" when none or both were heard."""
+    said = [sex for sex, words in _SEX.items() if words.search(transcript)]
+    return said[0] if len(said) == 1 else ""
+
+
 def miles(a: tuple[float, float], b: tuple[float, float]) -> float:
     """Straight-line distance between two (latitude, longitude) points."""
     lat1, lon1, lat2, lon2 = map(radians, (*a, *b))

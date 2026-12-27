@@ -112,7 +112,7 @@ function doubts(call) {
 
 /** The business and address, opening the map. Plain, so the level is a card's only strong color. */
 function mapRow(call) {
-  const place = call.address || "Place set by hand";
+  const place = [call.address || "Place set by hand", call.room_label].filter(Boolean).join(", ");
   const pin = draw("svg", { viewBox: "0 0 24 24", width: 22, height: 22, "aria-hidden": "true" });
   pin.append(draw("path", { d: "M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7Z"
     + "m0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5Z" }));
@@ -126,11 +126,22 @@ function mapRow(call) {
   return row;
 }
 
+/** Same address and room as an earlier call, and age and sex fit. */
+function repeatPatient(call) {
+  const earlier = data.calls.filter((other) => call.same_patient.includes(other.key));
+  if (!earlier.length || call.repeat_of) return "";
+  return el("div", { className: "warn" },
+    el("strong", { textContent: "Possible repeat patient" }),
+    ...earlier.slice(0, 3).map((other) => el("div", {
+      textContent: `Same room: ${when(other.paged_at)}, ${other.title}` })));
+}
+
 function card(call) {
   const url = `/api/calls/${call.key}`;
   const working = call.status === "working";
   const rows = [["Kind", boot.kinds[call.kind].label],
     ["Mutual aid", call.mutual_aid && (call.aid_to ? `To ${call.aid_to}` : "Yes")], ["Business", !call.maps_url && call.business],
+    ["Room", !call.maps_url && call.room_label],
     ["Cross streets", call.cross_streets],
     ["Details", call.details]].filter(([, value]) => value);
   const list = el("dl");
@@ -150,6 +161,7 @@ function card(call) {
     call.maps_url && mapRow(call),
     call.address_heard && el("p", { className: "warn",
       textContent: `Heard "${call.address_heard}". Matched by sound to a road nearby.` }),
+    repeatPatient(call),
     doubts(call),
     done && el("p", { className: `risk ${call.risk}` }, risks[call.risk],
       el("span", { className: "muted", textContent: ` ${call.risk_reason}` })),
@@ -311,7 +323,8 @@ function correctPage(call) {
     suggest(field("Business or building", "business"), (place) => choose(place)), was("business"),
     suggest(field("Address", "address",
       { need: asks.has("address") ? "address" : "address_sure" }), (place) => choose(place)),
-    was("address"), right, label("Kind", "kind", kind), nature, natureCard, was("nature"),
+    was("address"), right, field("Room", "room", { placeholder: "29, or Apt 4", maxLength: 20 }),
+    was("room"), label("Kind", "kind", kind), nature, natureCard, was("nature"),
     age, was("age"), ...Object.values(bars), aid.node,
     field("Details", "details", { tag: "textarea", rows: 3 }), was("details"),
     field("Cross streets", "cross_streets"), was("cross_streets"),

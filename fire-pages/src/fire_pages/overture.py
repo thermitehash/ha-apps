@@ -31,8 +31,8 @@ import urllib.request
 
 import aiohttp
 
-from .calls import miles
-from .pages import ROOM, place_key
+from .calls import ROOM, miles
+from .pages import place_key
 from .roads import AGENT, RADIUS_METERS, town_name
 
 _LOGGER = logging.getLogger(__name__)

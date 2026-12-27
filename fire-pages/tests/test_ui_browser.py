@@ -428,3 +428,61 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         await browser.close()
     assert not errors
     assert store.get(STAMP) is None
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+async def test_repeat_patient(rig: Rig, scheme: str) -> None:
+    """The room shows with the address, and correcting it clears the flag."""
+    store = rig.pipeline.store
+    for key, day, nature in (
+        ("old", "2025-12-03", "Falls"),
+        ("new", "2026-01-02", "Sick Person"),
+    ):
+        store.save(
+            Call(
+                key,
+                f"{day}T15:00:00",
+                "test",
+                status="done",
+                kind="medical",
+                nature=nature,
+                age="83",
+                business="Example Care Home",
+                address="12 Example Street",
+                address_sure=True,
+                room="29",
+                latitude=40.03,
+                longitude=-89.02,
+                maps_url=maps_url("12 Example Street", "Springfield, IL"),
+            )
+        )
+    async with playwright.async_playwright() as p:
+        browser = await p.chromium.launch(
+            executable_path=os.environ.get("FIRE_PAGES_CHROMIUM")
+        )
+        page = await browser.new_page(
+            viewport={"width": 390, "height": 844},
+            color_scheme=scheme,
+            device_scale_factor=2,
+        )
+        page.set_default_timeout(8000)
+        await page.route(
+            "https://tile.openstreetmap.org/**", lambda route: route.abort()
+        )
+        await page.goto(str(rig.client.make_url("/")))
+        new = page.locator("#call-new")
+        await new.get_by_text("12 Example Street, Room 29").wait_for()
+        await new.get_by_text("Possible repeat patient").wait_for()
+        await new.get_by_text("83 yo, Falls").wait_for()
+        flags = page.get_by_text("Possible repeat patient")
+        assert await flags.count() == 1
+        if SHOTS:
+            await page.screenshot(path=f"{SHOTS}/patient-390-{scheme}.png")
+        await new.get_by_role("button", name="Correct").click()
+        room = page.locator("#page").get_by_label("Room")
+        assert await room.input_value() == "29"
+        await room.fill("room 27")
+        await page.get_by_role("button", name="Save", exact=True).click()
+        await new.get_by_text("12 Example Street, Room 27").wait_for()
+        assert await flags.count() == 0
+        await browser.close()

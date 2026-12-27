@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.12.0
+
+**Room numbers, possible repeat patients and earlier calls to an address.**
+
+- A call has a **Room**, read from the recording and shown with the address:
+  "Room 29" or "Apt 4". Correct it on the Correct page. Saved calls get theirs
+  when the transcript says one.
+- A medical call to the same address and room as another in the 12 months before
+  says **Possible repeat patient**, with the earlier call, unless age or sex
+  don't fit. It is on the call, the dashboard card and the alert.
+- The dashboard card lists **recent calls to the same address**. The current
+  call has the space first; on a wall screen only as many show as fit. Turn it
+  off in the card's settings.
+
 ## 0.11.0
 
 **The dashboard card for everyone, and for a wall screen.**

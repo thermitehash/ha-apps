@@ -27,6 +27,7 @@ from .calls import ALARM_TYPES, CARDS, GROUPS, KINDS, SEVERITIES, age_from_typin
 from .current import current_call
 from .ha import HomeAssistantError
 from .help import NEEDS
+from .history import History
 from .pages import missing_pages
 from .pipeline import EDITABLE, Pipeline
 from .rules import LEVELS, parse_rules
@@ -209,8 +210,11 @@ class PagesWeb:
             headers={"Cache-Control": "no-store"},
         )
 
-    def _view(self, call: Call) -> dict[str, object]:
+    def _view(self, call: Call, history: History | None = None) -> dict[str, object]:
+        history = history or self.pipeline.history()
         return asdict(call) | {
+            "room_label": call.room_label,
+            "same_patient": [c.key for c in history.same_patient(call)],
             "title": call.title,
             "audio": self.pipeline.store.audio(call.key) is not None,
             "needs": self.pipeline.needs(call),
@@ -229,9 +233,10 @@ class PagesWeb:
             if not value
         ]
         calls = self.pipeline.store.all()
+        history = self.pipeline.history(calls)
         return web.json_response(
             {
-                "calls": [self._view(c) for c in calls],
+                "calls": [self._view(c, history) for c in calls],
                 "gaps": missing_pages(calls),
                 "missing": missing,
                 "departments": self.pipeline.departments(),
@@ -360,7 +365,8 @@ class PagesWeb:
                 "now": now.isoformat(),
                 "reading": reading,
                 "recent": current is not None and current.recent(minutes, now),
-                "call": current and current.view(patient=patient),
+                "call": current
+                and current.view(self.pipeline.history(calls), patient=patient),
             },
             headers={"Cache-Control": "no-store"},
         )

@@ -97,6 +97,8 @@ address or the map for Google Maps. The card's editor has:
 - **Show the map**, with **Auto zoom** to fit both your home and the call, or
   **Map zoom** from the street (17) to the whole area (10)
 - **Show a timer counting up**
+- **Show recent calls to the same address**, from the 12 months before, when
+  there is space below the current call
 - **Hide patient details**, for a screen others can see. It hides the age,
   complaint and details; the address stays.
 - **Fill the screen**, for a wall screen. Use it as the only card in a view of
@@ -113,6 +115,16 @@ turns off a set time after the first page, 2 hours unless you change it in the
 app's **Settings**. `sensor.fire_pages_last_call` has the time of the last call,
 for automations. A repeat page or an old page added later doesn't move either.
 Both need an MQTT broker, such as the Mosquitto app; the card works without.
+
+## Rooms and repeat patients
+
+The app reads a room or apartment number from the page and shows it with the
+address. When two different numbers are heard it leaves the room blank.
+
+A medical call is marked **Possible repeat patient** when an earlier medical call
+in the 12 months before was to the same address and room. An age more than about
+2 years off, or the other sex, means no mark. Rooms change hands and can be
+misheard, so it is only a hint. A repeat page of the same call doesn't count.
 
 ## Recordings
 

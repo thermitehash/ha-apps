@@ -6,7 +6,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 import re
 
-from .pages import ROOM, place_key
+from .calls import ROOM
+from .pages import place_key
 from .roads import town_name
 from .store import Call
 
@@ -43,6 +44,18 @@ def address_key(address: str, area: str) -> Key | None:
     home = area.partition(",")[0]
     town = town.strip(" ,").partition(",")[0] or home
     return number, name, side, kind, town_name(town)
+
+
+def same_address(one: str, other: str, area: str) -> bool:
+    """Whether two addresses agree; a side or type left out still fits."""
+    first, second = address_key(one, area), address_key(other, area)
+    if first is None or second is None:
+        return False
+    number, name, side, kind, town = first
+    other_number, other_name, other_side, other_kind, other_town = second
+    return (number, name, town) == (other_number, other_name, other_town) and all(
+        a == b or not (a and b) for a, b in ((side, other_side), (kind, other_kind))
+    )
 
 
 def _words(name: str) -> tuple[str, ...]:
@@ -122,12 +135,4 @@ class Book:
 
     def same(self, one: str, other: str) -> bool:
         """Whether two addresses agree; a side or type left out still fits."""
-        first = address_key(one, self._area)
-        second = address_key(other, self._area)
-        if first is None or second is None:
-            return False
-        number, name, side, kind, town = first
-        other_number, other_name, other_side, other_kind, other_town = second
-        return (number, name, town) == (other_number, other_name, other_town) and all(
-            a == b or not (a and b) for a, b in ((side, other_side), (kind, other_kind))
-        )
+        return same_address(one, other, self._area)
