@@ -94,8 +94,31 @@
   #page h1 { margin-top: 14px; }
   .ask { color: var(--warn); font-weight: 600; display: block; }
   .asked > input, .asked > select { border-color: var(--warn); }
-  .severity { display: flex; align-items: center; gap: 12px; }
-  .severity select { margin: 0; width: auto; min-width: 150px; }
+  .suggest { position: relative; }
+  .suggestions { position: absolute; z-index: 3; left: 0; right: 0; top: 100%;
+    background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+    box-shadow: 0 6px 18px rgb(0 0 0 / .25); overflow: hidden; }
+  .suggestions button { display: block; width: 100%; text-align: left; border: 0;
+    border-radius: 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+  .suggestions strong, .suggestions span { display: block; }
+  .was { display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    margin: -4px 0 12px; font-size: 14px; color: var(--muted); }
+  .was span { overflow-wrap: anywhere; } .was button { flex: none; }
+  .saved { border-left: 4px solid var(--accent); padding: 6px 0 6px 10px; margin: 12px 0 0; }
+  .levels { display: grid; grid-template-columns: repeat(6, 1fr); margin-top: 4px;
+    border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .level { position: relative; margin: 0; cursor: pointer; }
+  .level + .level { border-left: 1px solid var(--line); }
+  .level input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0;
+    margin: 0; opacity: 0; cursor: pointer; }
+  .level span { display: flex; align-items: center; justify-content: center; min-height: 48px;
+    font-size: 13px; color: var(--text); border-bottom: 6px solid var(--level); }
+  .level input:checked + span { background: var(--level); color: var(--on, #fff);
+    font-weight: 700; }
+  .level input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: -3px; }
+  .omega { --level: #1565c0; } .alpha { --level: #2e7d32; }
+  .bravo { --level: #fbc02d; --on: #212121; } .charlie { --level: #bf4c00; }
+  .delta { --level: #c62828; } .echo { --level: #6a1b9a; }
 </style>
 </head>
 <body data-boot="__BOOT__">

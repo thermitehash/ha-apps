@@ -7,6 +7,7 @@ per-start CSRF token the page is served with.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict
 from datetime import datetime, timedelta
@@ -19,7 +20,7 @@ from typing import Any
 
 from aiohttp import web
 
-from .calls import GROUPS, KINDS, SEVERITIES
+from .calls import CARDS, GROUPS, KINDS, SEVERITIES
 from .ha import HomeAssistantError
 from .help import NEEDS
 from .pages import missing_pages
@@ -74,6 +75,7 @@ class PagesWeb:
         self.version = version
         self.token = secrets.token_urlsafe(24)
         self._source = source
+        self._correcting = asyncio.Lock()
         self.app = web.Application(
             middlewares=[self._guard], client_max_size=MAX_UPLOAD
         )
@@ -81,6 +83,7 @@ class PagesWeb:
         r = self.app.router
         r.add_get("/", self.index)
         r.add_get("/api/calls", self.api_calls)
+        r.add_get("/api/places", self.api_places)
         r.add_static("/static", STATIC_DIR)
         r.add_post("/api/rules", self.api_rules)
         r.add_post("/api/test", self.api_test)
@@ -167,6 +170,7 @@ class PagesWeb:
             "groups": GROUPS,
             "severities": SEVERITIES,
             "needs": NEEDS,
+            "cards": [[number, name] for number, name in CARDS.items()],
             "kinds": {k: {"label": v[0], "group": v[1]} for k, v in KINDS.items()},
         }
         page = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
@@ -209,6 +213,16 @@ class PagesWeb:
                 "phones": len(settings.notify),
                 "audio_days": settings.keep_audio_days,
             },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    async def api_places(self, request: web.Request) -> web.Response:
+        """Known businesses and addresses, to suggest while typing."""
+        return web.json_response(
+            [
+                {"name": p.name, "address": p.address, "calls": p.calls}
+                for p in self.pipeline.book().places
+            ],
             headers={"Cache-Control": "no-store"},
         )
 
@@ -259,12 +273,14 @@ class PagesWeb:
         key = request.match_info["key"]
         if self.pipeline.running(key):
             raise SourceError("Still working on that one. Try again in a moment.")
-        call = self.pipeline.store.get(key)
-        if call is None:
-            raise web.HTTPNotFound
         changes = _changes(await _body(request))
-        self._check_repeat(call, changes.get("repeat_of", ""))
-        await self.pipeline.correct(call, changes)
+        # One at a time: two at once would each save without the other's changes.
+        async with self._correcting:
+            call = self.pipeline.store.get(key)
+            if call is None:
+                raise web.HTTPNotFound
+            self._check_repeat(call, changes.get("repeat_of", ""))
+            await self.pipeline.correct(call, changes)
         return web.json_response(self._view(call))
 
     def _check_repeat(self, call: Call, main: str) -> None:

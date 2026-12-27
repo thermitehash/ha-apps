@@ -180,7 +180,7 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         box = await view.locator("audio").bounding_box()
         assert box
         assert 0 <= box["y"] < 40
-        await view.get_by_label("Nature").fill("Corrected alarm")
+        await view.get_by_label("Nature", exact=True).fill("Corrected alarm")
         await view.locator(".pick").click(position={"x": 100, "y": 150})
         assert not await view.get_by_label("Severity").is_visible()
         assert await page.evaluate(overflow) <= 0
@@ -212,11 +212,16 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
                 )
             )
         store.save_audio("help0", b"x")
+        known = Call("known", "2025-06-01T10:00:00", "test", status="done")
+        known.business, known.address = "Example Care Home", "14 Example Road"
+        known.nature, known.kind, known.address_sure = "Fall", "medical", True
+        known.latitude, known.longitude = 40.0, -89.0
+        store.save(known)
         await page.reload()
         await page.get_by_role("heading", name="2 pages need your help").wait_for()
-        level = page.locator("#call-help1").get_by_label("Severity")
-        assert await level.input_value() == "Charlie"
-        await level.select_option("Echo")
+        bar = page.locator("#call-help1").get_by_role("group", name="Severity")
+        assert await bar.get_by_label("Charlie").is_checked()
+        await bar.get_by_label("Echo").click()
         await page.wait_for_function(
             "data.calls.find((c) => c.key === 'help1').severity === 'Echo'"
         )
@@ -227,17 +232,60 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         await view.get_by_text("2 pages to check").wait_for()
         assert await page.evaluate(overflow) <= 0
         await shoot(page, "help")
-        await view.get_by_label("Yes, this address is right").check()
-        await view.get_by_label("Severity").select_option("Delta")
+        # Tapping the chosen level clears it; typing survives a reload.
+        await view.get_by_label("Charlie").click()
+        assert not await view.get_by_label("Charlie").is_checked()
+        await view.get_by_label("Delta").click()
+        # Wording from before the cards stays until a card is chosen.
+        card = view.get_by_label("Nature (MPDS card)")
+        assert await card.input_value() == "Fall"
+        await card.select_option("Falls")
+        await view.get_by_label("Units").fill("Medic 1")
+        await page.reload()
+        await view.get_by_text("It isn't saved yet").wait_for()
+        assert await view.get_by_label("Units").input_value() == "Medic 1"
+        assert await view.get_by_label("Delta").is_checked()
+        business = view.get_by_label("Business or building")
+        await business.fill("exam")
+        choice = view.get_by_role("button", name="Example Care Home")
+        await choice.wait_for()
+        assert await page.evaluate(overflow) <= 0
+        await shoot(page, "suggest")
+        await choice.click()
+        assert await view.get_by_label("Address").first.input_value()
+        assert await business.input_value() == "Example Care Home"
+        assert await view.get_by_label("this address is right").is_checked()
+        assert not await choice.is_visible()
         await view.get_by_role("button", name="Save", exact=True).click()
-        await view.get_by_text("What happened?").wait_for()
+        await view.get_by_text("What happened?").last.wait_for()
+        await view.get_by_text("This is the next page that needs help").wait_for()
+        await view.get_by_label("Details").fill("Typed by hand")
         await view.get_by_role("button", name="I can't tell").click()
         await article.wait_for()
         first, second = store.get("help0"), store.get("help1")
         assert first
         assert second
         assert (first.address_sure, first.severity) == (True, "Delta")
+        assert (first.business, first.address) == (
+            "Example Care Home",
+            "14 Example Road",
+        )
+        assert (first.units, first.nature) == ("Medic 1", "Falls")
+        assert first.corrected["nature"] == "Fall"
         assert (second.nature, second.severity) == ("", "Echo")
+        assert second.details == "Typed by hand"
+        # What a save replaced can be put back.
+        await page.locator("#call-help1").get_by_role("button", name="Correct").click()
+        await view.get_by_label("Address").first.fill("15 Example Road")
+        await view.get_by_role("button", name="Save", exact=True).click()
+        await page.locator("#call-help1").get_by_role("button", name="Correct").click()
+        await view.get_by_role("button", name="Put back 12 Exmple Road").click()
+        assert (
+            await view.get_by_label("Address").first.input_value() == "12 Exmple Road"
+        )
+        await shoot(page, "put-back")
+        await view.get_by_role("button", name="Save", exact=True).click()
+        await article.wait_for()
         assert not await page.get_by_text("need your help").is_visible()
 
         await page.get_by_label("Paste the alert").fill(

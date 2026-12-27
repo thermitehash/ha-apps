@@ -62,6 +62,7 @@ class FakeHA:
     points: list[tuple[float, float]] = field(default_factory=lambda: [(40.1, -89.0)])
     roads: list[str] = field(default_factory=lambda: ["Example Street", "Test Road"])
     road_queries: list[str] = field(default_factory=list)
+    businesses: list[dict[str, Any]] = field(default_factory=list)
     lookups: list[str] = field(default_factory=list)
     ai_status: int = 200
     missing: int = 0
@@ -126,7 +127,7 @@ class FakeHA:
     async def overpass(self, request: web.Request) -> web.Response:
         self.road_queries.append(str((await request.post())["data"]))
         elements = [{"tags": {"name": name}} for name in self.roads]
-        return web.json_response({"elements": elements})
+        return web.json_response({"elements": elements + self.businesses})
 
     async def census(self, request: web.Request) -> web.Response:
         self.lookups.append(request.query["address"])

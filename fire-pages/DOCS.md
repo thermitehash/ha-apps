@@ -113,7 +113,7 @@ road sounds like it, the app uses the real one and shows both. If two fit, or
 none, it leaves the words alone. House numbers are never changed. A road you
 corrected by hand is remembered.
 
-The list of roads (about 12 miles around home) comes from
+The lists of roads and named places (about 12 miles around home) come from
 OpenStreetMap (© OpenStreetMap contributors) once a month.
 
 ## Helping with a page
@@ -124,21 +124,44 @@ this** opens the call with its recording on top. When several pages need help,
 **Start** at the top of **Calls** goes through them one by one.
 
 An address the app doubts stays doubtful until you tick **Yes, this address is
-right** or change it. **I can't tell** stops the question and changes nothing.
+right** or change it. **I can't tell** stops the question and saves anything
+else you typed.
+
+## Businesses and known places
+
+**Business or building** and **Address** suggest places as you type: first
+those in your past calls, then named places within about 12 miles from
+OpenStreetMap (© OpenStreetMap contributors). Picking one fills in both fields.
+
+When a page names a business the app knows at one address, that address is
+filled in if none was heard. If the page gives the same address, it counts as
+sure; if it gives another, the app asks you and changes nothing.
+
+If the lookup can't find an address, tap the spot once under **Correct**. Every
+call at that address, past or new, then uses it.
+
+## Nature of medical calls
+
+A medical call's nature is one of the MPDS chief complaint cards, such as
+"Falls" or "Chest Pain". The app picks the card that fits what was said, which
+may differ from the one the dispatcher used. When it can't tell, it asks you.
+Under **Correct** you choose from the whole list. Lift assists and all other
+kinds keep a nature in plain words.
 
 ## Severity
 
 Medical calls have a severity: Omega, Alpha, Bravo, Charlie, Delta or Echo,
 the levels dispatchers use (MPDS). The app fills it in only when a level is
 said, such as "Charlie response", and never judges it from the symptoms.
-Change it on the call at any time.
+Tap a level to set it, and tap it again to clear it. The colors are the app's
+own; MPDS doesn't define any.
 
 ## Corrections
 
 **Correct** opens a call on its own page, with its recording on top. It
 changes any field, and can set the place on a map. The
-map, trends and risk are worked out again. The app remembers what the machine
-heard. Correcting a call never sends a new alert.
+map, trends and risk are worked out again. The app remembers what each field
+was before, and **Put back** returns it. Correcting a call never sends a new alert.
 
 ## Automations
 

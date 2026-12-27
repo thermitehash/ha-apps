@@ -59,6 +59,46 @@ def is_medical(kind: str) -> bool:
     return KINDS.get(kind, KINDS["unknown"])[1] == "Medical"
 
 
+# MPDS chief complaint cards: number and name only. 35 (UK) and 37 (callers who
+# are medically trained) are left out.
+CARDS = {
+    1: "Abdominal Pain/Problems",
+    2: "Allergies/Envenomations",
+    3: "Animal Bites/Attacks",
+    4: "Assault/Sexual Assault",
+    5: "Back Pain (Non-Traumatic)",
+    6: "Breathing Problems",
+    7: "Burns/Explosion",
+    8: "Carbon Monoxide/Inhalation/HAZMAT",
+    9: "Cardiac or Respiratory Arrest/Death",
+    10: "Chest Pain",
+    11: "Choking",
+    12: "Convulsions/Seizures",
+    13: "Diabetic Problems",
+    14: "Drowning/Diving Accident",
+    15: "Electrocution/Lightning",
+    16: "Eye Problems/Injuries",
+    17: "Falls",
+    18: "Headache",
+    19: "Heart Problems/A.I.C.D.",
+    20: "Heat/Cold Exposure",
+    21: "Hemorrhage/Lacerations",
+    22: "Inaccessible Incident/Entrapments",
+    23: "Overdose/Poisoning",
+    24: "Pregnancy/Childbirth/Miscarriage",
+    25: "Psychiatric/Suicide Attempt",
+    26: "Sick Person",
+    27: "Stab/Gunshot/Penetrating Trauma",
+    28: "Stroke (CVA)/TIA",
+    29: "Traffic/Transportation Incidents",
+    30: "Traumatic Injuries",
+    31: "Unconscious/Fainting",
+    32: "Unknown Problem",
+    33: "Interfacility Transfer/Palliative Care",
+    34: "Automatic Crash Notification",
+    36: "Pandemic/Epidemic/Outbreak",
+}
+
 # The dispatcher's level for a medical call (MPDS), lowest first.
 SEVERITIES = ("Omega", "Alpha", "Bravo", "Charlie", "Delta", "Echo")
 _LEVEL = rf"({'|'.join(SEVERITIES)}|Alfa)"

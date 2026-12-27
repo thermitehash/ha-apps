@@ -13,7 +13,7 @@ from .store import Call
 
 # A page for the same address and kind of call this close in time is a repeat.
 REPEAT_WITHIN = timedelta(hours=1)
-_ROOM = re.compile(r"\b(?:room|apartment|apt\.?|suite|lot)\s*#?\s*(\d+[a-z]?)\b", re.I)
+ROOM = re.compile(r"\b(?:room|apartment|apt\.?|suite|lot)\s*#?\s*(\d+[a-z]?)\b", re.I)
 
 
 def missing_pages(calls: Iterable[Call]) -> dict[str, dict[str, Any]]:
@@ -38,7 +38,7 @@ def missing_pages(calls: Iterable[Call]) -> dict[str, dict[str, Any]]:
     return gaps
 
 
-def _place(address: str) -> tuple[str, str, str, str]:
+def place_key(address: str) -> tuple[str, str, str, str]:
     """'12 N Example St' -> ('12', 'example', 'n', 'st')."""
     street = address.split(",", maxsplit=1)[0].lower().split()
     number = street.pop(0) if street and street[0][0].isdigit() else ""
@@ -51,7 +51,7 @@ def _place(address: str) -> tuple[str, str, str, str]:
 
 def _same_place(one: str, other: str) -> bool:
     """Whether two addresses are one place; a side or type left out still fits."""
-    first, second = _place(one), _place(other)
+    first, second = place_key(one), place_key(other)
     if not first[1] or first[:2] != second[:2]:
         return False
     return all(a == b or not (a and b) for a, b in zip(first, second, strict=True))
@@ -59,7 +59,7 @@ def _same_place(one: str, other: str) -> bool:
 
 def _rooms(call: Call) -> set[str]:
     said = f"{call.address} {call.details} {call.transcript}"
-    return {room.lower() for room in _ROOM.findall(said)}
+    return {room.lower() for room in ROOM.findall(said)}
 
 
 def _same_room(one: Call, other: Call) -> bool:
