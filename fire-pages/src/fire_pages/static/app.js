@@ -447,22 +447,45 @@ async function refresh(force = false) {
   drawHistory();
 }
 
-async function send(path, body, raw) {
+async function send(path, bodies, raw) {
   $("add").classList.add("busy");
-  $("error").textContent = "";
-  try { await api(path, body, raw); $("text").value = ""; }
-  catch (err) { $("error").textContent = err.message; }
+  $("error").textContent = $("added").textContent = "";
+  const total = { added: 0, known: 0, unread: new Set() };
+  const problems = new Set();
+  let lists = 0;
+  for (const body of bodies) {
+    try {
+      const answer = await api(path, body, raw);
+      if (answer.unread) {
+        lists += 1;
+        total.added += answer.added;
+        total.known += answer.known;
+        answer.unread.forEach((page) => total.unread.add(page));
+      } else total.added += 1;
+      $("text").value = "";
+    } catch (err) { problems.add(err.message); }
+  }
+  if (lists) $("added").textContent = listNote(total);
+  $("error").textContent = [...problems].join(" ");
   $("add").classList.remove("busy");
   await refresh(true);
 }
 
+function listNote({ added, known, unread }) {
+  const count = (n) => `${n} page${n === 1 ? "" : "s"}`;
+  return [added ? `Getting ${count(added)}.` : "No new pages.",
+    known && `${count(known)} already in the app.`,
+    unread.size && `Not clear in the picture: ${[...unread].join(", ")}.`,
+  ].filter(Boolean).join(" ");
+}
+
 $("add").onsubmit = (event) => {
   event.preventDefault();
-  send("/api/submit", { text: $("text").value });
+  send("/api/submit", [{ text: $("text").value }]);
 };
 $("shot").onchange = async () => {
-  const [file] = $("shot").files;
-  if (file) await send("/api/screenshot", file, true);
+  const files = [...$("shot").files];
+  if (files.length) await send("/api/screenshot", files, true);
   $("shot").value = "";
 };
 for (const button of document.querySelectorAll("nav button")) {

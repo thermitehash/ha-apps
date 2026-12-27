@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime
+from dataclasses import replace
+from datetime import datetime, timedelta
 from pathlib import Path
 import shutil
 import subprocess
@@ -14,7 +15,9 @@ from fire_pages.listener import Listener
 from fire_pages.pipeline import Settings, maps_url
 from fire_pages.roads import match_address
 from fire_pages.rules import DEFAULTS, RuleBook
+from fire_pages.sources import FtrPage, SourceError
 from fire_pages.store import Call, Store
+from fire_pages.web import ftr_source
 
 from .conftest import DETAILS, LINK, STAMP, Rig
 
@@ -158,6 +161,21 @@ async def test_shared_from_the_phone(rig: Rig) -> None:
         await listener.stop()
 
 
+def draw(text: Path, shot: Path, ink: str, paper: str, gap: int = 14) -> Path:
+    """Draw a text file the way a phone would show it."""
+    subprocess.run(
+        [
+            *("ffmpeg", "-v", "error", "-f", "lavfi"),
+            *("-i", f"color=c={paper}:s=1206x900", "-frames:v", "1", "-vf"),
+            f"drawtext=textfile={text}:expansion=none:fontsize=44:"
+            f"fontcolor={ink}:x=60:y=80:line_spacing={gap}",
+            str(shot),
+        ],
+        check=True,
+    )
+    return shot
+
+
 @needs_ffmpeg
 @needs_ocr
 @pytest.mark.parametrize("colors", ["white@1:0x445566", "black@1:0xf2f2f2"])
@@ -168,21 +186,67 @@ async def test_screenshot(rig: Rig, tmp_path: Path, colors: str) -> None:
         f"PAGE AUDIO! {STAMP} http://\nftrpage.com/ftr000a/\n"
         "FTR000%20PAGE%20AUDIO%2001022026153\n045.mp3 #1 ..."
     )
-    shot = tmp_path / "shot.png"
-    subprocess.run(
-        [
-            *("ffmpeg", "-v", "error", "-f", "lavfi"),
-            *("-i", f"color=c={paper}:s=1206x500", "-frames:v", "1", "-vf"),
-            f"drawtext=textfile={text}:expansion=none:fontsize=44:"
-            f"fontcolor={ink}:x=60:y=80:line_spacing=14",
-            str(shot),
-        ],
-        check=True,
-    )
+    shot = draw(text, tmp_path / "shot.png", ink, paper)
     status, _ = await rig.post("/api/screenshot", data=shot.read_bytes())
     assert status == 200
     call = await rig.settle()
     assert (call["key"], call["page_number"]) == (STAMP, 1)
+
+
+@needs_ffmpeg
+@needs_ocr
+async def test_history_screenshot(rig: Rig, tmp_path: Path) -> None:
+    day = datetime.now() - timedelta(days=1)
+    text = tmp_path / "text"
+    text.write_text(
+        f"{day:%B} {day.day}\n"
+        + "\n".join(
+            f"PAGE {row} #{number}            {time}"
+            for row, number, time in (
+                ("AUDIO", 3, "19:41:30"),
+                ("CALL", 3, "19:40:51"),
+                ("AUDIO", 2, "15:31:20"),
+                ("CALL", 2, "15:30:45"),
+                ("AUDIO", 1, "08:12:09"),
+            )
+        )
+    )
+    shot = draw(text, tmp_path / "shot.png", "white", "0x22262e", gap=60).read_bytes()
+    status, answer = await rig.post("/api/screenshot", data=shot)
+    where = f"page 1 on {day:%b} {day.day}"
+    assert (status, answer) == (200, {"added": 2, "known": 0, "unread": [where]})
+    await rig.settle()
+    calls = rig.pipeline.store.all()
+    assert [(c.page_number, c.status, c.quiet) for c in calls] == [
+        (3, "done", True),
+        (2, "done", True),
+    ]
+    # Exactly the names shown, oldest first, and no alert for old news.
+    assert rig.fake.downloads == [f"{day:%m%d%Y}153045", f"{day:%m%d%Y}194051"]
+    assert rig.fake.pushes == []
+    status, answer = await rig.post("/api/screenshot", data=shot)
+    assert (answer["added"], answer["known"]) == (0, 2)
+    assert len(rig.fake.downloads) == 2
+
+
+@needs_ffmpeg
+async def test_a_new_page_in_the_list_alerts(rig: Rig) -> None:
+    now = datetime.now() - timedelta(minutes=2)
+    text = f"{now:%B} {now.day}\nPAGE CALL #1 {now:%H:%M:%S}"
+    assert rig.page.submit_history([text])["added"] == 1
+    assert (await rig.settle())["quiet"] is False
+    assert len(rig.fake.pushes) == 1
+
+
+async def test_history_without_a_usable_row(rig: Rig) -> None:
+    with pytest.raises(SourceError, match="PAGE CALL row"):
+        rig.page.submit_history(["PAGE AUDIO #1 08:12:09"])
+
+
+def test_old_list_pages_are_not_waited_for() -> None:
+    page = FtrPage("ftr000a", STAMP, listed=True)
+    assert ftr_source(page)._waits == ()
+    assert ftr_source(replace(page, listed=False))._waits
 
 
 @needs_ffmpeg

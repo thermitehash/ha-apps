@@ -8,8 +8,10 @@ every source.
 from __future__ import annotations
 
 import asyncio
+from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime, timedelta
 import re
 from typing import Protocol
 
@@ -29,6 +31,30 @@ _PAGE_NUMBER = re.compile(
 _LINK = re.compile(
     r"ftrpage\.com/([a-z]{3}\d{1,6}[a-z]?)/FTR(\d{1,6})PAGEAUDIO(\d{14})\.mp3", re.I
 )
+
+# FireTextResponse's own History list: a heading per day, then two rows a page.
+_MONTHS = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+]
+_HISTORY = re.compile(
+    rf"^[ \t]*(?P<month>{'|'.join(_MONTHS)})[ \t]+(?P<day>\d{{1,2}})[ \t]*$"
+    r"|PAGE[ \t]+(?P<row>CALL|AUDIO)[ \t]*#[ \t]*(?P<number>\d{1,3})(?!\d)"
+    r"(?:\s+(?P<time>\d{2}:\d{2}:\d{2})(?![\d:]))?",
+    re.I | re.M,
+)
+# The audio alert follows its call within a minute or so.
+AUDIO_WITHIN = timedelta(minutes=5)
 
 
 class SourceError(Exception):
@@ -62,6 +88,8 @@ class FtrPage:
     stamp: str
     # The department's page count that day; 0 when the alert didn't show it.
     number: int = 0
+    # Read from the History list, so it may be hours or days old.
+    listed: bool = False
 
     @property
     def paged_at(self) -> datetime:
@@ -121,6 +149,75 @@ def parse_ftr(text: str, folder: str) -> FtrPage:
     except ValueError as err:
         raise SourceError("The time in that link isn't a real time.") from err
     return page
+
+
+def looks_like_history(text: str) -> bool:
+    """Whether a screenshot shows FireTextResponse's History list."""
+    return any(m["row"] for m in _HISTORY.finditer(text))
+
+
+def _latest(month: str, day: int, today: date) -> date | None:
+    """Return the last time this day came around; the list shows no year."""
+    for year in (today.year, today.year - 1):
+        try:
+            found = date(year, _MONTHS.index(month.capitalize()) + 1, day)
+        except ValueError:
+            continue
+        if found <= today:
+            return found
+    return None
+
+
+def parse_history(
+    texts: Iterable[str], folder: str, today: date
+) -> tuple[list[FtrPage], list[str]]:
+    """Read the pages in a History list, oldest first, and name the unusable ones.
+
+    ``texts`` are several readings of one picture. The PAGE CALL time is the
+    time in the recording's name; the PAGE AUDIO time is when the alert went
+    out. A misread digit must not fetch some other name, so all readings must
+    agree, and the audio row must fit its call when it's in the picture.
+    """
+    if not folder:
+        raise SourceError("Set your department folder in the app's Configuration tab.")
+    # (day, number) -> row -> the times read for it.
+    found: dict[tuple[date | None, int], dict[str, set[datetime]]] = defaultdict(
+        lambda: defaultdict(set)
+    )
+    for text in texts:
+        day: date | None = None
+        for m in _HISTORY.finditer(text):
+            if m["month"]:
+                day = _latest(m["month"], int(m["day"]), today)
+                continue
+            times = found[day, int(m["number"])][m["row"].upper()]
+            if day and m["time"]:
+                try:
+                    times.add(datetime.fromisoformat(f"{day} {m['time']}"))
+                except ValueError:
+                    continue
+    pages, unread = [], []
+    for (day, number), rows in found.items():
+        calls, audios = rows.get("CALL", set()), rows.get("AUDIO")
+        if day and not calls and audios:
+            # Paged just before midnight, with the audio alert just after it.
+            before = found.get((day - timedelta(days=1), number), {})
+            if any(_fits(c, a) for c in before.get("CALL", ()) for a in audios):
+                continue
+        call = next(iter(calls)) if len(calls) == 1 else None
+        if call and (
+            audios is None or (audios and all(_fits(call, a) for a in audios))
+        ):
+            stamp = call.strftime(STAMP_FORMAT)
+            pages.append(FtrPage(folder, stamp, number, listed=True))
+        else:
+            where = f" on {day:%b} {day.day}" if day else " (no date in the picture)"
+            unread.append(f"page {number}{where}")
+    return sorted(pages, key=lambda page: page.paged_at), unread
+
+
+def _fits(call: datetime, audio: datetime) -> bool:
+    return timedelta(0) <= audio - call <= AUDIO_WITHIN
 
 
 class FtrLinkSource:

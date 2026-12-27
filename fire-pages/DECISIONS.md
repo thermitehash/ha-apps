@@ -36,3 +36,18 @@
    certain stays a call of its own, so a second emergency isn't folded away.
 4. **Repeats still alert** by the same rules: a repeat often means more help
    is needed.
+
+## 0.3.0
+
+1. **Only times shown in the picture are fetched.** The PAGE CALL time in the
+   History list is the time in the recording's name. Both readings of the
+   picture must agree and the PAGE AUDIO row must fit, or the page is left out
+   and named. The app never tries nearby seconds.
+2. **Old pages from a list don't alert** (over 30 minutes), so filling in last
+   week can't set off a critical alert. A single alert you send still does.
+3. **Old pages run one at a time**, to stay light on Home Assistant and on the
+   recordings' server. A new page skips that line.
+4. **The year is the last time that date came around**, because the list
+   doesn't show one.
+5. **Different rooms at one address are different calls.** Care homes and
+   apartments can have two emergencies within an hour.

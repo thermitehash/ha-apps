@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict
-from datetime import datetime
+from datetime import datetime, timedelta
 import html
 import json
 import logging
@@ -24,7 +24,14 @@ from .ha import HomeAssistantError
 from .pages import missing_pages
 from .pipeline import EDITABLE, Pipeline
 from .rules import LEVELS, parse_rules
-from .sources import FtrLinkSource, FtrPage, SourceError, parse_ftr
+from .sources import (
+    FtrLinkSource,
+    FtrPage,
+    SourceError,
+    looks_like_history,
+    parse_ftr,
+    parse_history,
+)
 from .store import KEY, Call
 from .tools import read_screenshot
 
@@ -36,11 +43,18 @@ ALLOW_KEY: web.AppKey[frozenset[str]] = web.AppKey("allow", frozenset)
 MAX_UPLOAD = 15 * 1024 * 1024
 # The alert can arrive before the recording is uploaded (about 40 s).
 UPLOAD_WAITS = (10.0, 20.0, 30.0)
+# A page in the History list is only news for this long.
+NEWS = timedelta(minutes=30)
 
 
 def ftr_source(page: FtrPage) -> FtrLinkSource:
     """Return the source for a shared FireTextResponse page."""
-    return FtrLinkSource(page, waits=UPLOAD_WAITS)
+    return FtrLinkSource(page, waits=() if is_old(page) else UPLOAD_WAITS)
+
+
+def is_old(page: FtrPage) -> bool:
+    """Whether a page from the History list is too old to alert for."""
+    return page.listed and datetime.now() - page.paged_at > NEWS
 
 
 class PagesWeb:
@@ -92,10 +106,32 @@ class PagesWeb:
 
     def submit_text(self, text: str) -> Call:
         """Start the page named in a link, a notification or a screenshot."""
-        page = parse_ftr(text, self.pipeline.settings.department)
+        return self._submit(parse_ftr(text, self.pipeline.settings.department))
+
+    def _submit(self, page: FtrPage) -> Call:
         return self.pipeline.submit(
-            page.stamp, page.paged_at, self._source(page), page.number
+            page.stamp,
+            page.paged_at,
+            self._source(page),
+            page.number,
+            quiet=is_old(page),
         )
+
+    def submit_history(self, texts: list[str]) -> dict[str, object]:
+        """Start every page in a History list that isn't in the app yet."""
+        pages, unread = parse_history(
+            texts, self.pipeline.settings.department, datetime.now().date()
+        )
+        if not pages:
+            raise SourceError(
+                "No page could be read from that list. Each page needs its "
+                "PAGE CALL row and the date above it in the picture."
+            )
+        have = {c.key for c in self.pipeline.store.all() if c.status != "failed"}
+        for page in pages:
+            self._submit(page)
+        known = sum(page.stamp in have for page in pages)
+        return {"added": len(pages) - known, "known": known, "unread": unread}
 
     @web.middleware
     async def _guard(
@@ -178,13 +214,22 @@ class PagesWeb:
         return web.json_response(self._view(self.submit_text(text)))
 
     async def api_screenshot(self, request: web.Request) -> web.Response:
-        """Start a page from a screenshot, read on this machine and not kept."""
+        """Start the page, or the list of pages, in a screenshot.
+
+        The picture is read on this machine and not kept.
+        """
         problem = SourceError("No page recording link found in that picture.")
+        lists = []
         async for text in read_screenshot(await request.read()):
+            if looks_like_history(text):
+                lists.append(text)
+                continue
             try:
                 return web.json_response(self._view(self.submit_text(text)))
             except SourceError as err:
                 problem = err
+        if lists:
+            return web.json_response(self.submit_history(lists))
         raise problem
 
     async def api_audio(self, request: web.Request) -> web.StreamResponse:

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Iterable
 from datetime import datetime, timedelta
+import re
 from typing import Any
 
 from .roads import SIDES, split_road
@@ -12,6 +13,7 @@ from .store import Call
 
 # A page for the same address and kind of call this close in time is a repeat.
 REPEAT_WITHIN = timedelta(hours=1)
+_ROOM = re.compile(r"\b(?:room|apartment|apt\.?|suite|lot)\s*#?\s*(\d+[a-z]?)\b", re.I)
 
 
 def missing_pages(calls: Iterable[Call]) -> dict[str, dict[str, Any]]:
@@ -55,6 +57,17 @@ def _same_place(one: str, other: str) -> bool:
     return all(a == b or not (a and b) for a, b in zip(first, second, strict=True))
 
 
+def _rooms(call: Call) -> set[str]:
+    said = f"{call.address} {call.details} {call.transcript}"
+    return {room.lower() for room in _ROOM.findall(said)}
+
+
+def _same_room(one: Call, other: Call) -> bool:
+    """Two rooms of one building are two calls; a room left out still fits."""
+    first, second = _rooms(one), _rooms(other)
+    return not first or not second or bool(first & second)
+
+
 def find_repeat(call: Call, others: Iterable[Call]) -> str:
     """Return the key of the call this page repeats, or "".
 
@@ -70,6 +83,7 @@ def find_repeat(call: Call, others: Iterable[Call]) -> str:
         and other.status == "done"
         and other.kind == call.kind != "unknown"
         and _same_place(call.address, other.address)
+        and _same_room(call, other)
     ]
     gap, key = min(near, default=(REPEAT_WITHIN, ""))
     return key if gap <= REPEAT_WITHIN else ""
