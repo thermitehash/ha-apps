@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0
+
+**The app notices missed pages and keeps repeat pages together.**
+
+- Reads the page number (`#5`) from the alert or screenshot. It counts the
+  department's pages that day, so gaps show which pages aren't in the app: on
+  the page, and in the alert for the newest one.
+- A page for the same address and kind of call within an hour joins the
+  earlier call instead of counting twice. It still alerts, marked "Repeat
+  page". **Correct** can join or separate pages, and fix a page number.
+
 ## 0.1.0
 
 **First release: page recordings become call details.**

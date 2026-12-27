@@ -38,14 +38,14 @@ _TYPES = {
     "terrace": "ter",
     "way": "way",
 }
-_SIDES = {"north", "south", "east", "west", "n", "s", "e", "w"}
+SIDES = {"north", "south", "east", "west", "n", "s", "e", "w"}
 _HOUSE_NUMBER = re.compile(r"^\s*(\d+)\s+")
 
 
 def split_road(name: str) -> tuple[str, str]:
     """'East Smyth Road' -> ('smyth', 'rd'): the name proper and its type."""
     words = re.sub(r"[^a-z0-9 ]", "", name.lower()).split()
-    if len(words) > 1 and words[0] in _SIDES:
+    if len(words) > 1 and words[0] in SIDES:
         words = words[1:]
     kind = _TYPES.get(words[-1], "") if len(words) > 1 else ""
     return " ".join(words[:-1] if kind else words), kind

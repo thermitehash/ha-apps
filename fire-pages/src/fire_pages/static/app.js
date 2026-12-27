@@ -17,7 +17,7 @@ const risks = {
   high: "Possible risk to home", watch: "Near home", none: "No risk to home seen",
   unknown: "Risk to home unknown",
 };
-let data = { calls: [], rules: [], home: null };
+let data = { calls: [], gaps: {}, rules: [], home: null };
 let shown = "";
 let editing = null;
 
@@ -35,6 +35,33 @@ async function api(path, body, raw = false) {
 }
 
 /* Calls */
+
+const repeatsOf = (call) => data.calls.filter((c) => c.repeat_of === call.key).reverse();
+const pageNumber = (call) => (call.page_number ? ` · page ${call.page_number}` : "");
+
+function gapNote(day) {
+  const gap = data.gaps[day];
+  if (!gap) return "";
+  const date = new Date(`${day}T12:00`).toLocaleDateString([], { month: "short", day: "numeric" });
+  const one = gap.missing.length === 1;
+  return el("p", { className: "warn gap", textContent: `${date}: page${one ? "" : "s"} `
+    + `${gap.missing.join(", ")} ${one ? "isn't" : "aren't"} in the app. The newest is ${gap.latest}.`
+    + (gap.unnumbered ? ` ${gap.unnumbered} saved without a number may be among them.` : "") });
+}
+
+function callList() {
+  const nodes = [];
+  let day = "";
+  // A repeat is shown inside its call, but its day still shows any gap.
+  for (const call of data.calls) {
+    if (call.paged_at.slice(0, 10) !== day) {
+      day = call.paged_at.slice(0, 10);
+      nodes.push(gapNote(day));
+    }
+    if (!call.repeat_of) nodes.push(card(call));
+  }
+  return nodes.filter(Boolean);
+}
 
 const when = (iso) => new Date(iso).toLocaleString([], {
   weekday: "short", month: "short", day: "numeric", year: "numeric",
@@ -72,7 +99,7 @@ function card(call) {
   const corrected = Object.keys(call.corrected).length > 0;
   return el("article", { className: "card", id: `call-${call.key}` },
     el("div", { className: "muted",
-      textContent: when(call.paged_at) + (corrected ? " · corrected" : "") }),
+      textContent: when(call.paged_at) + pageNumber(call) + (corrected ? " · corrected" : "") }),
     el("h2", { textContent: call.nature || (working ? "Working on it…" : "Fire page") }),
     call.maps_url && el("a", { className: "button primary map", href: call.maps_url,
       target: "_blank", rel: "noopener noreferrer",
@@ -91,7 +118,27 @@ function card(call) {
     !working && el("div", { className: "row" },
       act("Correct", async () => { editing = call.key; }),
       call.status === "failed" && act("Try again", () => api(`${url}/retry`, {})),
-      act("Delete", () => api(`${url}/delete`, {}), "delete")));
+      act("Delete", () => api(`${url}/delete`, {}), "delete")),
+    ...repeatsOf(call).map((repeat) => el("details",
+      { className: "repeat", open: editing === repeat.key },
+      el("summary", { textContent: `Paged again: ${when(repeat.paged_at)}${pageNumber(repeat)}` }),
+      card(repeat))));
+}
+
+const HALF_DAY = 12 * 3600 * 1000;
+
+function repeatChoice(call) {
+  if (repeatsOf(call).length) return "";
+  const near = data.calls.filter((other) => other.key !== call.key && !other.repeat_of
+    && (other.key === call.repeat_of
+      || Math.abs(new Date(other.paged_at) - new Date(call.paged_at)) < HALF_DAY));
+  if (!near.length) return "";
+  const select = el("select", { name: "repeat_of" },
+    el("option", { value: "", textContent: "A call of its own" }),
+    ...near.map((other) => el("option", { value: other.key, textContent:
+      `Repeat of ${when(other.paged_at)}: ${other.nature || boot.kinds[other.kind].label}` })));
+  select.value = call.repeat_of;
+  return el("label", { textContent: "This page is" }, select);
 }
 
 function editor(call) {
@@ -111,6 +158,9 @@ function editor(call) {
   const form = el("form", { className: "card" },
     el("h2", { textContent: "Correct this call" }),
     field("Date and time", "paged_at", { type: "datetime-local", step: 1, required: true }),
+    field("Page number that day", "page_number", { inputMode: "numeric", maxLength: 3,
+      value: call.page_number || "" }),
+    repeatChoice(call),
     el("label", { textContent: "Kind" }, kind),
     field("Nature", "nature"), field("Address", "address"),
     field("Cross streets", "cross_streets"), field("Units", "units"),
@@ -170,7 +220,7 @@ const groupOf = (call) => boot.kinds[call.kind].group;
 function selection() {
   const span = Number($("period").value);
   const now = month(new Date());
-  return data.calls.filter((call) => call.status === "done"
+  return data.calls.filter((call) => call.status === "done" && !call.repeat_of
     && (!span || month(new Date(call.paged_at)) > now - span)
     && (!$("group").value || groupOf(call) === $("group").value));
 }
@@ -392,7 +442,7 @@ async function refresh(force = false) {
     ? el("p", { className: "warn", textContent: "Not set yet: "
         + data.missing.map((m) => names[m]).join(", ")
         + ". Open the app's Configuration tab." }) : "");
-  $("calls").replaceChildren(...(data.calls.length ? data.calls.map(card)
+  $("calls").replaceChildren(...(data.calls.length ? callList()
     : [el("p", { className: "muted", textContent: "No calls yet." })]));
   drawHistory();
 }

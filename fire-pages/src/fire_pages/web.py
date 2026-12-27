@@ -21,6 +21,7 @@ from aiohttp import web
 
 from .calls import GROUPS, KINDS
 from .ha import HomeAssistantError
+from .pages import missing_pages
 from .pipeline import EDITABLE, Pipeline
 from .rules import LEVELS, parse_rules
 from .sources import FtrLinkSource, FtrPage, SourceError, parse_ftr
@@ -92,7 +93,9 @@ class PagesWeb:
     def submit_text(self, text: str) -> Call:
         """Start the page named in a link, a notification or a screenshot."""
         page = parse_ftr(text, self.pipeline.settings.department)
-        return self.pipeline.submit(page.stamp, page.paged_at, self._source(page))
+        return self.pipeline.submit(
+            page.stamp, page.paged_at, self._source(page), page.number
+        )
 
     @web.middleware
     async def _guard(
@@ -153,9 +156,11 @@ class PagesWeb:
             )
             if not value
         ]
+        calls = self.pipeline.store.all()
         return web.json_response(
             {
-                "calls": [self._view(c) for c in self.pipeline.store.all()],
+                "calls": [self._view(c) for c in calls],
+                "gaps": missing_pages(calls),
                 "missing": missing,
                 "rules": self.pipeline.rules.as_json(),
                 "home": await self.pipeline.read_home(),
@@ -206,8 +211,20 @@ class PagesWeb:
         call = self.pipeline.store.get(key)
         if call is None:
             raise web.HTTPNotFound
-        await self.pipeline.correct(call, _changes(await _body(request)))
+        changes = _changes(await _body(request))
+        self._check_repeat(call, changes.get("repeat_of", ""))
+        await self.pipeline.correct(call, changes)
         return web.json_response(self._view(call))
+
+    def _check_repeat(self, call: Call, main: str) -> None:
+        """Repeats join one main call; a chain would hide pages."""
+        if not main:
+            return
+        calls = {c.key: c for c in self.pipeline.store.all()}
+        if main == call.key or main not in calls or calls[main].repeat_of:
+            raise SourceError("Choose another call for this page.")
+        if any(c.repeat_of == call.key for c in calls.values()):
+            raise SourceError("Other pages are joined to this one. Move those first.")
 
     async def api_rules(self, request: web.Request) -> web.Response:
         """Replace the notification rules."""
@@ -233,7 +250,7 @@ class PagesWeb:
         key = request.match_info["key"]
         if self.pipeline.running(key):
             raise SourceError("Still working on that one. Try again in a moment.")
-        self.pipeline.store.delete(key)
+        self.pipeline.delete(key)
         return web.json_response({"ok": True})
 
 
@@ -265,6 +282,15 @@ def _changes(body: dict[str, Any]) -> dict[str, Any]:
         except ValueError as err:
             raise SourceError("That isn't a real date and time.") from err
         changes["paged_at"] = when.replace(tzinfo=None).isoformat()
+    if "page_number" in body:
+        number = str(body["page_number"]).strip() or "0"
+        if not (number.isascii() and number.isdigit() and len(number) <= 3):
+            raise SourceError("The page number must be from 1 to 999.")
+        changes["page_number"] = int(number)
+    if "repeat_of" in body:
+        if not isinstance(body["repeat_of"], str):
+            raise SourceError("Bad request")
+        changes["repeat_of"] = body["repeat_of"]
     if "point" in body:
         changes["point"] = _point(body["point"])
     return changes

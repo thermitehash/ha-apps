@@ -47,6 +47,18 @@ The app can't see FireTextResponse's notifications by itself, because iPhone
 apps can't read each other's notifications. It fetches only the recording
 named in the alert and never guesses other names.
 
+## Missed and repeat pages
+
+The number in an alert, such as `#5`, counts your department's pages that
+day. The app uses it to list the numbers that aren't in the app. It can't see a
+page after the newest one you sent it, and a recording link by itself has no
+number, so send the whole alert or a screenshot.
+
+A number may be a repeat page for the same emergency. A page with the same
+address and kind of call within an hour is shown inside the first call, and
+History counts them once. Repeats still alert, marked **Repeat page**. If the
+app got it wrong, use **Correct** and change **This page is**.
+
 ## Alerts
 
 The first rule that fits a call decides how it alerts. Out of the box:

@@ -30,6 +30,7 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
             "2026-01-02T15:30:45",
             "FireTextResponse",
             status="done",
+            page_number=2,
             transcript="Engine 1, Tanker 2, respond to <b>123</b> Example Street.",
             kind="fire_alarm",
             latitude=40.03,
@@ -49,6 +50,19 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
             "FireTextResponse",
             status="failed",
             error="The recording isn't on the server.",
+        )
+    )
+    store.save(
+        Call(
+            "01022026155200",
+            "2026-01-02T15:52:00",
+            "FireTextResponse",
+            page_number=4,
+            repeat_of=STAMP,
+            status="done",
+            nature="Smoke alarm",
+            address="123 Example Street",
+            kind="fire_alarm",
         )
     )
     errors: list[Any] = []
@@ -86,7 +100,23 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         assert await page.locator("article b").count() == 0
         overflow = "document.documentElement.scrollWidth - innerWidth"
         assert await page.evaluate(overflow) <= 0
+        await page.get_by_text("pages 1, 3 aren't in the app").wait_for()
         await shoot(page, "calls")
+        repeat = page.locator(".repeat")
+        await repeat.get_by_text("Paged again:").click()
+        await repeat.get_by_role("button", name="Correct").click()
+        choice = repeat.get_by_label("This page is")
+        assert await choice.input_value() == STAMP
+        assert await page.evaluate(overflow) <= 0
+        await shoot(page, "repeat")
+        await choice.select_option("")
+        await repeat.get_by_role("button", name="Save", exact=True).click()
+        await repeat.wait_for(state="detached")
+        await page.locator("#call-01022026155200").wait_for()
+        split = store.get("01022026155200")
+        assert split is not None
+        assert set(split.corrected) == {"repeat_of"}
+        store.delete("01022026155200")
         kinds = (
             "medical",
             "grass_fire",
