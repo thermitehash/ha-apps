@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import Counter
-from collections.abc import Coroutine, Mapping
+from collections.abc import Coroutine, Iterable, Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 import json
@@ -18,6 +18,7 @@ from .calls import (
     ALARM_TYPES,
     CARDS,
     KINDS,
+    ROOM,
     SEVERITIES,
     age_from_words,
     alarm_type_from_words,
@@ -25,11 +26,14 @@ from .calls import (
     is_medical,
     kind_from_words,
     miles,
+    rooms_from_words,
     says_mutual_aid,
     severity_from_words,
+    tidy_room,
 )
 from .ha import Connection, HomeAssistant, HomeAssistantError
 from .help import NO_SPEECH, needs
+from .history import History
 from .overture import Addresses
 from .pages import find_repeat, missing_pages
 from .places import PlaceError, Places
@@ -49,6 +53,8 @@ TEXT_FIELDS = {
     "business": "Name of the business, care home, school or other building, if "
     "spoken. Not a person, a fire department or an ambulance service.",
     "address": "Street address or intersection only, as spoken. No town unless spoken.",
+    "room": "Room or apartment number, if spoken, such as '29' or 'Apt 4'. Leave it "
+    "out of the address.",
     "cross_streets": "Cross streets, if spoken.",
     "units": "Departments and units paged, comma separated.",
     "details": "Every other detail spoken, symptoms included, in one or two short "
@@ -205,6 +211,9 @@ class Pipeline:
         Calls saved by an older version also get what it didn't look for.
         """
         for call in self.store.all():
+            # First and apart from the rest, because it needs no new road match.
+            if call.status == "done" and not call.room and self._fill_room(call):
+                self.store.save(call)
             before = asdict(call)
             # An edited transcript is the user's, and so are the fields beside it.
             if call.status == "done" and "transcript" not in call.corrected:
@@ -252,6 +261,10 @@ class Pipeline:
                 listed.append(Place(address, item["name"], point or None))
         others = [c for c in self.store.all() if call is None or c.key != call.key]
         return Book(others, listed, area)
+
+    def history(self, calls: Iterable[Call] | None = None) -> History:
+        """Earlier calls by address."""
+        return History(self.store.all() if calls is None else calls, self.settings.area)
 
     def departments(self) -> list[str]:
         """Departments helped before, the most helped first, then the option's."""
@@ -434,6 +447,23 @@ class Pipeline:
         if not call.address and not {"address", "point"} & call.corrected.keys():
             call.address = address_from_words(call.transcript)
             call.address_sure = False
+        self._fill_room(call)
+
+    def _fill_room(self, call: Call) -> bool:
+        """Read the room from the page, and keep it out of the address."""
+        if "room" in call.corrected:
+            return False
+        said = rooms_from_words(call.transcript)
+        if said:
+            # Two rooms heard: better none than the wrong one.
+            call.room = said.pop() if len(said) == 1 else ""
+        call.room = tidy_room(call.room)
+        if "address" not in call.corrected:
+            found = rooms_from_words(call.address)
+            if len(found) == 1 and not said and not call.room:
+                call.room = found.pop()
+            call.address = ROOM.sub("", call.address).strip(" ,")
+        return bool(call.room)
 
     async def _ask_ai(self, transcript: str) -> dict[str, Any]:
         structure: dict[str, Any] = {
@@ -590,6 +620,8 @@ class Pipeline:
         """
         call.checked = sorted({*call.checked, *changes.get("checked", ())})
         call.reviewed = call.reviewed or changes.get("reviewed", False)
+        if "room" in changes:
+            changes = {**changes, "room": tidy_room(changes["room"])}
         for name in CORRECTABLE:
             if name in changes and changes[name] != getattr(call, name):
                 call.corrected.setdefault(name, getattr(call, name))
@@ -636,7 +668,9 @@ class Pipeline:
             async with self.ha.connect() as conn:
                 if level != "none":
                     gaps = missing_pages(self.store.all()).get(call.paged_at[:10])
-                    title, message = _alert_text(call, gaps)
+                    title, message = _alert_text(
+                        call, gaps, self.history().same_patient(call)
+                    )
                     if self.needs(call):
                         message += "\nOpen Fire Pages to help with what wasn't clear."
                     data = push_data(level, call.maps_url)
@@ -683,7 +717,9 @@ class Pipeline:
         return sent
 
 
-def _alert_text(call: Call, gaps: dict[str, Any] | None) -> tuple[str, str]:
+def _alert_text(
+    call: Call, gaps: dict[str, Any] | None, earlier: list[Call]
+) -> tuple[str, str]:
     nature = call.title or KINDS[call.kind][0]
     if call.repeat_of:
         nature = f"Repeat page: {nature}"
@@ -696,12 +732,18 @@ def _alert_text(call: Call, gaps: dict[str, Any] | None) -> tuple[str, str]:
     aid = f"Mutual aid to {call.aid_to}" if call.aid_to else "Mutual aid"
     lines = [
         call.business,
-        call.address,
+        ", ".join(filter(None, (call.address, call.room_label))),
         heard,
         level,
         aid if call.mutual_aid else "",
         call.details or call.transcript,
     ]
+    if earlier and not call.repeat_of:
+        day = datetime.fromisoformat(earlier[0].paged_at)
+        lines.append(
+            f"Possible repeat patient: same room on {day:%b} {day.day}, "
+            f"{earlier[0].title}"
+        )
     if call.risk in ("high", "watch"):
         lines.append(call.risk_reason)
     if call.unsure:

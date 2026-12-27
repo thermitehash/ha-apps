@@ -178,3 +178,17 @@
    change.
 3. **On a wall screen nothing is a link**, because a kiosk has no way back, and
    long details get smaller text instead of a scroll bar.
+
+## 0.12.0
+
+1. **Two different rooms heard means no room**: a blank is better than a wrong
+   repeat patient. "Unit" isn't read as a room, because it names engines.
+2. **A possible repeat patient needs the same address and room.** Age may differ
+   by 2 years after allowing for the time between, for birthdays and mishearing.
+   Age or sex that wasn't said doesn't rule a match out.
+3. **"Recent" is 12 months**, and at most 5 calls (3 on an ordinary card). The
+   call flagged as the repeat patient isn't listed twice.
+4. **The flag isn't part of the list's on/off setting.** Hiding patient details
+   hides it.
+5. **A room said in the address is moved out of it**, unless the address was
+   corrected by hand, so the address still matches the map.

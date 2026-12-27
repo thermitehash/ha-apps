@@ -5,15 +5,14 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Iterable
 from datetime import datetime, timedelta
-import re
 from typing import Any
 
+from .calls import room_key, rooms_from_words
 from .roads import SIDES, split_road
 from .store import Call
 
 # A page for the same address and kind of call this close in time is a repeat.
 REPEAT_WITHIN = timedelta(hours=1)
-ROOM = re.compile(r"\b(?:room|apartment|apt\.?|suite|lot)\s*#?\s*(\d+[a-z]?)\b", re.I)
 
 
 def missing_pages(calls: Iterable[Call]) -> dict[str, dict[str, Any]]:
@@ -58,8 +57,10 @@ def _same_place(one: str, other: str) -> bool:
 
 
 def _rooms(call: Call) -> set[str]:
+    if call.room:
+        return {room_key(call.room)}
     said = f"{call.address} {call.details} {call.transcript}"
-    return {room.lower() for room in ROOM.findall(said)}
+    return {room_key(room) for room in rooms_from_words(said)}
 
 
 def _same_room(one: Call, other: Call) -> bool:

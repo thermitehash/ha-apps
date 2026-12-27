@@ -11,6 +11,7 @@ import pytest
 
 from fire_pages.card import card_url, install_card
 from fire_pages.current import current_call
+from fire_pages.history import History
 from fire_pages.sensors import LAST_CALL, RECENT, STATUS, Broker, Sensors, states
 from fire_pages.store import Call
 
@@ -44,7 +45,7 @@ def test_a_repeat_keeps_the_call_and_its_start() -> None:
     )
     current = current_call([again, first])
     assert current is not None
-    view = current.view(patient=True)
+    view = current.view(History([], ""), patient=True)
     assert view["title"] == "83 yo, Falls"
     assert view["started"].startswith(NINE)
     assert [at[:19] for at in view["repeats"]] == ["2026-01-02T09:12:00"]
@@ -54,7 +55,7 @@ def test_a_repeat_keeps_the_call_and_its_start() -> None:
     assert view["details"] == ["Fell.", "Now unresponsive."]
     # The saved call itself isn't changed.
     assert (first.severity, first.address) == ("", "")
-    hidden = current.view(patient=False)
+    hidden = current.view(History([], ""), patient=False)
     assert (hidden["title"], hidden["details"]) == ("Medical call", [])
     assert "83" not in str(hidden)
 

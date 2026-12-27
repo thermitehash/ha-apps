@@ -6,6 +6,7 @@
  *   map_auto: false      # fit home and the call instead of map_zoom
  *   map_zoom: 15
  *   show_timer: true
+ *   show_earlier: true   # recent calls to the same address, where there is room
  *   hide_patient: false
  *   full_height: false   # fill a panel view, for a wall screen
  *
@@ -21,7 +22,7 @@ const ZOOM = { min: 10, max: 18 };
 // Auto goes as far out as a distant call needs, but no closer than this.
 const AUTO = { min: 2, max: 16, margin: 44 };
 const TILE = 256;
-const DEFAULTS = { show_map: true, map_auto: false, map_zoom: 15, show_timer: true,
+const DEFAULTS = { show_map: true, map_auto: false, map_zoom: 15, show_timer: true, show_earlier: true,
   hide_patient: false, full_height: false };
 
 const STYLE = `
@@ -57,6 +58,11 @@ const STYLE = `
     color: var(--secondary-text-color); }
   .text { padding: 8px 16px 0; }
   .text p { margin: 0 0 8px; overflow-wrap: anywhere; }
+  .again-patient { margin: 4px 16px; padding: 8px 12px; border-left: 4px solid #f9a825;
+    background: var(--secondary-background-color); overflow-wrap: anywhere; }
+  .earlier { padding: 4px 16px 0; }
+  .earlier h3 { font-size: 1em; margin: 0 0 4px; }
+  .earlier p { margin: 0 0 4px; overflow-wrap: anywhere; }
   .foot { padding: 8px 16px 12px; font-size: 12px; color: var(--secondary-text-color); }
   .omega, .supervisory { --level: #1565c0; } .alpha { --level: #2e7d32; }
   .bravo, .still { --level: #fbc02d; --on: #212121; } .charlie { --level: #bf4c00; }
@@ -76,7 +82,8 @@ const STYLE = `
   .full .age { font-size: 1.2em; }
   .full .place { padding: .6em 1em; font-size: 1.2em; }
   .full .place svg { width: 1.3em; height: 1.3em; }
-  .full .text { padding: .5em 1em 0; } .full .foot { padding: .7em 1.43em; font-size: .7em; }
+  .full .text, .full .earlier { padding: .5em 1em 0; } .full .again-patient { margin: .4em 1em; }
+  .full .earlier p { font-size: .9em; } .full .foot { padding: .7em 1.43em; font-size: .7em; }
   .full .none-yet { height: 100%; display: grid; place-content: center; text-align: center;
     padding: 1em; box-sizing: border-box; font-size: 28px; }
   @container (min-aspect-ratio: 1/1) {
@@ -201,7 +208,8 @@ class FirePagesCard extends HTMLElement {
 
   static getConfigForm() {
     const names = { show_map: "Show the map", map_auto: "Auto zoom", map_zoom: "Map zoom",
-      show_timer: "Show a timer counting up", hide_patient: "Hide patient details",
+      show_timer: "Show a timer counting up", show_earlier: "Show recent calls to the same address",
+      hide_patient: "Hide patient details",
       full_height: "Fill the screen" };
     const map = { field: "show_map", operator: "not_eq", value: false };
     const visible = { map_auto: map, map_zoom: { condition: "and",
@@ -210,6 +218,7 @@ class FirePagesCard extends HTMLElement {
       map_auto: "Fits both your home and the call on the map.",
       map_zoom: "Higher is closer: 17 shows the street, 15 the neighborhood, 12 the town and 10 the whole area.",
       show_timer: "Counts from the first page while the call is recent. Without it, the card says how long ago the call was.",
+      show_earlier: "From the last 12 months, below the current call, when there is space.",
       hide_patient: "For shared screens. Hides the age, complaint and details. The address stays.",
       full_height: "For a wall screen: use it in a view of type Panel. Text is larger, and nothing opens on a tap.",
     };
@@ -288,9 +297,20 @@ class FirePagesCard extends HTMLElement {
       const fits = () => words.scrollHeight <= words.clientHeight + 1
         && words.offsetHeight <= full.clientHeight * (full.clientWidth >= full.clientHeight
           || full.classList.contains("plain") ? 1 : 0.65);
+      // The current call has the space first; earlier ones get what is left.
+      const earlier = words.querySelector(".earlier");
+      const rows = earlier ? [...earlier.children].slice(1) : [];
+      if (earlier) for (const node of [earlier, ...rows]) node.hidden = true;
       for (let size = 1; size >= 0.5; size -= 0.05) {
         words.style.setProperty("--fit", size.toFixed(2));
         if (fits()) break;
+      }
+      for (const row of rows) {
+        earlier.hidden = row.hidden = false;
+        if (fits()) continue;
+        row.hidden = true;
+        earlier.hidden = row === rows[0];
+        break;
       }
     }
     const map = this.shadowRoot.querySelector(".map");
@@ -321,16 +341,35 @@ class FirePagesCard extends HTMLElement {
     if (reading) parts.push(note("Another page is being read…"));
     if (trouble) parts.push(note(`${trouble} This may be out of date.`));
     if (call.maps_url) parts.push(this._place(call));
+    if (call.same_patient.length) {
+      parts.push(el("div", { className: "again-patient" },
+        el("strong", { textContent: "Possible repeat patient" }),
+        el("div", { textContent: `Same room, ${this._line({ ...call.same_patient[0], room: "" })}` })));
+    }
     if (this._config.show_map && call.latitude !== null) parts.push(...this._map(call));
-    const lines = [call.maps_url ? "" : call.business,
+    const lines = [call.maps_url ? "" : [call.business, call.room].filter(Boolean).join(", "),
       call.cross_streets && `Cross streets: ${call.cross_streets}`,
       call.mutual_aid && `Mutual aid${call.aid_to ? ` to ${call.aid_to}` : ""}`, ...call.details];
     if (lines.some(Boolean)) {
       parts.push(el("div", { className: "text" },
         ...lines.filter(Boolean).map((textContent) => el("p", { textContent }))));
     }
+    if (this._config.show_earlier && call.earlier.length) {
+      const wide = this._config.full_height;
+      parts.push(el("div", { className: "earlier" },
+        el("h3", { textContent: "Recent calls here" }),
+        ...call.earlier.slice(0, wide ? 5 : 3).map((other) => el("p", {
+          textContent: this._line(other) }))));
+    }
     parts.push(note("From a machine transcript. Your official alert comes first."));
     return parts;
+  }
+
+  _line({ started, title, level, room }) {
+    const at = new Date(started);
+    const date = at.toLocaleDateString([], { month: "short", day: "numeric",
+      ...(at.getFullYear() !== new Date().getFullYear() && { year: "numeric" }) });
+    return [`${date}: ${title}`, level, room].filter(Boolean).join(" · ");
   }
 
   _link(call, className, ...kids) {
@@ -343,7 +382,7 @@ class FirePagesCard extends HTMLElement {
   _place(call) {
     const pin = icon(22, "M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7Z"
       + "m0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5Z");
-    const address = call.address || "Place set by hand";
+    const address = [call.address || "Place set by hand", call.room].filter(Boolean).join(", ");
     return this._link(call, "place", pin,
       el("div", {}, call.business && el("strong", { textContent: call.business }),
         el(call.business ? "span" : "strong", { textContent: address }),

@@ -11,7 +11,7 @@ from pathlib import Path
 import re
 from typing import Any
 
-from .calls import CARDS, age_label
+from .calls import CARDS, age_label, room_key, room_label, rooms_from_words
 
 _LOGGER = logging.getLogger(__name__)
 KEY = re.compile(r"^[0-9A-Za-z_-]{1,64}$")
@@ -47,6 +47,8 @@ class Call:
     business: str = ""
     address: str = ""
     address_sure: bool = False
+    # The room, such as "29", or "Apt 4"; "" when none was said.
+    room: str = ""
     # What was heard, when the road was matched to a real one nearby.
     address_heard: str = ""
     # Helping another department, and which one when known.
@@ -88,6 +90,12 @@ class Call:
             parts = (age_label(self.age), nature or "Medical call")
             return ", ".join(filter(None, parts))
         return self.nature
+
+    @property
+    def room_label(self) -> str:
+        """The room as shown beside the address, unless that already has it."""
+        listed = {room_key(room) for room in rooms_from_words(self.address)}
+        return "" if room_key(self.room) in listed else room_label(self.room)
 
 
 class Store:

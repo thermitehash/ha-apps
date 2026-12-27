@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timedelta
 import os
 from typing import Any
@@ -132,6 +133,7 @@ async def test_card(  # noqa: PLR0915 - one walk through the card's states
             "map_auto",
             "map_zoom",
             "show_timer",
+            "show_earlier",
             "hide_patient",
             "full_height",
         ]
@@ -221,6 +223,7 @@ async def test_card(  # noqa: PLR0915 - one walk through the card's states
     assert errors == []
 
 
+PAST = (datetime.now() - timedelta(days=9)).isoformat()
 MARKS = """(card) => {
   const map = card.shadowRoot.querySelector(".map").getBoundingClientRect();
   return ["i", "svg"].map((mark) => {
@@ -316,6 +319,38 @@ async def test_wall_screen_and_auto_zoom(  # noqa: PLR0915 - one walk through it
         await page.wait_for_timeout(300)
         assert await card.evaluate(FITS)
         await shoot("wall-long")
+
+        # Earlier calls here get only the space that is left.
+        assert await card.locator(".earlier").count() == 0
+        for i in range(5):
+            store.save(
+                replace(
+                    call,
+                    key=f"old{i}",
+                    paged_at=(datetime.now() - timedelta(days=9 + i * 20)).isoformat(),
+                    nature="Falls",
+                    severity="Alpha",
+                    details="",
+                )
+            )
+        for details, name in (("Conscious.", "wall-earlier"), (call.details, "")):
+            store.save(replace(call, details=details, room="29"))
+            store.save(replace(call, key="old0", room="29", details="", paged_at=PAST))
+            await page.evaluate("(config) => window.show(config)", wall)
+            await card.get_by_text("Possible repeat patient").wait_for()
+            await page.wait_for_timeout(300)
+            assert await card.evaluate(FITS)
+            if name:
+                listed = await card.locator(".earlier p:visible").count()
+                assert listed > 0 or size[1] < 600
+                await shoot(name)
+        await page.evaluate("window.show({ show_earlier: false })")
+        await card.get_by_text("123 Example Street, Room 29").wait_for()
+        assert await card.locator(".earlier").count() == 0
+        await page.evaluate("window.show({ show_map: false })")
+        await card.get_by_text("Recent calls here").wait_for()
+        assert await card.locator(".earlier p").count() == 3
+        await shoot("card-earlier")
 
         # Auto zoom goes out for a distant call, on an ordinary card too.
         call.latitude, call.longitude, call.details = 40.9, -88.2, "Mutual aid."
