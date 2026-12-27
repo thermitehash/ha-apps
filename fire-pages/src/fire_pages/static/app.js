@@ -422,10 +422,17 @@ function correctPage(call) {
     keep();
     where.look();
   };
+  // Pressing Save leaves the address, and the answer can come before the finger is up.
+  // Only a press on "Save without a place" means that.
+  let surprised = false;
+  form.querySelector(".primary").onpointerdown = () => {
+    surprised = !where.unknown() || form.elements.address.value.trim() !== where.asked();
+  };
   form.onsubmit = async (event) => {
     event.preventDefault();
     form.classList.add("busy");
-    const go = await where.settled();
+    const go = await where.settled() && !(surprised && where.unknown());
+    surprised = false;
     form.classList.remove("busy");
     if (go) save({ ...typed(), reviewed: true });
   };
@@ -582,7 +589,7 @@ function placeFinder(call, { address, fill, pin, pinned, told }) {
     return true;
   };
   return { node: el("div", { className: "where" }, status, closest, spot, hint),
-    look, draw, settled, unknown: () => unknown };
+    look, draw, settled, unknown: () => unknown, asked: () => asked };
 }
 
 /** The transcript, each word tappable. `open` is a draft typed in the text box, if any. */

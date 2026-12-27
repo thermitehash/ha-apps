@@ -247,3 +247,12 @@
 2. **"No code" doesn't tick it**, because on a medical page that can be about
    resuscitation.
 3. **Alerts don't mention it.** They still name a level when there is one.
+
+## 0.17.0
+
+1. **A filled-in name is marked as the app's own**, so it follows when the name is
+   corrected on another call, and never counts as proof of itself.
+2. **At one address, "The Lodge" and "Lodge Senior Living" are one business.** Names
+   with no such overlap are two, and then none is filled in, unless one was typed.
+3. **Two businesses on the map at one address stop it altogether**, even when a
+   name was typed on one call: the next page can be for the other.

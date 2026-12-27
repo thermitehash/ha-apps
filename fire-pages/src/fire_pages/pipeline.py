@@ -287,11 +287,14 @@ class Pipeline:
 
     async def refresh_roads(self) -> None:
         """Keep the road list ready, so a page never waits for it."""
+        self._name_known()
         home = await self.read_home() if self.settings.look_up_addresses else None
         if home is not None:
             await self.roads.refresh(home)
+            self._name_known()
             await self._place_known()
             if await self.addresses.refresh(home):
+                self._name_known()
                 await self._place_known()
 
     def book(self, call: Call | None = None) -> Book:
@@ -483,6 +486,8 @@ class Pipeline:
             call.status, call.error = "failed", "Something went wrong. See the log."
         self.store.save(call)
         _LOGGER.info("Page %s: %s", call.key, call.status)
+        # This page may name the place of earlier ones.
+        self._name_known()
         await self._announce(call)
 
     async def _transcribe(self, call: Call, audio: bytes) -> None:
@@ -524,6 +529,8 @@ class Pipeline:
             value = found.get(name)
             if isinstance(value, str) and name not in call.corrected:
                 setattr(call, name, value.strip())
+                if name == "business":
+                    call.business_known = False
         # A medical call's nature is a card's name, or blank so the app asks.
         if found and call.kind == "medical" and "nature" not in call.corrected:
             card = str(found.get("card"))
@@ -817,6 +824,7 @@ class Pipeline:
             await self.locate(call)
             self._link_repeat(call)
         self.store.save(call)
+        self._name_known()
 
     def reset_words(self, call: Call) -> None:
         """Go back to the transcript as the app wrote it."""
@@ -838,6 +846,26 @@ class Pipeline:
                 call.address_sure = book.same(known, call.address)
         if not call.business and "business" not in call.corrected:
             call.business = book.business_at(call.address)
+            call.business_known = bool(call.business)
+
+    def _name_known(self) -> None:
+        """Name the business on every call at its address.
+
+        Only a blank name, or one that came from here before, can change.
+        """
+        book = self.book()
+        for call in self.store.all():
+            if (
+                call.status != "done"
+                or self.running(call.key)
+                or "business" in call.corrected
+                or (call.business and not call.business_known)
+            ):
+                continue
+            name = book.business_at(call.address)
+            if name != call.business:
+                call.business, call.business_known = name, bool(name)
+                self.store.save(call)
 
     def _link_repeat(self, call: Call) -> None:
         """Join a repeat page to its call, unless that was set by hand."""
@@ -921,7 +949,8 @@ class Pipeline:
         questions that were put to the user, and ``reviewed`` when the user is
         done with the call.
         """
-        address, checked = call.address, set(changes.get("checked", ()))
+        address, business = call.address, call.business
+        checked = set(changes.get("checked", ()))
         call.reviewed = call.reviewed or changes.get("reviewed", False)
         if "room" in changes:
             changes = {**changes, "room": tidy_room(changes["room"])}
@@ -939,6 +968,7 @@ class Pipeline:
                 setattr(call, name, changes[name])
                 if name == "address":
                     call.address_sure, call.address_heard = True, ""
+        call.business_known = call.business_known and call.business == business
         if changes.get("address_right") and call.address:
             call.corrected.setdefault("address", call.address_heard or call.address)
             call.address_sure, call.address_heard = True, ""
@@ -966,6 +996,7 @@ class Pipeline:
             await self.locate(call)
             self._link_repeat(call)
         self.store.save(call)
+        self._name_known()
         await self._place_known()
 
     def needs(self, call: Call) -> list[str]:

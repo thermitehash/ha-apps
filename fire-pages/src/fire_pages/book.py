@@ -63,6 +63,15 @@ def _words(name: str) -> tuple[str, ...]:
     return tuple(words[1:] if words[:1] == ["the"] else words)
 
 
+def _names_here(one: str, other: str) -> bool:
+    """Whether two names at one address are one business.
+
+    The address already agrees, so "The Lodge" is "Lodge Senior Living".
+    """
+    first, second = set(_words(one)), set(_words(other))
+    return bool(first) and bool(second) and (first <= second or second <= first)
+
+
 def _same_name(one: str, other: str) -> bool:
     """Whether two names are one business; a longer official name still fits."""
     short, long = sorted((_words(one), _words(other)), key=len)
@@ -73,6 +82,10 @@ def _same_name(one: str, other: str) -> bool:
     )
 
 
+def _one_business(names: list[str]) -> bool:
+    return all(_names_here(one, other) for one in names for other in names)
+
+
 class Book:
     """Known places, the most called first and the map's own last."""
 
@@ -81,6 +94,9 @@ class Book:
         self._area = area
         found: dict[tuple[Key, tuple[str, ...]], Place] = {}
         points: dict[Key, Place] = {}
+        typed: dict[Key, list[str]] = {}
+        heard: dict[Key, list[str]] = {}
+        on_map: dict[Key, list[str]] = {}
         for call in calls:
             key = address_key(call.address, area)
             if key is None or not call.address_sure or call.status != "done":
@@ -88,6 +104,10 @@ class Book:
             entry = (key, _words(call.business))
             place = found.get(entry) or Place(call.address, call.business)
             found[entry] = replace(place, calls=place.calls + 1)
+            # A name the app filled in is no evidence for itself.
+            if call.business and not call.business_known:
+                said = typed if "business" in call.corrected else heard
+                said.setdefault(key, []).append(call.business)
             if call.latitude is not None and call.longitude is not None:
                 by_hand = "point" in call.corrected
                 if key not in points or (by_hand and not points[key].by_hand):
@@ -100,6 +120,8 @@ class Book:
             key = address_key(place.address, area)
             if key is not None:
                 found.setdefault((key, _words(place.name)), place)
+                if place.name:
+                    on_map.setdefault(key, []).append(place.name)
                 if place.point:
                     points.setdefault(key, place)
         named = {key for key, name in found if name}
@@ -108,6 +130,7 @@ class Book:
             key=lambda place: -place.calls,
         )
         self._points = points
+        self._names = typed, heard, on_map
 
     def at(self, address: str) -> Place | None:
         """Return the known place on the map with this address."""
@@ -115,14 +138,18 @@ class Book:
         return self._points.get(key) if key else None
 
     def business_at(self, address: str) -> str:
-        """Return the business at this address, if there is just one."""
+        """Return the business at this address, if there is just one.
+
+        A name that was typed wins, then one heard on a page, then the map's.
+        """
         key = address_key(address, self._area)
-        names = {
-            p.name
-            for p in self.places
-            if p.name and key and address_key(p.address, self._area) == key
-        }
-        return names.pop() if len(names) == 1 else ""
+        if key is None:
+            return ""
+        typed, heard, on_map = (names.get(key, []) for names in self._names)
+        if not _one_business(on_map):
+            return ""
+        names = typed or [*heard, *on_map]
+        return names[0] if names and _one_business(names) else ""
 
     def address_of(self, business: str) -> str:
         """Return the address of this business, if there is just one."""

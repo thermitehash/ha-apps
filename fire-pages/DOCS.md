@@ -266,6 +266,11 @@ When a page names a business the app knows at one address, that address is
 filled in if none was heard. If the page gives the same address, it counts as
 sure; if it gives another, the app asks you and changes nothing.
 
+The name also goes on every other call at that address, past or new, whatever the
+room. A name you typed wins over one heard on a page, and that over the map's.
+When different businesses share the address, the app leaves the name out. A name
+you clear on a call stays cleared.
+
 If the lookup can't find an address, tap the spot once under **Correct**. Every
 call at that address, past or new, then uses it.
 

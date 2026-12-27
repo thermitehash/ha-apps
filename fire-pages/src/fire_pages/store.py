@@ -47,6 +47,8 @@ class Call:
     alarm_type: str = ""
     # The business, facility or building named in the page.
     business: str = ""
+    # The page didn't name it: the app knows it from the address.
+    business_known: bool = False
     address: str = ""
     address_sure: bool = False
     # The room, such as "29", or "Apt 4"; "" when none was said.

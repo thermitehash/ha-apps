@@ -69,6 +69,62 @@ def test_names() -> None:
     assert Book(calls, listed, AREA).address_of(CARE) == ""
 
 
+@pytest.mark.parametrize(
+    ("typed", "heard", "on_map", "name"),
+    [
+        ([], [CARE], [], CARE),
+        ([], [], ["The Lodge"], "The Lodge"),
+        ([], ["Lodge Senior Living"], ["The Lodge"], "Lodge Senior Living"),
+        (["Oak Home"], [CARE], ["The Lodge"], "Oak Home"),
+        ([], [CARE], ["The Lodge"], ""),
+        ([], [CARE, "Oak Home"], [], ""),
+        # Two businesses share the building, so a page there can be for either.
+        (["Oak Home"], [], ["Oak Home", "Test Deli"], ""),
+    ],
+)
+def test_business_at(
+    typed: list[str], heard: list[str], on_map: list[str], name: str
+) -> None:
+    calls = [known(n, business=n, corrected={"business": ""}) for n in typed]
+    calls += [known(n, business=n) for n in heard]
+    calls.append(known("app", business="Old Name", business_known=True))
+    listed = [Place("12 Example Avenue", n) for n in on_map]
+    assert Book(calls, listed, AREA).business_at("12 Example Ave, Room 3") == name
+
+
+async def test_one_name_for_every_call_there(rig: Rig) -> None:
+    """Known from one call, shown on all; what was typed or cleared stays."""
+    store = rig.pipeline.store
+
+    def names() -> dict[str, str]:
+        return {call.key: call.business for call in store.all()}
+
+    store.save(known("heard"))
+    store.save(known(STAMP, business="", room="29"))
+    store.save(known("cleared", business="", corrected={"business": CARE}))
+    store.save(known("other", business="", address="13 Example Avenue"))
+    await rig.pipeline.refresh_roads()
+    assert names() == {"heard": CARE, STAMP: CARE, "cleared": "", "other": ""}
+
+    # Saving the page as it is doesn't make the name the user's own.
+    _, call = await rig.post(PATH, json={"business": CARE, "details": "Fell"})
+    assert "business" not in call["corrected"]
+    # A name typed on one call replaces those that the app filled in.
+    first = store.get("heard")
+    assert first is not None
+    await rig.pipeline.correct(first, {"business": "Example Lodge"})
+    assert names()[STAMP] == "Example Lodge"
+    # Another address, another name.
+    await rig.post(PATH, json={"address": "13 Example Avenue"})
+    assert names()[STAMP] == ""
+    await rig.post(PATH, json={"address": "12 Example Avenue"})
+    assert names()[STAMP] == "Example Lodge"
+    await rig.post(PATH, json={"business": ""})
+    await rig.pipeline.refresh_roads()
+    assert (names()[STAMP], names()["cleared"]) == ("", "")
+    assert rig.fake.pushes == []
+
+
 @needs_ffmpeg
 @pytest.mark.parametrize(
     ("heard", "address", "sure"),
@@ -103,7 +159,7 @@ async def test_a_place_set_once_is_kept(rig: Rig) -> None:
     call = await rig.settle()
     assert (call["key"], call["latitude"]) == (later, 40.1)
     places = await (await rig.client.get("/api/places")).json()
-    assert places == [{"name": CARE, "address": "12 Example Avenue", "calls": 2}]
+    assert places == [{"name": CARE, "address": "12 Example Avenue", "calls": 3}]
 
 
 async def test_two_corrections_at_once_both_stay(rig: Rig) -> None:

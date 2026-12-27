@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.17.0
+
+- Once the app knows the business at an address, every call there shows its name,
+  earlier ones too, whatever the room. Before, only new pages looked it up.
+- A name you type wins, and one you clear stays cleared.
+- A slow press on **Save** no longer skips the closest matches for an address that
+  isn't on the map.
+
 ## 0.16.0
 
 - **Uncoded / No EMD** is a box under the severity levels, for a medical call that
