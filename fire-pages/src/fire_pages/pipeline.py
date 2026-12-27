@@ -13,7 +13,7 @@ import re
 from typing import Any
 from urllib.parse import urlencode
 
-from .book import Book, Place, same_town
+from .book import Book, Place, address_key, same_town
 from .calls import (
     ALARM_TYPES,
     CARDS,
@@ -36,12 +36,13 @@ from .help import NO_SPEECH, needs
 from .history import History
 from .misheard import Misheard, compared
 from .overture import Addresses
-from .pages import find_repeat, missing_pages
+from .pages import find_repeat, missing_pages, place_key
 from .places import PlaceError, Places
 from .prefs import PrefsFile
 from .roads import (
     Roads,
     address_from_words,
+    addresses_in,
     match_address,
     short_type,
     sound,
@@ -50,6 +51,7 @@ from .roads import (
 from .rules import RuleBook
 from .sources import AudioSource, SourceError
 from .store import Call, Store
+from .timing import Span, speech, starts
 from .tools import to_wav
 from .words import (
     SET_WORDS,
@@ -71,6 +73,8 @@ _LOGGER = logging.getLogger(__name__)
 READY_EVENT = "fire_pages_page_ready"
 # A match this far away is a misheard address, not a call for this department.
 FARTHEST_MILES = 75
+# As many closest matches as fit a phone without scrolling.
+CLOSEST = 4
 TEXT_FIELDS = {
     "nature": "Nature of the call in a few words, e.g. 'Lift assist'.",
     "business": "Name of the business, care home, school or other building, if "
@@ -126,7 +130,14 @@ def full_address(address: str, area: str) -> str:
     """Add the department's town and state, unless the address has a town."""
     address = address.strip()
     town = area.split(",", maxsplit=1)[0].strip().lower()
-    if not address or not area or (town and town in address.lower()):
+    state = area.rpartition(",")[2].strip().lower()
+    given = address.rpartition(",")[2].strip().lower()
+    if (
+        not address
+        or not area
+        or (town and town in address.lower())
+        or ("," in area and given == state)
+    ):
         return address
     return f"{address}, {area}"
 
@@ -139,6 +150,13 @@ def maps_url(address: str, area: str, point: tuple[float, float] | None = None) 
     return "https://www.google.com/maps/search/?" + urlencode(
         {"api": "1", "query": query}
     )
+
+
+def _from_census(text: str) -> str:
+    """'12 N EXAMPLE ST, SPRINGFIELD, IL, 62701' -> '12 N Example St, Springfield, IL'."""
+    street, town, state, *_ = [*(part.strip() for part in text.split(",")), "", ""]
+    road = " ".join(word.capitalize() for word in street.split())
+    return ", ".join(part for part in (road, town.title(), state) if part)
 
 
 def clock(paged_at: str) -> str:
@@ -186,6 +204,8 @@ class Pipeline:
         self.misheard = Misheard(store.root.parent / "misheard.json")
         self.home: tuple[float, float] | None = None
         self._tasks: dict[str, asyncio.Task[None]] = {}
+        # The recording that is open on the page, so each fix needn't read it again.
+        self._speech: tuple[str, list[Span]] = ("", [])
         # Old pages take turns; a new page never waits for them.
         self._turn = asyncio.Lock()
 
@@ -329,10 +349,73 @@ class Pipeline:
         if place and place.by_hand:
             return place.point
         if self.settings.look_up_addresses:
-            point = self.addresses.find(address, self.settings.area)
+            area = self.settings.area
+            point = self.addresses.find(address, area)
             if point:
                 return point
+            if place is None and (over := self.addresses.over_the_line(address, area)):
+                return over[0]
         return place.point if place else None
+
+    async def _point(self, call: Call, address: str) -> tuple[float, float] | None:
+        """Look an address up everywhere: past calls, the saved lists, the Census."""
+        point = self._listed_point(self.book(call), address)
+        if point is None and address and self.settings.look_up_addresses:
+            point = await self.places.find(full_address(address, self.settings.area))
+        home = await self.read_home()
+        if point and home and miles(home, point) > FARTHEST_MILES:
+            return None
+        return point
+
+    async def look_up(self, call: Call, address: str) -> dict[str, Any]:
+        """Say where an address is, or what comes closest. Nothing is saved."""
+        area = self.settings.area
+        off = not self.settings.look_up_addresses
+        failed = False
+        point = None
+        if (
+            "point" in call.corrected
+            and call.latitude is not None
+            and call.longitude is not None
+            and address_key(address, area) == address_key(call.address, area)
+        ):
+            # Set by hand, and only the wording of the address is different.
+            point = call.latitude, call.longitude
+        else:
+            try:
+                point = await self._point(call, address)
+            except PlaceError as err:
+                _LOGGER.warning("Address lookup failed: %s", err)
+                failed = True
+        home = await self.read_home()
+
+        def place(at: tuple[float, float]) -> dict[str, Any]:
+            away = round(miles(home, at), 2) if home else None
+            return {"point": list(at), "miles": away}
+
+        if point:
+            return {"found": place(point), "failed": False, "off": off, "closest": []}
+        near = [] if off else self.addresses.near(address, area)
+        if not off and not failed and not any(same for *_, same in near):
+            # Several answers are no answer, but one of them is likely right.
+            try:
+                several = await self.places.search(full_address(address, area))
+            except PlaceError:
+                several = []
+            near = [
+                *((_from_census(text), at, True) for text, at in several if text),
+                *near,
+            ]
+        return {
+            "found": None,
+            "failed": failed,
+            "off": off,
+            "closest": [
+                {"address": text, "same": same, **place(at)}
+                for text, at, same in near
+                if not home or miles(home, at) <= FARTHEST_MILES
+            ][:CLOSEST],
+        }
 
     def catch_up(self) -> None:
         """Ask the AI about saved calls that are blank or have no MPDS card."""
@@ -635,6 +718,26 @@ class Pipeline:
             found.append(asdict(piece) | {"options": list(dict.fromkeys(options))[:3]})
         return found
 
+    async def times(self, call: Call) -> list[float]:
+        """Return about when each piece of the transcript was said, in seconds.
+
+        Nothing when the recording is gone or has no speech in it.
+        """
+        path = self.store.audio(call.key)
+        if path is None:
+            return []
+        if self._speech[0] != call.key:
+            wav = await to_wav(await asyncio.to_thread(path.read_bytes))
+            self._speech = call.key, await asyncio.to_thread(speech, wav)
+        words: list[str] = []
+        first = []
+        for piece in self.pieces(call):
+            first.append(len(words))
+            words += piece.heard.split()
+        found = starts(words, self._speech[1])
+        # Words that were added come with the one after them.
+        return [found[min(at, len(found) - 1)] for at in first] if found else []
+
     def _edit(self, call: Call, pieces: list[Piece]) -> None:
         """Save pieces changed by the user, and learn from them."""
         if "transcript" not in call.corrected:
@@ -669,7 +772,36 @@ class Pipeline:
         if text != " ".join(call.transcript.split()):
             self._edit(call, rewritten(self.pieces(call), text))
 
-    def fix_word(self, call: Call, start: int, end: int, was: str, text: str) -> None:
+    def _follow(self, call: Call, before: str) -> None:
+        """Take over an address that was fixed in the transcript.
+
+        ``before`` is the transcript as it was. Only the address that the call
+        has follows, and a place set on the map by hand stays.
+        """
+        if "point" in call.corrected:
+            return
+        old, new = (
+            Counter(place_key(found)[:2] for found in addresses_in(text))
+            for text in (before, call.transcript)
+        )
+        gone, came = old - new, new - old
+        had = {place_key(text)[:2] for text in (call.address, call.address_heard)}
+        if len(came) != 1 or (call.address and not had & gone.keys()):
+            return
+        [fixed] = came
+        if place_key(call.address)[:2] != fixed:
+            call.corrected.setdefault("address", call.address)
+            call.address = next(
+                found
+                for found in addresses_in(call.transcript)
+                if place_key(found)[:2] == fixed
+            )
+            call.checked = [name for name in call.checked if name != "place"]
+        call.address_sure, call.address_heard = True, ""
+
+    async def fix_word(
+        self, call: Call, start: int, end: int, was: str, text: str
+    ) -> None:
         """Fix, confirm or remove the words from ``start`` to ``end``."""
         pieces = self.pieces(call)
         if not 0 <= start < end <= len(pieces) or joined(pieces[start:end]) != was:
@@ -677,7 +809,13 @@ class Pipeline:
         fixed = swap(pieces, start, end, text, "you")
         if not joined(fixed):
             raise SourceError("The transcript can't be empty.")
+        transcript = call.transcript
+        said = call.address, call.address_sure
         self._edit(call, fixed)
+        self._follow(call, transcript)
+        if (call.address, call.address_sure) != said:
+            await self.locate(call)
+            self._link_repeat(call)
         self.store.save(call)
 
     def reset_words(self, call: Call) -> None:
@@ -723,14 +861,11 @@ class Pipeline:
         """Place the call on the map and work out the risk to home."""
         if "point" not in call.corrected:
             call.latitude = call.longitude = None
-            point = self._listed_point(self.book(call), call.address)
-            if point is None and call.address and self.settings.look_up_addresses:
-                try:
-                    point = await self.places.find(
-                        full_address(call.address, self.settings.area)
-                    )
-                except PlaceError as err:
-                    _LOGGER.warning("Address lookup failed: %s", err)
+            try:
+                point = await self._point(call, call.address)
+            except PlaceError as err:
+                _LOGGER.warning("Address lookup failed: %s", err)
+                point = None
             if point is not None:
                 call.latitude, call.longitude = point
         await self._assess(call)
@@ -751,9 +886,12 @@ class Pipeline:
         )
         if point and home is None:
             call.risk_reason = "Home Assistant's home location couldn't be read."
-        call.maps_url = maps_url(
-            call.address, self.settings.area, point if by_hand else None
-        )
+        address, area = call.address, self.settings.area
+        # Google Maps needs the town that the post office uses.
+        if not by_hand and (over := self.addresses.over_the_line(address, area)):
+            address = f"{address.partition(',')[0]}, {over[1].title()},"
+            address += area.partition(",")[2]
+        call.maps_url = maps_url(address, area, point if by_hand else None)
 
     async def read_home(self) -> tuple[float, float] | None:
         """Home Assistant's own location, kept once read."""
@@ -766,6 +904,14 @@ class Pipeline:
                 _LOGGER.warning("Couldn't read the home location")
         return self.home
 
+    def _moved(self, call: Call, before: str) -> None:
+        """Forget what was said about the place of the address before."""
+        self._learn(call)
+        call.checked = [name for name in call.checked if name != "place"]
+        area = self.settings.area
+        if address_key(call.address, area) != address_key(before, area):
+            call.corrected.pop("point", None)
+
     async def correct(self, call: Call, changes: Mapping[str, Any]) -> None:
         """Apply corrections and work everything else out again.
 
@@ -775,14 +921,18 @@ class Pipeline:
         questions that were put to the user, and ``reviewed`` when the user is
         done with the call.
         """
-        call.checked = sorted({*call.checked, *changes.get("checked", ())})
+        address, checked = call.address, set(changes.get("checked", ()))
         call.reviewed = call.reviewed or changes.get("reviewed", False)
         if "room" in changes:
             changes = {**changes, "room": tidy_room(changes["room"])}
         if "transcript" in changes:
+            transcript = call.transcript
             self._retype(call, changes["transcript"])
-            changes = {k: v for k, v in changes.items() if k != "transcript"}
-        address = call.address
+            self._follow(call, transcript)
+            # The form still has the address from before the fix.
+            stale = {"transcript"}
+            stale |= {"address"} if changes.get("address") == address else set()
+            changes = {k: v for k, v in changes.items() if k not in stale}
         for name in CORRECTABLE:
             if name in changes and changes[name] != getattr(call, name):
                 call.corrected.setdefault(name, getattr(call, name))
@@ -793,7 +943,8 @@ class Pipeline:
             call.corrected.setdefault("address", call.address_heard or call.address)
             call.address_sure, call.address_heard = True, ""
         if call.address != address:
-            self._learn(call)
+            self._moved(call, address)
+        call.checked = sorted({*call.checked, *checked})
         # Filled in by ear, a page the app couldn't hear is a call like any other.
         if call.error == NO_SPEECH and (call.address or call.nature):
             call.status, call.error = "done", ""
@@ -803,7 +954,7 @@ class Pipeline:
             else:
                 call.corrected.setdefault("point", [call.latitude, call.longitude])
                 call.latitude, call.longitude = changes["point"]
-        if changes.keys() - {
+        if call.address != address or changes.keys() - {
             "severity",
             "alarm_type",
             "age",

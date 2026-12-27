@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.15.0
+
+**A corrected address goes on the map right away.**
+
+- **Correct** looks an address up as soon as you change it, and shows the result
+  and the map right below it, before you save.
+- When an address isn't on the map, the page says so and offers the closest
+  matches. Tap one, tap the map, or save without a place.
+- A road that runs on past the town line is followed. Address lists go by post
+  office, so houses in your own area can be listed under the next town. Calls
+  you corrected before are placed too, and keep your wording.
+- Fixing the call's address in the transcript now fixes the address as well.
+- **Play near here** starts at the right spot. It skips the tones and silence
+  in a recording and uses the pauses to find each sentence.
+
 ## 0.14.2
 
 - A call card mentions your home only when there is a possible risk to it.

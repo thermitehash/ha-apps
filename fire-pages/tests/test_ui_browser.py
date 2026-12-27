@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from fire_pages.overture import box_around
 from fire_pages.pipeline import maps_url
 from fire_pages.prefs import Prefs
 from fire_pages.store import Call
@@ -722,4 +723,110 @@ async def test_tap_to_fix(  # noqa: PLR0915 - one walk from a fix to the next pa
         await shoot("misheard")
         await listed.first.get_by_role("button").click()
         await listed.nth(before - 1).wait_for(state="detached")
+        await browser.close()
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+async def test_look_up_address(  # noqa: PLR0915 - one walk over every answer
+    rig: Rig, scheme: str
+) -> None:
+    """A changed address is looked up before the page closes."""
+    rig.fake.points = []
+    rig.pipeline.addresses._save(
+        box_around((40.0, -89.0)),
+        [
+            ["400 Test Rd", ["Springfield"], 40.02, -89.0],
+            ["420 Test Rd", ["Springfield"], 40.021, -89.0],
+            ["7 N Example St", ["Springfield"], 40.03, -89.0],
+            ["7 S Example St", ["Springfield"], 40.031, -89.0],
+        ],
+        [],
+    )
+    store = rig.pipeline.store
+    store.save(
+        Call(
+            STAMP,
+            "2026-01-02T15:30:45",
+            "test",
+            status="done",
+            kind="medical",
+            nature="Falls",
+            severity="Alpha",
+            transcript="Falls at 400 Tess Rd.",
+            address="400 Tess Rd",
+            address_sure=True,
+            reviewed=True,
+            checked=["place"],
+        )
+    )
+    async with playwright.async_playwright() as p:
+        browser = await p.chromium.launch(
+            executable_path=os.environ.get("FIRE_PAGES_CHROMIUM")
+        )
+        page = await browser.new_page(
+            viewport={"width": 390, "height": 844},
+            color_scheme=scheme,
+            device_scale_factor=2,
+        )
+        page.set_default_timeout(8000)
+
+        async def shoot(name: str) -> None:
+            assert await page.evaluate("document.body.scrollWidth <= innerWidth")
+            if SHOTS:
+                await status.scroll_into_view_if_needed()
+                await page.screenshot(path=f"{SHOTS}/{name}-{scheme}.png")
+
+        url = f"{rig.client.make_url('/')}#correct-{STAMP}"
+        await page.goto(url)
+        address = page.get_by_label("Address", exact=True)
+        status = page.locator(".spot")
+        closest = page.locator(".closest button")
+
+        # A word fixed in the transcript reaches the address and the map.
+        await page.locator(".words").get_by_role("button", name="Tess").click()
+        await page.get_by_label("What was said").fill("Test")
+        await page.get_by_label("What was said").press("Enter")
+        await page.get_by_text("On the map").wait_for()
+        assert await address.input_value() == "400 Test Rd"
+        await shoot("look-up-found")
+
+        # Two places fit, so Save first shows both. One tap settles it.
+        await address.fill("7 Example St")
+        await page.get_by_role("button", name="Save", exact=True).click()
+        await page.get_by_text("could be more than one place").wait_for()
+        await closest.nth(1).wait_for()
+        assert await page.get_by_role("button", name="Save without a place").count()
+        await shoot("look-up-several")
+        await closest.first.click()
+        assert await address.input_value() == "7 N Example St"
+
+        # Another number is only a landmark: the address stays.
+        await address.fill("410 Test Rd")
+        await address.press("Tab")
+        await page.get_by_text("isn't on the map").wait_for()
+        await shoot("look-up-near")
+        await closest.first.click()
+        await page.get_by_text("Set to near 400 Test Rd").wait_for()
+        await page.get_by_role("button", name="Save", exact=True).click()
+        await page.get_by_role("heading", name="Correct this call").wait_for(
+            state="detached"
+        )
+        saved = store.get(STAMP)
+        assert saved is not None
+        assert (saved.address, saved.latitude) == ("410 Test Rd", 40.02)
+
+        # An address that nothing is close to can still be saved, on the second tap.
+        await page.goto(url)
+        await page.reload()
+        await address.fill("1 Nowhere Rd")
+        await page.get_by_role("button", name="Save", exact=True).click()
+        await page.get_by_role("button", name="Save without a place").click()
+        await page.get_by_role("heading", name="Correct this call").wait_for(
+            state="detached"
+        )
+        saved = store.get(STAMP)
+        assert saved is not None
+        assert (saved.address, saved.latitude) == ("1 Nowhere Rd", None)
+        assert rig.pipeline.needs(saved) == []
+        assert not rig.fake.pushes
         await browser.close()

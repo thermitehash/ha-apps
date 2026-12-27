@@ -221,3 +221,21 @@
 6. **Calls from before this version are only marked, never corrected.** The first
    start learns from the corrections already made in them.
 7. **A removed entry stays removed** until the same fix is made in another call.
+
+## 0.15.0
+
+1. **A road is followed over the town line only from houses in town.** Without
+   that, "6 Main Street" missing from the list here would land in the next town.
+   A mile is the limit, and a town that was said is always believed.
+2. **Nothing close is ever chosen by the app.** Closest matches are only offered,
+   because a guess must not decide the risk to home.
+3. **A neighbor's house lends its spot, not its number**, so the address stays
+   what was said.
+4. **Save waits once when an address isn't found.** The second tap saves it
+   without a place, and the app doesn't ask again until the address changes.
+5. **A spot set by hand belongs to its address.** Another address drops it.
+6. **An address fixed in the transcript counts as confirmed**, but only the one
+   the call has. Other addresses in the text change nothing.
+7. **Word times are worked out from the recording's pauses.** The speech service
+   gives none, and a model that does needs far more memory than the app may
+   take. Playing starts 1.5 seconds early to make up for what is left.

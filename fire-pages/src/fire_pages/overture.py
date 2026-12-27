@@ -33,7 +33,7 @@ import aiohttp
 
 from .calls import ROOM, miles
 from .pages import place_key
-from .roads import AGENT, RADIUS_METERS, town_name
+from .roads import AGENT, RADIUS_METERS, sound, town_name
 
 _LOGGER = logging.getLogger(__name__)
 URL = "https://overturemaps-us-west-2.s3.amazonaws.com"
@@ -41,6 +41,10 @@ MAX_AGE = 30 * 86400
 RETRY_AFTER = 86400
 # One building can be listed once per unit; farther apart is another place.
 ONE_PLACE_MILES = 0.2
+# How far a road is followed past the last house that is listed in town.
+OVER_THE_LINE_MILES = 1
+# House numbers this close may be next door.
+NEXT_DOOR = 100
 # Overture's own estimate that a business exists.
 MIN_CONFIDENCE = 0.6
 # Reading takes about 110 MB for a few minutes. Below this, wait for an hour.
@@ -187,10 +191,7 @@ class Addresses:
         A side or type left out on either side still fits, as long as all that
         fits is one place. The number, name and town must be the same.
         """
-        street, _, town = ROOM.sub("", address).partition(",")
-        number, name, side, kind = place_key(street)
-        home = area.partition(",")[0]
-        town = town_name(town.strip(" ,").partition(",")[0] or home)
+        number, name, side, kind, town = _parts(address, area)
         if not number or not name:
             return None
         rows = self._ask(
@@ -198,13 +199,74 @@ class Addresses:
             " WHERE number = ? AND name = ? AND town = ?",
             (number, name, town),
         )
-        for at, said in enumerate((side, kind)):
-            exact = [row for row in rows if row[at] == said]
-            rows = exact or [row for row in rows if not said or not row[at]]
-        # 7 North and 7 South Example St are two places, however close.
-        if len({row[:2] for row in rows}) != 1:
+        return _one(_fitting(rows, side, kind))
+
+    def over_the_line(self, address: str, area: str) -> tuple[Point, str] | None:
+        """Return the place and town of a home-town address listed next door.
+
+        Lists go by post office, so a road can change towns halfway through the
+        department's own area. The road must run on from houses in town: a road
+        that only has the same name is another place.
+        """
+        number, name, side, kind, town = _parts(address, area)
+        if not number or not name or town != town_name(area.partition(",")[0]):
             return None
-        return _middle([(row[2], row[3]) for row in rows])
+        rows = self._ask(
+            "SELECT side, kind, lat, lon, number, town FROM address WHERE name = ?",
+            (name,),
+        )
+        there = [row for row in rows if row[4] == number]
+        if any(row[5] == town for row in there):
+            return None
+        there = _fitting(there, side, kind)
+        point = _one(there)
+        if point is None or not any(
+            row[5] == town
+            and row[1] == there[0][1]
+            and miles(point, (row[2], row[3])) <= OVER_THE_LINE_MILES
+            for row in rows
+        ):
+            return None
+        return point, min(row[5] for row in there)
+
+    def near(self, address: str, area: str) -> list[tuple[str, Point, bool]]:
+        """Return the closest matches, the best first: address, place, same number.
+
+        First this number on a road of that name or sound, on any side and in
+        any town, then the nearest numbers on the road itself.
+        """
+        number, name, _, _, town = _parts(address, area)
+        if not number or not name:
+            return []
+        names = [
+            other
+            for (other,) in self._ask("SELECT DISTINCT name FROM address")
+            if other == name or (sound(name) and sound(other) == sound(name))
+        ]
+        rows = self._ask(
+            "SELECT number, name, side, kind, town, lat, lon FROM address"
+            f" WHERE name IN ({','.join('?' * len(names))})",
+            tuple(names),
+        )
+        home, _, state = area.partition(",")
+        places: dict[tuple[str, ...], list[Point]] = {}
+        for *key, lat, lon in rows:
+            places.setdefault(tuple(key), []).append((lat, lon))
+        ranked = []
+        for key, points in places.items():
+            other = key[0]
+            same = other == number
+            apart = abs(_digits(other) - _digits(number))
+            point = _middle(points)
+            if point is None or not (same or (key[1] == name and apart <= NEXT_DOOR)):
+                continue
+            rank = (not same, key[1] != name, key[4] != town, apart)
+            ranked.append((rank, _written(key, home, state), point, same))
+        found: dict[Point, tuple[str, Point, bool]] = {}
+        # One building is listed under its post office and its township.
+        for _, text, point, same in sorted(ranked):
+            found.setdefault(point, (text, point, same))
+        return list(found.values())
 
     def businesses(self) -> list[dict[str, Any]]:
         """Named places near home: name, address, town, lat and lon if known."""
@@ -330,6 +392,43 @@ async def _run(url: str, kind: str, box: Box) -> tuple[int | None, bytes]:
         if process.returncode is None:
             process.kill()
     return process.returncode, out
+
+
+def _parts(address: str, area: str) -> tuple[str, str, str, str, str]:
+    """Return number, name, side, type and town; without a town it's home's."""
+    street, _, town = ROOM.sub("", address).partition(",")
+    town = town.strip(" ,").partition(",")[0] or area.partition(",")[0]
+    return *place_key(street), town_name(town)
+
+
+def _fitting(rows: list[Any], side: str, kind: str) -> list[Any]:
+    """Keep rows with this side and type, or that say nothing against them."""
+    for at, said in enumerate((side, kind)):
+        exact = [row for row in rows if row[at] == said]
+        rows = exact or [row for row in rows if not said or not row[at]]
+    return rows
+
+
+def _one(rows: list[Any]) -> Point | None:
+    """Return where these rows are, if they are one place."""
+    # 7 North and 7 South Example St are two places, however close.
+    if len({row[:2] for row in rows}) != 1:
+        return None
+    return _middle([(row[2], row[3]) for row in rows])
+
+
+def _digits(number: str) -> int:
+    found = re.match(r"\d+", number)
+    return int(found[0]) if found else 0
+
+
+def _written(key: tuple[str, ...], home: str, state: str) -> str:
+    """Write a listed address out, with its town when that isn't home's."""
+    number, name, side, kind, town = key
+    road = " ".join(word.capitalize() for word in (side, *name.split(), kind) if word)
+    if town == town_name(home):
+        return f"{number} {road}"
+    return f"{number} {road}, {town.title()},{state}"
 
 
 def _middle(points: list[Point]) -> Point | None:

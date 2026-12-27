@@ -49,8 +49,12 @@ _ADDRESS = re.compile(
 
 def address_from_words(transcript: str) -> str:
     """Return the first thing in a transcript that looks like a street address."""
-    found = _ADDRESS.search(transcript)
-    return found[0] if found else ""
+    return next(iter(addresses_in(transcript)), "")
+
+
+def addresses_in(transcript: str) -> list[str]:
+    """Return everything in a transcript that looks like a street address."""
+    return _ADDRESS.findall(transcript)
 
 
 def town_name(text: str) -> str:
