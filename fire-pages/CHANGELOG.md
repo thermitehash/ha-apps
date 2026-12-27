@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.1
+
+- The dashboard card's editor has a **Map zoom** slider, from the street to the
+  whole area, while its map is on.
+
 ## 0.10.0
 
 **A dashboard card for the latest call.**

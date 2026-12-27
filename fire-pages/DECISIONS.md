@@ -160,3 +160,8 @@
 5. **The app adds the card's code to the dashboard resources, never the card to
    a dashboard.** The code is stored inline, so the app needs no access to Home
    Assistant's config folder.
+
+## 0.10.1
+
+1. **The card's map zoom is a slider from 10 to 18, 15 to start with**, the zoom
+   0.10.0 always used. Each card has its own.
