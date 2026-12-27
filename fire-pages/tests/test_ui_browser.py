@@ -819,7 +819,12 @@ async def test_look_up_address(  # noqa: PLR0915 - one walk over every answer
         await page.goto(url)
         await page.reload()
         await address.fill("1 Nowhere Rd")
-        await page.get_by_role("button", name="Save", exact=True).click()
+        # However slow the press, the answer shows first and nothing is saved.
+        await page.get_by_role("button", name="Save", exact=True).click(delay=600)
+        await page.wait_for_timeout(300)
+        waiting = store.get(STAMP)
+        assert waiting is not None
+        assert waiting.address == "410 Test Rd"
         await page.get_by_role("button", name="Save without a place").click()
         await page.get_by_role("heading", name="Correct this call").wait_for(
             state="detached"
