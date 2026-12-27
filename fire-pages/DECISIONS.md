@@ -43,6 +43,8 @@
    History list is the time in the recording's name. Both readings of the
    picture must agree and the PAGE AUDIO row must fit, or the page is left out
    and named. The app never tries nearby seconds.
+   Page numbers count down the list, so a number that goes up means a date
+   heading was missed, and the rows after it aren't used without their date.
 2. **Old pages from a list don't alert** (over 30 minutes), so filling in last
    week can't set off a critical alert. A single alert you send still does.
 3. **Old pages run one at a time**, to stay light on Home Assistant and on the

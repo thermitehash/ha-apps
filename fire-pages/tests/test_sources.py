@@ -86,11 +86,11 @@ PAGE CALL #3
 PAGE AUDIO #2 15:31:20
 PAGE CALL #2 15:30:45
 
-PAGE AUDIO #1
+PAGE AUDIO #5
 
 00:00:20
 December 31
-PAGE CALL #1
+PAGE CALL #5
 23:59:50
 PAGE AUDIO #4
 09:00:40
@@ -108,8 +108,8 @@ def read(*texts: str, today: date = TODAY) -> tuple[list[str], list[str]]:
 def test_history_list() -> None:
     assert looks_like_history(HISTORY)
     assert not looks_like_history(WRAPPED)
-    pages, unread = read(HISTORY.replace("PAGE AUDIO #1\n\n00:00:20\n", ""))
-    assert pages == ["1:12312025235950", "2:01022026153045", "3:01022026160000"]
+    pages, unread = read(HISTORY.replace("PAGE AUDIO #5\n\n00:00:20\n", ""))
+    assert pages == ["5:12312025235950", "2:01022026153045", "3:01022026160000"]
     assert unread == ["page 4 on Dec 31"]  # its PAGE CALL row isn't in the picture
 
 
@@ -138,6 +138,24 @@ def test_history_readings_add_up() -> None:
 
 
 def test_history_dates() -> None:
-    assert read("PAGE CALL #2 15:30:45") == ([], ["page 2 (no date in the picture)"])
+    assert read("PAGE CALL #2 15:30:45") == ([], ["page 2 (no clear date)"])
     assert read("February 30\nPAGE CALL #2 15:30:45")[0] == []
     assert read("January 4\nPAGE CALL #2 15:30:45")[0] == ["2:01042025153045"]
+
+
+def test_history_missed_date_heading() -> None:
+    dated = """January 2
+PAGE CALL #2 15:30:45
+PAGE CALL #1 08:10:00
+January 1
+PAGE CALL #4 18:20:00"""
+    missed = dated.replace("January 1", "Januarv l")
+    pages = ["4:01012026182000", "1:01022026081000", "2:01022026153045"]
+    assert read(dated, missed) == (pages, [])
+    assert read(missed, dated.replace("January 2", "")) == (pages, [])
+    # Never put on the wrong day, which would be another recording's name.
+    assert read(missed) == (pages[1:], ["page 4 (no clear date)"])
+    # Two readings that disagree on the day.
+    one = "January 2\nPAGE CALL #2 15:30:45"
+    pages, unread = read(one, one.replace("y 2", "y 1"))
+    assert (pages, unread) == ([], ["page 2 on Jan 2", "page 2 on Jan 1"])

@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import asyncio
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time as clock, timedelta
 import re
 from typing import Protocol
 
@@ -180,44 +180,73 @@ def parse_history(
     """
     if not folder:
         raise SourceError("Set your department folder in the app's Configuration tab.")
+    readings = {reading for text in texts for reading in _rows(text, today)}
+    dates = defaultdict(set)  # one row can't be on two days
+    for day, row, number, time in readings:
+        if day and time:
+            dates[row, number, time].add(day)
     # (day, number) -> row -> the times read for it.
-    found: dict[tuple[date | None, int], dict[str, set[datetime]]] = defaultdict(
+    found: dict[tuple[date, int], dict[str, set[datetime]]] = defaultdict(
         lambda: defaultdict(set)
     )
-    for text in texts:
-        day: date | None = None
-        for m in _HISTORY.finditer(text):
-            if m["month"]:
-                day = _latest(m["month"], int(m["day"]), today)
-                continue
-            times = found[day, int(m["number"])][m["row"].upper()]
-            if day and m["time"]:
-                try:
-                    times.add(datetime.fromisoformat(f"{day} {m['time']}"))
-                except ValueError:
-                    continue
+    undated = set()
+    for day, row, number, time in readings:
+        if day is None:
+            if (row, number, time) not in dates:
+                undated.add(number)
+            continue
+        times = found[day, number][row]
+        if time and len(dates[row, number, time]) == 1:
+            times.add(datetime.combine(day, time))
     pages, unread = [], []
-    for (day, number), rows in found.items():
+    for (day, number), rows in sorted(found.items(), reverse=True):
         calls, audios = rows.get("CALL", set()), rows.get("AUDIO")
-        if day and not calls and audios:
+        if not calls and audios:
             # Paged just before midnight, with the audio alert just after it.
             before = found.get((day - timedelta(days=1), number), {})
             if any(_fits(c, a) for c in before.get("CALL", ()) for a in audios):
                 continue
         call = next(iter(calls)) if len(calls) == 1 else None
-        if call and (
-            audios is None or (audios and all(_fits(call, a) for a in audios))
-        ):
+        fits = audios is None or (audios and all(_fits(call, a) for a in audios))
+        if call and fits:
             stamp = call.strftime(STAMP_FORMAT)
             pages.append(FtrPage(folder, stamp, number, listed=True))
         else:
-            where = f" on {day:%b} {day.day}" if day else " (no date in the picture)"
-            unread.append(f"page {number}{where}")
+            unread.append(f"page {number} on {day:%b} {day.day}")
+    # A reading that missed the date doesn't matter if another one got the row.
+    undated -= {number for _, number in found}
+    unread += [f"page {number} (no clear date)" for number in sorted(undated)]
     return sorted(pages, key=lambda page: page.paged_at), unread
 
 
-def _fits(call: datetime, audio: datetime) -> bool:
-    return timedelta(0) <= audio - call <= AUDIO_WITHIN
+def _rows(
+    text: str, today: date
+) -> Iterator[tuple[date | None, str, int, clock | None]]:
+    """Yield each row of one reading: its day, CALL or AUDIO, number and time.
+
+    The list runs newest first, so a number that goes up means a date heading
+    was missed. The rows after it have no known day.
+    """
+    day: date | None = None
+    last = (1000, 0)
+    for m in _HISTORY.finditer(text):
+        if m["month"]:
+            day, last = _latest(m["month"], int(m["day"]), today), (1000, 0)
+            continue
+        row, number = m["row"].upper(), int(m["number"])
+        place = (number, int(row == "AUDIO"))
+        if place >= last:
+            day = None
+        last = place
+        try:
+            time = clock.fromisoformat(m["time"]) if m["time"] else None
+        except ValueError:
+            time = None
+        yield day, row, number, time
+
+
+def _fits(call: datetime | None, audio: datetime) -> bool:
+    return call is not None and timedelta(0) <= audio - call <= AUDIO_WITHIN
 
 
 class FtrLinkSource:
