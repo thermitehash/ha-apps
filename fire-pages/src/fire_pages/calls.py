@@ -305,14 +305,3 @@ def home_risk(kind: str, distance: float | None, *, sure: bool) -> tuple[str, st
     if not sure:
         return "unknown", f"The address may be misheard. As heard, it is {where}."
     return "none", here
-
-
-def risk_worth_showing(kind: str, risk: str) -> bool:
-    """Whether a call's card says anything about home.
-
-    No risk isn't worth a line. A call that can't be judged is, unless its kind
-    is never a risk, so a missing line never hides a doubt.
-    """
-    if risk == "unknown":
-        return kind == "unknown" or kind in REACH
-    return risk != "none"

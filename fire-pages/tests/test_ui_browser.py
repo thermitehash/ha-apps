@@ -496,8 +496,8 @@ async def test_repeat_patient(rig: Rig, scheme: str) -> None:
         await browser.close()
 
 
-async def test_risk_line(rig: Rig) -> None:
-    """A risk, and one that can't be judged, still show."""
+async def test_risk_and_place(rig: Rig) -> None:
+    """Only a possible risk shows. A call that isn't on the map says so."""
     for kind, risk in (
         ("grass_fire", "high"),
         ("structure_fire", "unknown"),
@@ -506,7 +506,14 @@ async def test_risk_line(rig: Rig) -> None:
     ):
         rig.pipeline.store.save(
             Call(
-                kind, "2026-01-02T15:30:45", "test", status="done", kind=kind, risk=risk
+                kind,
+                "2026-01-02T15:30:45",
+                "test",
+                status="done",
+                kind=kind,
+                risk=risk,
+                address="5 Test Road" if kind == "medical" else "",
+                maps_url="https://maps.test" if kind == "medical" else "",
             )
         )
     async with playwright.async_playwright() as p:
@@ -517,10 +524,16 @@ async def test_risk_line(rig: Rig) -> None:
         await page.goto(str(rig.client.make_url("/")))
         lines = page.locator(".risk")
         await lines.first.wait_for()
-        assert sorted(t.strip() for t in await lines.all_inner_texts()) == [
-            "Possible risk to home",
-            "Risk to home unknown",
+        assert [t.strip() for t in await lines.all_inner_texts()] == [
+            "Possible risk to home"
         ]
+        # None of these has a place; one has an address all the same.
+        unknown = page.get_by_text("Unknown location", exact=True)
+        assert await unknown.count() == 4
+        assert await page.get_by_role("link", name="Map: 5 Test Road").count() == 1
+        if SHOTS:
+            await page.set_viewport_size({"width": 390, "height": 1700})
+            await page.screenshot(path=f"{SHOTS}/unknown.png")
         await browser.close()
 
 

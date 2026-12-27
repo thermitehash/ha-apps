@@ -2,8 +2,9 @@
 
 ## 0.14.2
 
-- A call card says nothing about home when there is no risk. The line stays for a
-  possible risk, and for a fire, gas or lines call that can't be placed or judged.
+- A call card mentions your home only when there is a possible risk to it.
+- A call that can't be placed on the map says "Unknown location", also on the
+  dashboard card.
 
 ## 0.14.1
 
