@@ -65,3 +65,21 @@
    is in the transcript, and two different levels leave it unset. Lift assists
    count as medical.
 5. **An address found by pattern in the transcript is always doubtful.**
+
+## 0.5.0
+
+1. **Suggestions come from saved calls**, not a separate address book, so a
+   corrected or deleted call changes them too. Only addresses nobody doubts
+   count.
+2. **Named places come with the monthly road list** from OpenStreetMap. Still
+   only home's rounded coordinates are sent. Places without a town are left
+   out, because a wrong town is a wrong address.
+3. **A known business never replaces an address that was heard.** It fills in a
+   blank one, and a mismatch becomes a question. A match counts as sure,
+   because the name and the address were heard separately.
+4. **A place set by hand beats the address lookup** for the same address. The
+   number, side, type and town must all match.
+5. **Severity colors run from blue to purple** in the order of the levels. MPDS
+   has no official colors, so each level also shows its name.
+6. **Unsaved typing stays in the browser tab** (session storage) until it is
+   saved or discarded. It isn't sent anywhere.

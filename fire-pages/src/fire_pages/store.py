@@ -34,6 +34,8 @@ class Call:
     nature: str = ""
     # A medical call's level, Omega to Echo; "" when it wasn't said.
     severity: str = ""
+    # The business, facility or building named in the page.
+    business: str = ""
     address: str = ""
     address_sure: bool = False
     # What was heard, when the road was matched to a real one nearby.

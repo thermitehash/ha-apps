@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.5.0
+
+**Business names, suggestions while you type, and corrections that stay put.**
+
+- Calls have a **Business or building**, filled in when the page names one.
+- **Business** and **Address** suggest places from your past calls as you type,
+  then named places near home from OpenStreetMap. Picking one fills in both.
+- A new page that names a place the app knows gets its address. If the page
+  gives a different address, the app asks you about it.
+- A place you set on the map once is used for every call at that address,
+  including ones the address lookup can't find.
+- Severity is a color-coded bar, Omega to Echo. Tap a level to set it, tap it
+  again to clear it.
+- **I can't tell** saves what you typed instead of dropping it.
+- What you type is kept if the page reloads or you go back before saving.
+- After a save, the page says that it moved on to the next call.
+- Each corrected field shows what it was **Before**, with **Put back**.
+- Calls that the AI task once returned nothing for are tried again on start.
+
 ## 0.4.0
 
 **The app asks for help when it isn't sure, and medical calls have a severity.**

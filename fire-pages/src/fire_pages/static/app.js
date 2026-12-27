@@ -105,7 +105,8 @@ function helpBanner() {
 function card(call) {
   const url = `/api/calls/${call.key}`;
   const working = call.status === "working";
-  const rows = [["Kind", boot.kinds[call.kind].label], ["Cross streets", call.cross_streets],
+  const rows = [["Kind", boot.kinds[call.kind].label], ["Business", call.business],
+    ["Cross streets", call.cross_streets],
     ["Units", call.units], ["Details", call.details]].filter(([, value]) => value);
   const list = el("dl");
   for (const [name, value] of rows) {
@@ -113,15 +114,14 @@ function card(call) {
   }
   const done = call.status === "done";
   const severity = !working && boot.kinds[call.kind].group === "Medical"
-    && severityChoice(call, { name: "" });
-  if (severity) severity.onchange = async () => {
+    && severityBar(call, `severity-${call.key}`, async (value) => {
     severity.disabled = true;
     try {
-      await api(`${url}/correct`, { severity: severity.value });
+      await api(`${url}/correct`, { severity: value });
       $("error").textContent = "";
     } catch (err) { $("error").textContent = err.message; }
     await refresh(true);
-  };
+  });
   const corrected = Object.keys(call.corrected).length > 0;
   return el("article", { className: "card", id: `call-${call.key}` },
     el("div", { className: "muted",
@@ -135,7 +135,7 @@ function card(call) {
     call.unsure && el("p", { className: "warn", textContent: `Check: ${call.unsure}` }),
     done && el("p", { className: `risk ${call.risk}` }, risks[call.risk],
       el("span", { className: "muted", textContent: ` ${call.risk_reason}` })),
-    severity && el("label", { className: "severity" }, "Severity", severity),
+    severity,
     (done || corrected) && list,
     call.error && el("p", { className: "error", textContent: call.error }),
     call.audio && el("audio", { controls: true, preload: "none",
@@ -173,12 +173,28 @@ function repeatChoice(call) {
 
 /* One call on a page of its own, with its recording on top */
 
-function severityChoice(call, props = {}) {
-  const select = el("select", { name: "severity", ...props },
-    el("option", { value: "", textContent: "Not set" }),
-    ...boot.severities.map((value) => el("option", { value, textContent: value })));
-  select.value = call.severity;
-  return select;
+/** Omega to Echo in one row. Tapping the chosen level again clears it. */
+function severityBar(call, name, picked = () => {}) {
+  let chosen = call.severity;
+  const bar = el("div", { className: "levels" }, ...boot.severities.map((value) => {
+    const input = el("input", { type: "radio", name, value, checked: value === chosen });
+    input.onclick = () => {
+      // The form's own state may have changed since, from a kept draft.
+      chosen = input.dataset.was === "1" ? "" : value;
+      input.checked = Boolean(chosen);
+      remember();
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      picked(chosen);
+    };
+    return el("label", { className: `level ${value.toLowerCase()}` }, input,
+      el("span", { textContent: value }));
+  }));
+  const remember = () => {
+    for (const input of bar.querySelectorAll("input")) input.dataset.was = input.checked ? "1" : "";
+  };
+  remember();
+  bar.addEventListener("restored", remember);
+  return el("fieldset", { className: "severity" }, el("legend", { textContent: "Severity" }), bar);
 }
 
 function correctPage(call) {
@@ -193,7 +209,7 @@ function correctPage(call) {
   const kind = el("select", { name: "kind" }, ...Object.entries(boot.kinds)
     .map(([value, { label: textContent }]) => el("option", { value, textContent })));
   kind.value = call.kind;
-  const severity = el("label", { textContent: "Severity" }, severityChoice(call));
+  const severity = severityBar(call, "severity");
   const showSeverity = () => { severity.hidden = boot.kinds[kind.value].group !== "Medical"; };
   kind.onchange = showSeverity;
   showSeverity();
@@ -202,16 +218,28 @@ function correctPage(call) {
   let point;
   const spot = el("div", { className: "pick" });
   const unset = "point" in call.corrected && act("Use the address instead", async () => {
-    await api(`/api/calls/${call.key}/correct`, { point: null });
+    await api(`/api/calls/${call.key}/correct`, { ...typed(), point: null });
+    drafts.removeItem(call.key);
   });
   const problem = el("p", { className: "error", role: "alert" });
   const waiting = data.calls.filter((other) => other.needs.length).length;
+  const was = (name) => {
+    const before = call.corrected[name];
+    if (typeof before !== "string" || !before || before === call[name]) return "";
+    const back = el("button", { type: "button", textContent: "Put back" });
+    back.setAttribute("aria-label", `Put back ${before}`);
+    back.onclick = () => { form.elements[name].value = before; keep(); back.disabled = true; };
+    return el("div", { className: "was" }, el("span", { textContent: `Before: ${before}` }), back);
+  };
   const form = el("form", { className: "card" },
-    field("Address", "address", { need: asks.has("address") ? "address" : "address_sure" }), right,
-    field("Nature", "nature"), label("Kind", "kind", kind), severity,
-    field("Details", "details", { tag: "textarea", rows: 3 }),
-    field("Units", "units"), field("Cross streets", "cross_streets"),
-    field("Still unsure about", "unsure", { tag: "textarea", rows: 2 }),
+    suggest(field("Business or building", "business"), (place) => choose(place)), was("business"),
+    suggest(field("Address", "address",
+      { need: asks.has("address") ? "address" : "address_sure" }), (place) => choose(place)),
+    was("address"), right, field("Nature", "nature"), was("nature"), label("Kind", "kind", kind), severity,
+    field("Details", "details", { tag: "textarea", rows: 3 }), was("details"),
+    field("Units", "units"), was("units"),
+    field("Cross streets", "cross_streets"), was("cross_streets"),
+    field("Still unsure about", "unsure", { tag: "textarea", rows: 2 }), was("unsure"),
     asks.has("place") && el("span", { className: "ask", textContent: boot.needs.place }),
     el("p", { className: "muted",
       textContent: "Tap the map to set the place yourself." }), spot, unset,
@@ -226,36 +254,74 @@ function correctPage(call) {
     form.classList.add("busy");
     try {
       await api(`/api/calls/${call.key}/correct`, { ...body, checked: call.needs });
-      await finish();
+      drafts.removeItem(call.key);
+      await finish(call);
     } catch (err) {
       problem.textContent = err.message;
       form.classList.remove("busy");
     }
   };
-  form.onsubmit = (event) => {
-    event.preventDefault();
+  const typed = () => {
     const body = Object.fromEntries(new FormData(form));
     body.address_right = "address_right" in body;
+    body.severity ??= "";
     if (point) body.point = point;
-    save(body);
+    return body;
+  };
+  // A name brings its address, and an address its name. Picking one confirms it.
+  const choose = ({ name, address }) => {
+    if (name) form.elements.business.value = name;
+    form.elements.address.value = address;
+    if (right) form.elements.address_right.checked = true;
+    keep();
+  };
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    save(typed());
   };
   const cant = form.querySelector("#cant");
-  if (cant) cant.onclick = () => save({});
+  // Whatever was typed is still saved; only the question goes away.
+  if (cant) cant.onclick = () => save({ ...typed(), address_right: false });
+  const keep = () => drafts.setItem(call.key, JSON.stringify(typed()));
+  form.addEventListener("input", keep);
+  const draft = JSON.parse(drafts.getItem(call.key) || "null");
+  let restored = "";
+  if (draft) {
+    for (const [name, value] of Object.entries(draft)) {
+      const input = form.elements[name];
+      if (name === "severity") {
+        for (const level of input) level.checked = level.value === value;
+        severity.querySelector(".levels").dispatchEvent(new Event("restored"));
+      } else if (input?.type === "checkbox") input.checked = value;
+      else if (input) input.value = value;
+    }
+    point = draft.point;
+    showSeverity();
+    const discard = el("button", { type: "button", textContent: "Discard it" });
+    discard.onclick = () => { drafts.removeItem(call.key); showPage(); };
+    restored = el("div", { className: "warn" },
+      el("p", { textContent: "This is what you typed before. It isn't saved yet." }), discard);
+  }
   requestAnimationFrame(() => {
     if (!spot.isConnected) return;
-    const at = call.latitude === null ? data.home : [call.latitude, call.longitude];
+    const placed = point || (call.latitude !== null && [call.latitude, call.longitude]);
+    const at = placed || data.home;
     const map = base(spot, at);
     const mark = L.circleMarker(at || [0, 0], { radius: 9, color: "#c62828" });
-    if (call.latitude !== null) mark.addTo(map);
+    if (placed) mark.addTo(map);
     map.on("click", ({ latlng }) => {
       const spotted = latlng.wrap();
       point = [spotted.lat, spotted.lng];
       mark.setLatLng(latlng).addTo(map);
+      keep();
     });
   });
   const back = el("button", { type: "button", textContent: "‹ Calls" });
   back.onclick = leave;
-  return [back,
+  const note = justSaved && el("p", { className: "saved", role: "status", textContent:
+    `Saved ${justSaved}. This is the next page that needs help.` });
+  justSaved = "";
+  return [back, note,
     el("h1", { textContent: asks.size ? "Help with this call" : "Correct this call" }),
     el("p", { className: "muted", textContent: when(call.paged_at) + pageNumber(call)
       + (helping && waiting > 1 ? ` · ${waiting} pages to check` : "") }),
@@ -267,21 +333,69 @@ function correctPage(call) {
     call.unsure && el("p", { className: "warn", textContent: `Check: ${call.unsure}` }),
     call.address_heard && el("p", { className: "warn",
       textContent: `Heard "${call.address_heard}". Matched by sound to a road nearby.` }),
-    form].filter(Boolean);
+    restored, form].filter(Boolean);
+}
+
+/** Known businesses and addresses under a field, narrowed down while typing. */
+function suggest(label, choose) {
+  const input = label.querySelector("input");
+  const list = el("div", { className: "suggestions", hidden: true });
+  list.setAttribute("role", "group");
+  list.setAttribute("aria-label", "Suggestions");
+  const words = (text) => text.toLowerCase().replace(/[^a-z0-9 ]/g, "").split(" ").filter(Boolean);
+  const show = () => {
+    const typed = words(input.value);
+    // On an empty field, only what past calls had.
+    const fits = places.filter(({ name, address, calls }) => {
+      if (input.name === "business" && !name) return false;
+      const all = words(`${name} ${address}`);
+      return typed.length ? typed.every((word) => all.some((w) => w.startsWith(word))) : calls;
+    }).slice(0, 6);
+    list.replaceChildren(...fits.map((place) => link("", () => {
+      choose(place);
+      list.hidden = true;
+    })));
+    fits.forEach(({ name, address }, i) => list.children[i].append(
+      el("strong", { textContent: name || address }),
+      name && el("span", { className: "muted", textContent: address })));
+    list.hidden = !fits.length;
+  };
+  input.addEventListener("focus", show);
+  input.addEventListener("input", show);
+  // A tap on a suggestion must not close the list before it counts.
+  list.addEventListener("pointerdown", (event) => event.preventDefault());
+  const box = el("div", { className: "suggest" }, label, list);
+  box.addEventListener("focusout", (event) => {
+    if (!box.contains(event.relatedTarget)) list.hidden = true;
+  });
+  box.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") list.hidden = true;
+  });
+  return box;
 }
 
 const HASH = "#correct-";
-let helping = false; // going through every page that needs help
+// Typing survives a reload or a wrong tap until it is saved.
+const drafts = sessionStorage;
+let places = [];
+let justSaved = "";
+// Going through every page that needs help, also after a reload.
+let helping = drafts.getItem("helping") === "1";
 let opened = false; // opened from the list, so Back can go there
 
+function setHelping(on) {
+  helping = on;
+  drafts.setItem("helping", on ? "1" : "");
+}
+
 function open(key, help = false) {
-  helping = help;
+  setHelping(help);
   opened = true;
   location.hash = HASH + key;
 }
 
 function leave() {
-  helping = false;
+  setHelping(false);
   if (opened) history.back();
   else {
     history.replaceState(null, "", location.pathname + location.search);
@@ -291,12 +405,13 @@ function leave() {
 }
 
 /** After saving: the next page that needs help, or back to the list. */
-async function finish() {
+async function finish(saved) {
   await refresh(true, false);
   const next = helping && data.calls.find((call) => call.needs.length);
   if (!next) { leave(); return; }
   history.replaceState(null, "", HASH + next.key);
   editing = next.key;
+  justSaved = saved.page_number ? `page ${saved.page_number}` : when(saved.paged_at);
   showPage();
 }
 
@@ -544,6 +659,7 @@ function showPage() {
   $("home").hidden = Boolean(call);
   if (call) {
     $("page").replaceChildren(...correctPage(call));
+    api("/api/places").then((known) => { places = known; }).catch(() => {});
     scrollTo(0, 0);
     return;
   }

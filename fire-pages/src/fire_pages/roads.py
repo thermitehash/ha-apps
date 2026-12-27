@@ -1,6 +1,6 @@
-"""Real road names nearby, and matching a misheard name to one by sound.
+"""Real road names and businesses nearby, and matching a road by its sound.
 
-The names come from OpenStreetMap (Overpass), once a month, for the area around
+They come from OpenStreetMap (Overpass), once a month, for the area around
 home. Only home's rounded coordinates are sent, never anything about a call.
 """
 
@@ -13,6 +13,7 @@ import logging
 from pathlib import Path
 import re
 import time
+from typing import Any
 
 import aiohttp
 
@@ -113,31 +114,37 @@ def match_address(address: str, roads: Iterable[str]) -> str | None:
 
 
 class Roads:
-    """The cached list of road names around home."""
+    """The cached lists of roads and named places around home."""
 
     def __init__(self, path: Path, url: str = URL) -> None:
         """Use ``path`` as the cache; ``url`` is replaced in tests."""
         self._path = path
         self._url = url
 
-    def _cached(self) -> tuple[float, list[str]]:
+    def _cached(self) -> dict[str, Any]:
         try:
             body = json.loads(self._path.read_text(encoding="utf-8"))
-            return float(body["saved"]), [str(name) for name in body["roads"]]
-        except OSError, ValueError, KeyError, TypeError:
-            return 0.0, []
+        except OSError, ValueError:
+            return {}
+        return body if isinstance(body, dict) else {}
 
     def names(self) -> list[str]:
         """Road names near home as last downloaded; never waits for the network."""
-        return self._cached()[1]
+        return [str(name) for name in self._cached().get("roads", [])]
+
+    def businesses(self) -> list[dict[str, Any]]:
+        """Named places near home: name, address, town, lat and lon."""
+        return list(self._cached().get("places", []))
 
     async def refresh(self, home: tuple[float, float]) -> None:
         """Download the names when the list is a month old. Failing keeps it."""
         now = time.time()
-        if now - self._cached()[0] < MAX_AGE:
+        cached = self._cached()
+        # A list saved before 0.5.0 has no places.
+        if "places" in cached and now - cached.get("saved", 0) < MAX_AGE:
             return
         try:
-            fresh = await self._download(home)
+            roads, places = await self._download(home)
         except (
             aiohttp.ClientError,
             TimeoutError,
@@ -147,16 +154,20 @@ class Roads:
         ) as e:
             _LOGGER.warning("Couldn't get nearby road names: %s", type(e).__name__)
             return
-        if fresh:
+        if roads:
             self._path.write_text(
-                json.dumps({"saved": now, "roads": fresh}), encoding="utf-8"
+                json.dumps({"saved": now, "roads": roads, "places": places}),
+                encoding="utf-8",
             )
 
-    async def _download(self, home: tuple[float, float]) -> list[str]:
+    async def _download(
+        self, home: tuple[float, float]
+    ) -> tuple[list[str], list[dict[str, Any]]]:
+        near = f"(around:{RADIUS_METERS},{home[0]:.2f},{home[1]:.2f})"
         query = (
-            "[out:json][timeout:50];"
-            f"way(around:{RADIUS_METERS},{home[0]:.2f},{home[1]:.2f})[highway][name];"
-            "out tags;"
+            f"[out:json][timeout:50];way{near}[highway][name];out tags;"
+            f'nwr{near}[name]["addr:housenumber"]["addr:street"]["addr:city"];'
+            "out tags center;"
         )
         async with (
             aiohttp.ClientSession(
@@ -166,4 +177,20 @@ class Roads:
         ):
             resp.raise_for_status()
             body = await resp.json(content_type=None)
-        return sorted({e["tags"]["name"] for e in body["elements"]})
+        roads, places = set(), []
+        for element in body["elements"]:
+            tags = element["tags"]
+            if "addr:housenumber" not in tags:
+                roads.add(tags["name"])
+                continue
+            spot = element.get("center", element)
+            places.append(
+                {
+                    "name": tags["name"],
+                    "address": f"{tags['addr:housenumber']} {tags['addr:street']}",
+                    "town": tags["addr:city"],
+                    "lat": spot["lat"],
+                    "lon": spot["lon"],
+                }
+            )
+        return sorted(roads), places

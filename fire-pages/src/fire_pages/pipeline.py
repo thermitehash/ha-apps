@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Coroutine, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 import json
@@ -12,6 +12,7 @@ import re
 from typing import Any
 from urllib.parse import urlencode
 
+from .book import Book, Place, same_town
 from .calls import (
     KINDS,
     SEVERITIES,
@@ -37,6 +38,8 @@ READY_EVENT = "fire_pages_page_ready"
 FARTHEST_MILES = 75
 TEXT_FIELDS = {
     "nature": "Nature of the call in a few words, e.g. 'Lift assist'.",
+    "business": "Name of the business, care home, school or other building, if "
+    "spoken. Not a person, a fire department or an ambulance service.",
     "address": "Street address or intersection only, as spoken. No town unless spoken.",
     "cross_streets": "Cross streets, if spoken.",
     "units": "Departments and units paged, comma separated.",
@@ -167,9 +170,7 @@ class Pipeline:
         call.status, call.error = "working", ""
         self.store.save(call)
         run = self._run_in_turn if quiet else self._run
-        task = asyncio.create_task(run(call, source))
-        self._tasks[key] = task
-        task.add_done_callback(lambda _: self._tasks.pop(key, None))
+        self._track(key, run(call, source))
         return call
 
     def running(self, key: str) -> bool:
@@ -206,6 +207,65 @@ class Pipeline:
         home = await self.read_home() if self.settings.look_up_addresses else None
         if home is not None:
             await self.roads.refresh(home)
+            await self._place_known()
+
+    def book(self, call: Call | None = None) -> Book:
+        """Every place the app knows, from calls other than ``call`` and the map."""
+        area = self.settings.area
+        town, _, state = area.partition(",")
+        listed = []
+        if self.settings.look_up_addresses:
+            for item in self.roads.businesses():
+                address = item["address"]
+                if not same_town(item["town"], town):
+                    address += f", {item['town']},{state}"
+                listed.append(Place(address, item["name"], (item["lat"], item["lon"])))
+        others = [c for c in self.store.all() if call is None or c.key != call.key]
+        return Book(others, listed, area)
+
+    async def _place_known(self) -> None:
+        """Place calls the lookup didn't find, once their address is known."""
+        if await self.read_home() is None:
+            return
+        # Nothing below waits, so no correction can come in between.
+        book = self.book()
+        for call in self.store.all():
+            if (
+                call.status == "done"
+                and call.latitude is None
+                and "point" not in call.corrected
+                and not self.running(call.key)
+                and (place := book.at(call.address))
+                and place.point
+            ):
+                call.latitude, call.longitude = place.point
+                await self._assess(call)
+                self.store.save(call)
+
+    def fill_empty(self) -> None:
+        """Ask the AI again about calls it once returned nothing for."""
+        if not self.settings.ai_entity:
+            return
+        for call in self.store.all():
+            if (
+                call.status == "done"
+                and call.transcript
+                and not (call.nature or call.details or call.units)
+            ):
+                self._track(call.key, self._fill(call))
+
+    async def _fill(self, call: Call) -> None:
+        async with self._turn:
+            await self._extract(call)
+            self._match_road(call)
+            self._match_place(call)
+            await self.locate(call)
+            self.store.save(call)
+
+    def _track(self, key: str, work: Coroutine[Any, Any, None]) -> None:
+        task = asyncio.create_task(work)
+        self._tasks[key] = task
+        task.add_done_callback(lambda _: self._tasks.pop(key, None))
 
     async def stop(self) -> None:
         """Cancel running pages."""
@@ -225,6 +285,7 @@ class Pipeline:
             await self._transcribe(call, page.audio)
             await self._extract(call)
             self._match_road(call)
+            self._match_place(call)
             await self.locate(call)
             self._link_repeat(call)
             call.status = "done"
@@ -343,6 +404,19 @@ class Pipeline:
             call.address_heard, call.address = call.address, matched
             call.address_sure = False
 
+    def _match_place(self, call: Call) -> None:
+        """Use a known business to fill in, back up or question the address."""
+        book = self.book(call)
+        known = book.address_of(call.business)
+        if known and not {"address", "point"} & call.corrected.keys():
+            if not call.address:
+                call.address, call.address_sure = known, False
+            else:
+                # Name and address were heard apart, so agreeing settles it.
+                call.address_sure = book.same(known, call.address)
+        if not call.business and "business" not in call.corrected:
+            call.business = book.business_at(call.address)
+
     def _link_repeat(self, call: Call) -> None:
         """Join a repeat page to its call, unless that was set by hand."""
         calls = self.store.all()
@@ -365,7 +439,10 @@ class Pipeline:
         """Place the call on the map and work out the risk to home."""
         if "point" not in call.corrected:
             call.latitude = call.longitude = None
-            if call.address and self.settings.look_up_addresses:
+            known = self.book(call).at(call.address)
+            if known and known.by_hand:
+                call.latitude, call.longitude = known.point or (None, None)
+            elif call.address and self.settings.look_up_addresses:
                 try:
                     point = await self.places.find(
                         full_address(call.address, self.settings.area)
@@ -373,6 +450,8 @@ class Pipeline:
                 except PlaceError as err:
                     _LOGGER.warning("Address lookup failed: %s", err)
                     point = None
+                if point is None and known:
+                    point = known.point
                 if point is not None:
                     call.latitude, call.longitude = point
         await self._assess(call)
@@ -439,6 +518,7 @@ class Pipeline:
             await self.locate(call)
             self._link_repeat(call)
         self.store.save(call)
+        await self._place_known()
 
     def needs(self, call: Call) -> list[str]:
         """Return what to ask the user about this call."""
@@ -510,6 +590,7 @@ def _alert_text(call: Call, gaps: dict[str, Any] | None) -> tuple[str, str]:
     heard = f'(heard as "{call.address_heard}")' if call.address_heard else ""
     level = f"Severity: {call.severity}" if is_medical(call.kind) else ""
     lines = [
+        call.business,
         call.address,
         heard,
         level if call.severity else "",
