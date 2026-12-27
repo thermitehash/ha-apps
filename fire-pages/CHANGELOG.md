@@ -6,6 +6,8 @@
 
 - A call is colored by its severity, in the colors of the bar under
   **Correct**. Calls without a severity stay plain.
+- The address is a plain row with a pin instead of a blue bar, so the severity
+  is the only strong color on a call. Tapping it still opens Google Maps.
 - The orange **Check** note goes away once you save a correction, and so does
   the word "corrected". **Correct** still shows what each field was before.
 - The transcript can be edited under **Correct**. Only your version is

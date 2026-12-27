@@ -109,6 +109,20 @@ function doubts(call) {
     && el("p", { className: "warn", textContent: `Check: ${call.unsure}` });
 }
 
+/** The address, opening the map. Plain, so severity is a card's only strong color. */
+function mapRow(call) {
+  const place = call.address || "Place set by hand";
+  const pin = draw("svg", { viewBox: "0 0 24 24", width: 22, height: 22, "aria-hidden": "true" });
+  pin.append(draw("path", { d: "M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7Z"
+    + "m0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5Z" }));
+  const row = el("a", { className: "map", href: call.maps_url,
+    target: "_blank", rel: "noopener noreferrer" },
+    pin, el("strong", { textContent: place }),
+    el("span", { className: "muted", textContent: "Map ›" }));
+  row.setAttribute("aria-label", `Map: ${place}`);
+  return row;
+}
+
 function card(call) {
   const url = `/api/calls/${call.key}`;
   const working = call.status === "working";
@@ -130,9 +144,7 @@ function card(call) {
         el("span", { textContent: when(call.paged_at) + pageNumber(call) }),
         severity && el("strong", { className: "badge", textContent: severity })),
       el("h2", { textContent: working ? "Working on it…" : call.title || "Fire page" })),
-    call.maps_url && el("a", { className: "button primary map", href: call.maps_url,
-      target: "_blank", rel: "noopener noreferrer",
-      textContent: `Map: ${call.address || "place set by hand"}` }),
+    call.maps_url && mapRow(call),
     call.address_heard && el("p", { className: "warn",
       textContent: `Heard "${call.address_heard}". Matched by sound to a road nearby.` }),
     doubts(call),
@@ -148,7 +160,7 @@ function card(call) {
       ...call.needs.map((need) => el("div", { textContent: boot.needs[need] }))),
     !working && el("div", { className: "row" },
       link(call.needs.length ? "Help with this" : "Correct", () => open(call.key),
-        call.needs.length ? "primary" : ""),
+        call.needs.length ? "strong" : ""),
       call.status === "failed" && act("Try again", () => api(`${url}/retry`, {})),
       act("Delete", () => api(`${url}/delete`, {}), "delete")),
     ...repeatsOf(call).map((repeat) => el("details",
