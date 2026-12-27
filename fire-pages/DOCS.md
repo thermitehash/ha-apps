@@ -296,6 +296,11 @@ said, such as "Charlie response", and never judges it from the symptoms.
 Tap a level to set it, and tap it again to clear it. The colors are the app's
 own; MPDS doesn't define any.
 
+Tick **Uncoded / No EMD** below the levels when the call was dispatched without
+one. The app ticks it only when the page says so, such as "no EMD" or "uncoded".
+A level that just wasn't heard stays unset. When a later page of the same call
+has a level, that one shows.
+
 Other calls have a type instead: Still, Supervisory or First Alarm. It works the
 same way, and stays unset when the page names none of them. It doesn't change the
 risk to home.

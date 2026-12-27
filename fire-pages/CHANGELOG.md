@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.16.0
+
+- **Uncoded / No EMD** is a box under the severity levels, for a medical call that
+  was dispatched without one. The app ticks it when the page says so. The call
+  then says "No EMD" and stays without a color.
+
 ## 0.15.0
 
 **A corrected address goes on the map right away.**

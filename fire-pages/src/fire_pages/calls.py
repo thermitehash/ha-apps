@@ -121,10 +121,24 @@ _SEVERITY = re.compile(
 )
 
 
+# Said to have no level at all, which is not the same as a level not heard.
+NO_EMD = "No EMD"
+_NO_EMD = re.compile(
+    r"\b(?:no|not|non|without)[\s-]+(?:an?\s+)?(?:E\.?\s?M\.?\s?D\b|determinant\b)"
+    r"|\bun-?coded\b|\bnot\s+coded\b",
+    re.I,
+)
+
+
 def severity_from_words(transcript: str) -> str:
-    """Return the level the dispatcher said, or "" when none or two were heard."""
+    """Return the level the dispatcher said, or "" when none or two were heard.
+
+    NO_EMD when the page says there is none.
+    """
     said = {(m[1] or m[2]).capitalize() for m in _SEVERITY.finditer(transcript)}
     levels = {"Alpha" if level == "Alfa" else level for level in said}
+    if not levels and _NO_EMD.search(transcript):
+        return NO_EMD
     return levels.pop() if len(levels) == 1 else ""
 
 

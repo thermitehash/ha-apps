@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
 
-from .calls import KINDS, is_medical, room_label
+from .calls import KINDS, NO_EMD, is_medical, room_label
 from .history import History
 from .store import Call
 
@@ -75,6 +75,13 @@ class Current:
             for name in _FILLS:
                 if not getattr(call, name) and name not in call.corrected:
                     setattr(call, name, getattr(page, name))
+            # A first page without a level can get one on the next.
+            if (
+                call.severity == NO_EMD
+                and page.severity
+                and "severity" not in call.corrected
+            ):
+                call.severity = page.severity
             better = page.address and (page.address_sure or not call.address)
             by_hand = {"address", "point"} & call.corrected.keys()
             if better and not call.address_sure and not by_hand:
