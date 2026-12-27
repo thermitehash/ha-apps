@@ -148,6 +148,10 @@ may differ from the one the dispatcher used. When it can't tell, it asks you.
 Under **Correct** you choose from the whole list. Lift assists and all other
 kinds keep a nature in plain words.
 
+The title is the patient's age and that card: "83 yo, Breathing
+Problems". The age comes from the words said and is left out when none, or more
+than one, was heard.
+
 ## Severity
 
 Medical calls have a severity: Omega, Alpha, Bravo, Charlie, Delta or Echo,

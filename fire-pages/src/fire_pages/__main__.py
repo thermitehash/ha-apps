@@ -75,7 +75,7 @@ async def run(data: Path, options: dict[str, Any]) -> None:
         ha, Store(data / "calls"), settings_from(options), RuleBook(data / "rules.json")
     )
     pipeline.recover()
-    pipeline.fill_empty()
+    pipeline.catch_up()
     page = PagesWeb(pipeline, _version(), allow=allow)
     listener = Listener(ha, page.submit_text)
     listener.start()

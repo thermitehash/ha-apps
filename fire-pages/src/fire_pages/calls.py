@@ -115,6 +115,77 @@ def severity_from_words(transcript: str) -> str:
     return levels.pop() if len(levels) == 1 else ""
 
 
+_SMALL = [
+    "zero",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+    "eleven",
+    "twelve",
+    "thirteen",
+    "fourteen",
+    "fifteen",
+    "sixteen",
+    "seventeen",
+    "eighteen",
+    "nineteen",
+]
+_TENS = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
+_NUMBERS = {word: n for n, word in enumerate(_SMALL)} | {
+    word: n * 10 for n, word in enumerate(_TENS, 2)
+}
+_TENS_WORDS = "|".join(_TENS)
+_COUNT = (
+    rf"(\d{{1,3}}|(?:{_TENS_WORDS})[\s-]+(?:{'|'.join(_SMALL[1:10])})"
+    rf"|{'|'.join(_NUMBERS)})"
+)
+_SAID_AGE = re.compile(rf"\b{_COUNT}[\s-]+(year|month|week|day)s?[\s-]+old\b", re.I)
+_TYPED_AGE = re.compile(
+    r"(\d{1,3})[\s-]*(yo|year|month|week|day)?s?(?:[\s-]+old)?", re.I
+)
+OLDEST = 120
+
+
+def _age(count: int, unit: str) -> str:
+    if unit != "year":
+        return f"{count} {unit}{'' if count == 1 else 's'}"
+    return str(count) if count <= OLDEST else ""
+
+
+def age_from_words(transcript: str) -> str:
+    """Return the age said, '83' or '6 months'; "" when none or two were heard."""
+    ages = set()
+    for count, unit in _SAID_AGE.findall(transcript):
+        words = re.split(r"[\s-]+", count.lower())
+        number = sum(int(w) if w.isdigit() else _NUMBERS[w] for w in words)
+        ages.add(_age(number, unit.lower()))
+    return ages.pop() if len(ages) == 1 else ""
+
+
+def age_from_typing(text: str) -> str | None:
+    """Return a typed age the same way, or None when it isn't one."""
+    if not text:
+        return ""
+    found = _TYPED_AGE.fullmatch(text)
+    if found is None:
+        return None
+    unit = (found[2] or "year").lower()
+    return _age(int(found[1]), "year" if unit == "yo" else unit) or None
+
+
+def age_label(age: str) -> str:
+    """'83' -> '83 yo', '6 months' -> '6-month-old'."""
+    count, _, unit = age.partition(" ")
+    return f"{count}-{unit.rstrip('s')}-old" if unit else f"{count} yo" if count else ""
+
+
 def miles(a: tuple[float, float], b: tuple[float, float]) -> float:
     """Straight-line distance between two (latitude, longitude) points."""
     lat1, lon1, lat2, lon2 = map(radians, (*a, *b))

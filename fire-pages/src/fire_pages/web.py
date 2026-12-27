@@ -20,7 +20,7 @@ from typing import Any
 
 from aiohttp import web
 
-from .calls import CARDS, GROUPS, KINDS, SEVERITIES
+from .calls import CARDS, GROUPS, KINDS, SEVERITIES, age_from_typing
 from .ha import HomeAssistantError
 from .help import NEEDS
 from .pages import missing_pages
@@ -186,6 +186,7 @@ class PagesWeb:
 
     def _view(self, call: Call) -> dict[str, object]:
         return asdict(call) | {
+            "title": call.title,
             "audio": self.pipeline.store.audio(call.key) is not None,
             "needs": self.pipeline.needs(call),
         }
@@ -365,8 +366,13 @@ def _changes(body: dict[str, Any]) -> dict[str, Any]:
 
 
 def _answers(body: dict[str, Any]) -> dict[str, Any]:
-    """Check the severity and the answers to the app's questions."""
+    """Check the age, the severity and the answers to the app's questions."""
     changes: dict[str, Any] = {}
+    if "age" in body:
+        age = age_from_typing(str(body["age"]).strip())
+        if age is None:
+            raise SourceError("Type the age as a number, or such as 6 months.")
+        changes["age"] = age
     if "severity" in body:
         if body["severity"] not in ("", *SEVERITIES):
             raise SourceError("Choose a severity.")

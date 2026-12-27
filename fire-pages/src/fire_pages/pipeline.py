@@ -17,6 +17,7 @@ from .calls import (
     CARDS,
     KINDS,
     SEVERITIES,
+    age_from_words,
     home_risk,
     is_medical,
     kind_from_words,
@@ -49,7 +50,7 @@ TEXT_FIELDS = {
     "unsure": "Only doubts that change where to go, what happened or who was paged. "
     "Empty when there are none.",
 }
-EDITABLE = ("paged_at", "kind", *TEXT_FIELDS)
+EDITABLE = ("paged_at", "kind", "age", *TEXT_FIELDS)
 CORRECTABLE = (*EDITABLE, "severity", "page_number", "repeat_of")
 INSTRUCTIONS = (
     "Below is a machine transcript of a fire department radio page. Radio audio "
@@ -185,10 +186,10 @@ class Pipeline:
         Calls saved by an older version also get what it didn't look for.
         """
         for call in self.store.all():
-            before = (call.severity, call.address)
+            before = (call.severity, call.address, call.age)
             if call.status == "done":
                 self._fill_from_words(call)
-            if (call.severity, call.address) != before:
+            if (call.severity, call.address, call.age) != before:
                 self._match_road(call)
                 if call.address != before[1]:
                     call.maps_url = maps_url(call.address, self.settings.area)
@@ -244,17 +245,33 @@ class Pipeline:
                 await self._assess(call)
                 self.store.save(call)
 
-    def fill_empty(self) -> None:
-        """Ask the AI again about calls it once returned nothing for."""
+    def catch_up(self) -> None:
+        """Ask the AI about saved calls that are blank or have no MPDS card."""
         if not self.settings.ai_entity:
             return
         for call in self.store.all():
-            if (
-                call.status == "done"
-                and call.transcript
-                and not (call.nature or call.details or call.units)
-            ):
+            if call.status != "done" or not call.transcript:
+                continue
+            if not (call.nature or call.details or call.units):
                 self._track(call.key, self._fill(call))
+            elif (
+                call.kind == "medical"
+                and call.nature not in CARDS.values()
+                and "nature" not in call.corrected
+            ):
+                self._track(call.key, self._choose_card(call))
+
+    async def _choose_card(self, call: Call) -> None:
+        """Swap an older call's own wording for its card; nothing else changes."""
+        async with self._turn:
+            try:
+                card = str((await self._ask_ai(call.transcript)).get("card"))
+            except HomeAssistantError as err:
+                _LOGGER.warning("AI task failed: %s", err)
+                return
+            if card in CARDS.values():
+                call.nature_before, call.nature = call.nature, card
+                self.store.save(call)
 
     async def _fill(self, call: Call) -> None:
         async with self._turn:
@@ -354,6 +371,8 @@ class Pipeline:
         """Fill gaps from the transcript's own words."""
         if "severity" not in call.corrected and is_medical(call.kind):
             call.severity = severity_from_words(call.transcript) or call.severity
+        if "age" not in call.corrected and is_medical(call.kind):
+            call.age = age_from_words(call.transcript) or call.age
         if not call.address and not {"address", "point"} & call.corrected.keys():
             call.address = address_from_words(call.transcript)
             call.address_sure = False
@@ -527,7 +546,7 @@ class Pipeline:
             else:
                 call.corrected.setdefault("point", [call.latitude, call.longitude])
                 call.latitude, call.longitude = changes["point"]
-        if changes.keys() - {"severity", "checked"}:
+        if changes.keys() - {"severity", "age", "checked"}:
             await self.locate(call)
             self._link_repeat(call)
         self.store.save(call)
@@ -595,7 +614,7 @@ class Pipeline:
 
 
 def _alert_text(call: Call, gaps: dict[str, Any] | None) -> tuple[str, str]:
-    nature = call.nature or KINDS[call.kind][0]
+    nature = call.title or KINDS[call.kind][0]
     if call.repeat_of:
         nature = f"Repeat page: {nature}"
     if call.risk == "high":
