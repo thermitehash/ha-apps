@@ -91,6 +91,14 @@
   [hidden] { display: none !important; }
   .listen { position: sticky; top: 0; z-index: 2; background: var(--bg);
     padding: 8px 0 1px; margin: 0 0 8px; }
+  .progress { position: sticky; top: 0; z-index: 2; background: var(--bg); height: 40px;
+    display: flex; align-items: center; gap: 12px; font-size: 14px; color: var(--muted); }
+  .progress span { flex: none; }
+  .progress ~ .listen { top: 40px; padding-top: 0; }
+  .segments { flex: 1; display: flex; gap: 4px; }
+  .segments i { flex: 1; height: 8px; border-radius: 4px; background: var(--line); }
+  .segments .past { background: var(--accent); }
+  .segments .now { background: var(--card); border: 2px solid var(--accent); }
   #page h1 { margin-top: 14px; }
   .ask { color: var(--warn); font-weight: 600; display: block; }
   .asked > input, .asked > select { border-color: var(--warn); }

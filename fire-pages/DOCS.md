@@ -13,7 +13,7 @@ In the **Configuration** tab:
 | Department folder | The part after `ftrpage.com/` in your own department's recording links, such as `ftr000a`. Links for any other folder are refused. |
 | Town and state | Such as `Springfield, IL`. Added to addresses. |
 | Speech-to-text entity | Such as `stt.home_assistant_cloud`, or a local Whisper entity to keep the audio at home. |
-| AI task entity | Picks out address, nature and units from the text. Without one you get the transcript and a kind of call worked out from its words. |
+| AI task entity | Picks out address, nature and details from the text. Without one you get the transcript and a kind of call worked out from its words. |
 | Phones to notify | Such as `notify.mobile_app_my_phone`. |
 | Departments you give mutual aid to | The list to choose from when a call is mutual aid. |
 | Look up addresses | Places calls on the map. Needed for the heat map, risk to home and road-name matching. |
@@ -137,7 +137,8 @@ learns anything about a call.
 When the app isn't sure about something, the call says what it needs: the
 address, its place on the map, what happened or the kind of call. **Help with
 this** opens the call with its recording on top. When several pages need help,
-**Start** at the top of **Calls** goes through them one by one.
+**Start** at the top of **Calls** goes through them one by one, with a bar on
+top that fills in a segment for each call you finish.
 
 An address the app doubts stays doubtful until you tick **Yes, this address is
 right** or change it. **I can't tell** stops the question and saves anything

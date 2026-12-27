@@ -114,3 +114,9 @@
    memory (about 110 MB) is returned. It adds about 200 MB to the app's disk
    space. The download waits when less than 300 MB of memory is free and is
    tried at most once a day.
+
+## 0.8.0
+
+1. **Units are hidden, not deleted.** They are still picked out of new pages,
+   because otherwise they would end up in the details, and alert rules look
+   for words in them.

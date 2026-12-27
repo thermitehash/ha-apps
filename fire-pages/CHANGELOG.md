@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.8.0
+
+**Quicker corrections.**
+
+- **Units** is gone from the calls and from **Correct**. Units already saved
+  with a call are kept, and a word in an alert rule still finds them.
+- Saving a correction goes to the top of the main page, not to the call you
+  corrected. **Start** still goes on to the next page that needs help, and
+  does the same after the last one. **‹ Calls** without saving keeps your place.
+- Going through calls with **Start** shows a bar on top with one segment per
+  call, and fills it in as you finish each one.
+- **Use the address instead** saves and returns too.
+- **Check** no longer lists doubts about units or departments.
+
 ## 0.7.0
 
 **Mutual aid, and many more addresses found on the map.**

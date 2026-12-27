@@ -50,8 +50,8 @@ TEXT_FIELDS = {
     "units": "Departments and units paged, comma separated.",
     "details": "Every other detail spoken, symptoms included, in one or two short "
     "sentences.",
-    "unsure": "Only doubts that change where to go, what happened or who was paged. "
-    "Empty when there are none.",
+    "unsure": "Only doubts that change where to go or what happened, never about units or "
+    "departments. Empty when there are none.",
 }
 EDITABLE = ("paged_at", "kind", "age", *TEXT_FIELDS)
 CORRECTABLE = (
