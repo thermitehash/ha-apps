@@ -624,7 +624,13 @@ class Pipeline:
             if piece.state == "help":
                 near = sorted(alike(piece.text, phrases, 0.65), reverse=True)
                 options += [name for _, name in near]
-                options += roads.get(sound(split_road(piece.text)[0]), [])
+                # "Rd." stays when only the name before it is replaced.
+                last = piece.text.split()[-1]
+                kind = f" {last}" if split_road(piece.text)[1] else ""
+                options += [
+                    name + kind
+                    for name in roads.get(sound(split_road(piece.text)[0]), [])
+                ]
             options = [o for o in options if plain(o) != plain(piece.text)]
             found.append(asdict(piece) | {"options": list(dict.fromkeys(options))[:3]})
         return found
