@@ -89,3 +89,11 @@
    keep plain words.
 8. **Saved calls aren't renamed.** Their old wording stays until a card is
    chosen, except on a call that had no nature at all.
+
+## 0.6.0
+
+1. **The age is read by fixed rules, not by the AI**, so it is never guessed.
+   Two different ages in one page leave it blank.
+2. **Saved medical calls are renamed** on Heather's request, replacing 0.5.0's
+   decision 8. Hand-made corrections stay, and the old wording can be put back.
+3. **A call without a severity shows none** in the list, rather than "Not set".

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.0
+
+**Simpler call list, and medical titles by age and card.**
+
+- Medical calls are titled by the patient's age and MPDS card, such as
+  "83 yo, Breathing Problems", in the list, on the map and in alerts.
+  What isn't known is left out.
+- The list shows only the severity that is set, in its color. The whole bar is
+  under **Correct**.
+- **Age** is a field of its own, filled in only when one age was said.
+- Medical calls you already have get their age and card on the first start.
+  Their old wording is kept under **Correct**, with **Put back**. A nature you
+  corrected yourself doesn't change.
+
 ## 0.5.0
 
 **Business names, suggestions while you type, and corrections that stay put.**

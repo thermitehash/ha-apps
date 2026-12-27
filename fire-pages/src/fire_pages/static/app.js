@@ -113,20 +113,13 @@ function card(call) {
     list.append(el("dt", { textContent: name }), el("dd", { textContent: value }));
   }
   const done = call.status === "done";
-  const severity = !working && boot.kinds[call.kind].group === "Medical"
-    && severityBar(call, `severity-${call.key}`, async (value) => {
-    severity.disabled = true;
-    try {
-      await api(`${url}/correct`, { severity: value });
-      $("error").textContent = "";
-    } catch (err) { $("error").textContent = err.message; }
-    await refresh(true);
-  });
+  const severity = boot.kinds[call.kind].group === "Medical" && call.severity;
   const corrected = Object.keys(call.corrected).length > 0;
   return el("article", { className: "card", id: `call-${call.key}` },
     el("div", { className: "muted",
       textContent: when(call.paged_at) + pageNumber(call) + (corrected ? " · corrected" : "") }),
-    el("h2", { textContent: call.nature || (working ? "Working on it…" : "Fire page") }),
+    el("h2", { textContent: working ? "Working on it…" : call.title || "Fire page" }),
+    severity && el("p", { className: `badge ${severity.toLowerCase()}`, textContent: severity }),
     call.maps_url && el("a", { className: "button primary map", href: call.maps_url,
       target: "_blank", rel: "noopener noreferrer",
       textContent: `Map: ${call.address || "place set by hand"}` }),
@@ -135,7 +128,6 @@ function card(call) {
     call.unsure && el("p", { className: "warn", textContent: `Check: ${call.unsure}` }),
     done && el("p", { className: `risk ${call.risk}` }, risks[call.risk],
       el("span", { className: "muted", textContent: ` ${call.risk_reason}` })),
-    severity,
     (done || corrected) && list,
     call.error && el("p", { className: "error", textContent: call.error }),
     call.audio && el("audio", { controls: true, preload: "none",
@@ -166,7 +158,7 @@ function repeatChoice(call) {
   const select = el("select", { name: "repeat_of" },
     el("option", { value: "", textContent: "A call of its own" }),
     ...near.map((other) => el("option", { value: other.key, textContent:
-      `Repeat of ${when(other.paged_at)}: ${other.nature || boot.kinds[other.kind].label}` })));
+      `Repeat of ${when(other.paged_at)}: ${other.title || boot.kinds[other.kind].label}` })));
   select.value = call.repeat_of;
   return el("label", { textContent: "This page is" }, select);
 }
@@ -174,17 +166,16 @@ function repeatChoice(call) {
 /* One call on a page of its own, with its recording on top */
 
 /** Omega to Echo in one row. Tapping the chosen level again clears it. */
-function severityBar(call, name, picked = () => {}) {
+function severityBar(call) {
   let chosen = call.severity;
   const bar = el("div", { className: "levels" }, ...boot.severities.map((value) => {
-    const input = el("input", { type: "radio", name, value, checked: value === chosen });
+    const input = el("input", { type: "radio", name: "severity", value, checked: value === chosen });
     input.onclick = () => {
       // The form's own state may have changed since, from a kept draft.
       chosen = input.dataset.was === "1" ? "" : value;
       input.checked = Boolean(chosen);
       remember();
       input.dispatchEvent(new Event("input", { bubbles: true }));
-      picked(chosen);
     };
     return el("label", { className: `level ${value.toLowerCase()}` }, input,
       el("span", { textContent: value }));
@@ -209,13 +200,14 @@ function correctPage(call) {
   const kind = el("select", { name: "kind" }, ...Object.entries(boot.kinds)
     .map(([value, { label: textContent }]) => el("option", { value, textContent })));
   kind.value = call.kind;
-  const severity = severityBar(call, "severity");
+  const severity = severityBar(call);
   // A medical call's nature is an MPDS card. The list writes into the text field.
   const nature = field("Nature", "nature");
   const cards = el("select");
+  const age = field("Age", "age", { placeholder: "83, or 6 months" });
   const natureCard = label("Nature (MPDS card)", "nature", cards);
   const showKind = () => {
-    severity.hidden = boot.kinds[kind.value].group !== "Medical";
+    severity.hidden = age.hidden = boot.kinds[kind.value].group !== "Medical";
     nature.hidden = kind.value === "medical";
     natureCard.hidden = !nature.hidden;
     const now = nature.querySelector("input").value;
@@ -243,7 +235,7 @@ function correctPage(call) {
   const problem = el("p", { className: "error", role: "alert" });
   const waiting = data.calls.filter((other) => other.needs.length).length;
   const was = (name) => {
-    const before = call.corrected[name];
+    const before = call.corrected[name] ?? (name === "nature" && call.nature_before);
     if (typeof before !== "string" || !before || before === call[name]) return "";
     const back = el("button", { type: "button", textContent: "Put back" });
     back.setAttribute("aria-label", `Put back ${before}`);
@@ -254,7 +246,8 @@ function correctPage(call) {
     suggest(field("Business or building", "business"), (place) => choose(place)), was("business"),
     suggest(field("Address", "address",
       { need: asks.has("address") ? "address" : "address_sure" }), (place) => choose(place)),
-    was("address"), right, label("Kind", "kind", kind), nature, natureCard, was("nature"), severity,
+    was("address"), right, label("Kind", "kind", kind), nature, natureCard, was("nature"),
+    age, was("age"), severity,
     field("Details", "details", { tag: "textarea", rows: 3 }), was("details"),
     field("Units", "units"), was("units"),
     field("Cross streets", "cross_streets"), was("cross_streets"),
@@ -492,7 +485,7 @@ function drawHistory() {
     }).addTo(hist.layer);
   }
   for (const call of placed) {
-    const title = call.nature || boot.kinds[call.kind].label;
+    const title = call.title || boot.kinds[call.kind].label;
     L.circleMarker([call.latitude, call.longitude], { radius: 5, color: "#fff", weight: 2,
       fillColor: "#7a2a04", fillOpacity: 1 })
       .bindPopup(el("div", {}, el("strong", { textContent: title }), el("br"),

@@ -163,7 +163,7 @@ async def test_a_blank_call_is_filled_in(rig: Rig) -> None:
     blank = known(STAMP, nature="", business="", transcript="Engine 1, alarm")
     blank.corrected = {"address": "1 Example Avenue"}
     rig.pipeline.store.save(blank)
-    rig.pipeline.fill_empty()
+    rig.pipeline.catch_up()
     call = await rig.settle()
     assert (call["nature"], call["units"]) == ("Smoke alarm", "Engine 1, Tanker 2")
     # Nothing set by hand changes, and an old call never alerts.

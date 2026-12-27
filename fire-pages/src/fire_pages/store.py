@@ -10,6 +10,8 @@ from pathlib import Path
 import re
 from typing import Any
 
+from .calls import age_label
+
 _LOGGER = logging.getLogger(__name__)
 KEY = re.compile(r"^[0-9A-Za-z_-]{1,64}$")
 
@@ -32,6 +34,10 @@ class Call:
     transcript: str = ""
     kind: str = "unknown"
     nature: str = ""
+    # What the nature was before the app swapped it for an MPDS card.
+    nature_before: str = ""
+    # The patient's age in years, or such as "6 months"; "" when not known.
+    age: str = ""
     # A medical call's level, Omega to Echo; "" when it wasn't said.
     severity: str = ""
     # The business, facility or building named in the page.
@@ -56,6 +62,14 @@ class Call:
     corrected: dict[str, Any] = field(default_factory=dict)
     # Questions already put to the user (see help.py), answered or not.
     checked: list[str] = field(default_factory=list)
+
+    @property
+    def title(self) -> str:
+        """Age and MPDS card for a medical call, else the nature."""
+        if self.kind == "medical":
+            parts = (age_label(self.age), self.nature or "Medical call")
+            return ", ".join(filter(None, parts))
+        return self.nature
 
 
 class Store:

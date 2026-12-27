@@ -204,6 +204,7 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
                     kind="medical",
                     severity="Charlie",
                     transcript="12 Exmple Road, Charlie response.",
+                    age="83",
                     nature=nature,
                     address="12 Exmple Road",
                     address_sure=sure,
@@ -219,12 +220,11 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         store.save(known)
         await page.reload()
         await page.get_by_role("heading", name="2 pages need your help").wait_for()
-        bar = page.locator("#call-help1").get_by_role("group", name="Severity")
-        assert await bar.get_by_label("Charlie").is_checked()
-        await bar.get_by_label("Echo").click()
-        await page.wait_for_function(
-            "data.calls.find((c) => c.key === 'help1').severity === 'Echo'"
-        )
+        # The list shows the chosen level only.
+        listed = page.locator("#call-help1")
+        assert await listed.locator(".badge").all_inner_texts() == ["Charlie"]
+        assert await listed.get_by_text("Echo").count() == 0
+        await page.get_by_role("heading", name="83 yo, Fall").wait_for()
         assert await page.evaluate(overflow) <= 0
         await shoot(page, "help-list")
         await page.get_by_role("button", name="Start").click()
@@ -260,6 +260,7 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         await view.get_by_text("What happened?").last.wait_for()
         await view.get_by_text("This is the next page that needs help").wait_for()
         await view.get_by_label("Details").fill("Typed by hand")
+        await view.get_by_label("Echo").click()
         await view.get_by_role("button", name="I can't tell").click()
         await article.wait_for()
         first, second = store.get("help0"), store.get("help1")
