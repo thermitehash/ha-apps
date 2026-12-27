@@ -39,6 +39,7 @@ from .sources import (
     parse_ftr,
     parse_history,
 )
+from .stats import quick_stats
 from .store import KEY, Call
 from .tools import read_screenshot
 
@@ -237,6 +238,7 @@ class PagesWeb:
         return web.json_response(
             {
                 "calls": [self._view(c, history) for c in calls],
+                "stats": quick_stats(calls, datetime.now().astimezone()),
                 "gaps": missing_pages(calls),
                 "missing": missing,
                 "departments": self.pipeline.departments(),

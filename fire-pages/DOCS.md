@@ -83,6 +83,16 @@ week and month. **Period** and **Calls** apply to the map and every graph;
 **Calls** picks medical calls, a type or a kind. Tap a bar for its numbers.
 Times are your department's local time.
 
+## Quick stats
+
+The top of **Calls** shows the time since the last call, the time since the last
+First Alarm (mutual aid included and named) and the calls saved in the past 7
+days. A repeat page counts once, with its call. Only pages sent to the app count.
+
+The 7 days are compared with the weekly average of up to 12 weeks before, once
+there are 4. "Busier" is at least half again as many and 2 calls more; "quieter"
+is at most half as many and 2 calls fewer.
+
 ## Dashboard card
 
 Edit a dashboard, choose **Add card** and pick **Fire Pages**. The app makes the

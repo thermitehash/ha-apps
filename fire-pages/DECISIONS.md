@@ -192,3 +192,13 @@
    hides it.
 5. **A room said in the address is moved out of it**, unless the address was
    corrected by hand, so the address still matches the map.
+
+## 0.13.0
+
+1. **The third quick stat is calls in the past 7 days.** It stays without a color
+   until 4 earlier weeks can say what is usual.
+2. **A First Alarm given as mutual aid counts**, and the tile says so. When a
+   repeat page raises a call to a First Alarm, the time counts from that page.
+3. **The 7-day tile says "saved here"** until it can compare, because the app knows only the pages sent to it.
+4. **Times are sent with the house's time zone**, so they are right on a phone in
+   another one.

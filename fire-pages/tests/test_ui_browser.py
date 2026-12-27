@@ -486,3 +486,66 @@ async def test_repeat_patient(rig: Rig, scheme: str) -> None:
         await new.get_by_text("12 Example Street, Room 27").wait_for()
         assert await flags.count() == 0
         await browser.close()
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("width", [390, 1280])
+async def test_quick_stats(rig: Rig, scheme: str, width: int) -> None:
+    """Three tiles in one row, right on a phone in another time zone."""
+    store = rig.pipeline.store
+
+    def save(key: str, ago: timedelta, **fields: Any) -> None:
+        at = (datetime.now() - ago).isoformat(timespec="seconds")
+        store.save(Call(key, at, "test", status="done", **fields))
+
+    async with playwright.async_playwright() as p:
+        browser = await p.chromium.launch(
+            executable_path=os.environ.get("FIRE_PAGES_CHROMIUM")
+        )
+        page = await browser.new_page(
+            viewport={"width": width, "height": 844},
+            color_scheme=scheme,
+            device_scale_factor=2,
+            timezone_id="Asia/Tokyo",
+        )
+        page.set_default_timeout(8000)
+        tiles = page.locator(".stat")
+
+        async def look(name: str) -> list[str]:
+            await page.goto(str(rig.client.make_url("/")))
+            await tiles.first.wait_for()
+            tops = {(await tile.bounding_box())["y"] for tile in await tiles.all()}
+            assert len(tops) == 1
+            assert await page.evaluate("document.body.scrollWidth <= innerWidth")
+            if SHOTS:
+                await page.screenshot(path=f"{SHOTS}/{name}-{width}-{scheme}.png")
+            return [
+                " | ".join((await t.inner_text()).split("\n"))
+                for t in await tiles.all()
+            ]
+
+        save("a", timedelta(hours=13, minutes=55), kind="medical", severity="Delta")
+        texts = await look("stats-new")
+        assert texts[0].startswith("Last call | 13h 55m | ago · Delta")
+        assert texts[1].startswith("Last First Alarm | None yet")
+        assert texts[2].startswith("Past 7 days | 1 call | saved here")
+        assert await page.locator(".stat.filled").count() == 1
+
+        save("b", timedelta(minutes=4), kind="fire_alarm", alarm_type="Still")
+        save(
+            "c",
+            timedelta(days=12),
+            kind="structure_fire",
+            alarm_type="First Alarm",
+            mutual_aid=True,
+        )
+        for i in range(8):
+            save(f"old{i}", timedelta(days=9 + 5 * i), kind="lift_assist")
+        for i in range(4):
+            save(f"new{i}", timedelta(days=1 + i), kind="lift_assist")
+        texts = await look("stats")
+        assert texts[0].startswith("Last call | 4 min | ago · Still")
+        assert texts[1].startswith("Last First Alarm | 12 days | ago · mutual aid")
+        assert texts[2].startswith("Past 7 days | 6 calls | Busier than usual")
+        assert await page.locator(".stat.filled").count() == 3
+        await browser.close()

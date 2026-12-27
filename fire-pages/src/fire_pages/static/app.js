@@ -35,6 +35,34 @@ async function api(path, body, raw = false) {
   return answer;
 }
 
+/* Quick stats */
+
+function since(iso) {
+  const minutes = Math.max(0, Math.floor((Date.now() - new Date(iso)) / 60000));
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ${minutes % 60}m`;
+  const days = Math.floor(hours / 24);
+  return `${days} day${days === 1 ? "" : "s"}`;
+}
+
+function drawStats() {
+  const { last, first_alarm: alarm, week } = data.stats;
+  const tile = (label, value, note, color) => el("div",
+    { className: color ? `stat filled ${color}` : "stat" },
+    el("span", { textContent: label }), el("strong", { textContent: value }),
+    el("span", { textContent: note }));
+  const ago = (more) => ["ago", more].filter(Boolean).join(" · ");
+  const paces = { quieter: "Quieter than usual", usual: "A usual week", busier: "Busier than usual" };
+  $("stats").replaceChildren(
+    tile("Last call", last ? since(last.at) : "None yet", last ? ago(last.level) : "",
+      last?.level && levelClass(last.level)),
+    tile("Last First Alarm", alarm ? since(alarm.at) : "None yet",
+      alarm ? ago(alarm.mutual_aid && "mutual aid") : "", alarm && "first-alarm"),
+    tile("Past 7 days", `${week.count} call${week.count === 1 ? "" : "s"}`,
+      week.pace ? `${paces[week.pace]} (${week.usual})` : "saved here", week.pace));
+}
+
 /* Calls */
 
 const repeatsOf = (call) => data.calls.filter((c) => c.repeat_of === call.key).reverse();
@@ -859,6 +887,7 @@ function showPage() {
     ? el("p", { className: "warn", textContent: "Not set yet: "
         + data.missing.map((m) => names[m]).join(", ")
         + ". Open the app's Configuration tab." }) : "");
+  drawStats();
   $("help").replaceChildren(helpBanner());
   $("calls").replaceChildren(...(data.calls.length ? callList()
     : [el("p", { className: "muted", textContent: "No calls yet." })]));
@@ -938,3 +967,4 @@ $("group").append(el("option", { value: "Medical", textContent: "Medical" }),
 $("period").onchange = $("group").onchange = drawHistory;
 refresh().then(route);
 setInterval(() => refresh(), 4000);
+setInterval(() => { if (shown) drawStats(); }, 20000);
