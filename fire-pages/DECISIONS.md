@@ -192,3 +192,32 @@
    hides it.
 5. **A room said in the address is moved out of it**, unless the address was
    corrected by hand, so the address still matches the map.
+
+## 0.13.0
+
+1. **The third quick stat is calls in the past 7 days.** It stays without a color
+   until 4 earlier weeks can say what is usual.
+2. **A First Alarm given as mutual aid counts**, and the tile says so. When a
+   repeat page raises a call to a First Alarm, the time counts from that page.
+3. **Color is only a dot**, next to a word that says the same. Three filled tiles
+   competed with the call cards' own colors.
+4. **Times are sent with the house's time zone**, so they are right on a phone in
+   another one.
+
+## 0.14.0
+
+1. **Doubt comes from the AI, not from the speech service.** Home Assistant's
+   speech-to-text result holds only the text, so there is no confidence per word
+   and no time per word. "Play near here" estimates the time.
+2. **A learned fix needs the same neighbor word.** One fix is then enough, and
+   "Amazon" outside "Amazon Fire" stays as it is. Two different meanings that
+   both fit are left to the user.
+3. **Words that change the call are only suggested**: severity, sex, negations.
+   Numbers aren't learned at all.
+4. **Each word fix is saved at once**, apart from the form's Save button, so
+   leaving the page loses nothing. It doesn't mark the call as checked.
+5. **Fixing a word doesn't run the AI again.** The fields are on the same page,
+   and a new answer could change ones that were right.
+6. **Calls from before this version are only marked, never corrected.** The first
+   start learns from the corrections already made in them.
+7. **A removed entry stays removed** until the same fix is made in another call.

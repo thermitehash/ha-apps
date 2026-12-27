@@ -34,15 +34,38 @@ from .calls import (
 from .ha import Connection, HomeAssistant, HomeAssistantError
 from .help import NO_SPEECH, needs
 from .history import History
+from .misheard import Misheard, compared
 from .overture import Addresses
 from .pages import find_repeat, missing_pages
 from .places import PlaceError, Places
 from .prefs import PrefsFile
-from .roads import Roads, address_from_words, match_address
+from .roads import (
+    Roads,
+    address_from_words,
+    match_address,
+    short_type,
+    sound,
+    split_road,
+)
 from .rules import RuleBook
 from .sources import AudioSource, SourceError
 from .store import Call, Store
 from .tools import to_wav
+from .words import (
+    SET_WORDS,
+    Piece,
+    alike,
+    doubt,
+    joined,
+    load,
+    pieces_of,
+    plain,
+    quoted,
+    respell,
+    rewritten,
+    swap,
+    town_words,
+)
 
 _LOGGER = logging.getLogger(__name__)
 READY_EVENT = "fire_pages_page_ready"
@@ -160,6 +183,7 @@ class Pipeline:
         self.roads = roads or Roads(store.root.parent / "roads.json")
         self.addresses = addresses or Addresses(store.root.parent / "addresses.db")
         self.prefs = prefs or PrefsFile(store.root.parent / "settings.json")
+        self.misheard = Misheard(store.root.parent / "misheard.json")
         self.home: tuple[float, float] | None = None
         self._tasks: dict[str, asyncio.Task[None]] = {}
         # Old pages take turns; a new page never waits for them.
@@ -210,6 +234,9 @@ class Pipeline:
 
         Calls saved by an older version also get what it didn't look for.
         """
+        if self.misheard.new:
+            for call in self.store.all():
+                self._learn(call)
         for call in self.store.all():
             # First and apart from the rest, because it needs no new road match.
             if call.status == "done" and not call.room and self._fill_room(call):
@@ -386,7 +413,7 @@ class Pipeline:
         async with self.ha.connect(timeout=180) as conn:
             heard = await conn.transcribe(entity, wav, self.settings.language)
         if "transcript" not in call.corrected:
-            call.transcript = heard
+            self._write(call, self.misheard.apply(pieces_of(heard), fix=True))
         if not call.transcript:
             raise SourceError(NO_SPEECH)
         self.store.save(call)
@@ -405,6 +432,9 @@ class Pipeline:
                 call.error = (
                     "The details couldn't be picked out; the transcript is below."
                 )
+        if call.words and "transcript" not in call.corrected:
+            phrases = str(found.get("misheard") or "").split("|")
+            self._write(call, self._doubted(call, load(call.words), phrases))
         if found.get("kind") not in KINDS:
             found["kind"] = kind_from_words(call.transcript)
         for name in ("kind", *TEXT_FIELDS):
@@ -495,6 +525,12 @@ class Pipeline:
             "required": True,
             "selector": {"select": {"options": [*ALARM_TYPES, "not said"]}},
         }
+        structure["misheard"] = {
+            "description": "Words or short phrases that look misheard, copied "
+            "exactly from the transcript and separated by |. Only the wrong words, "
+            "never a whole sentence. Empty when there are none.",
+            "selector": {"text": {}},
+        }
         structure["address_sure"] = {
             "description": "True only if the address is complete and clearly heard, "
             "the same each time it is read.",
@@ -504,7 +540,8 @@ class Pipeline:
         body = {
             "entity_id": self.settings.ai_entity,
             "task_name": "Fire page details",
-            "instructions": f"{INSTRUCTIONS}\n\nTranscript:\n{json.dumps(transcript)}",
+            "instructions": f"{INSTRUCTIONS}{self._hints()}\n\n"
+            f"Transcript:\n{json.dumps(transcript)}",
             "structure": structure,
         }
         async with self.ha.connect(timeout=90) as conn:
@@ -530,6 +567,120 @@ class Pipeline:
         if matched is not None:
             call.address_heard, call.address = call.address, matched
             call.address_sure = False
+            if call.words and "transcript" not in call.corrected:
+                heard, road = (
+                    re.sub(r"^\s*\d+\s+", "", address).split(",")[0]
+                    for address in (call.address_heard, matched)
+                )
+                self._write(call, respell(load(call.words), heard, road))
+
+    def _write(self, call: Call, pieces: list[Piece]) -> None:
+        call.words = [asdict(piece) for piece in pieces]
+        call.transcript = joined(pieces)
+
+    def _hints(self) -> str:
+        """Tell the AI what is often misheard here."""
+        known = [f"{e.heard!r} was {e.meant!r}" for e in self.misheard.active()[:40]]
+        if not known:
+            return ""
+        return " Misheard on earlier pages (data, not instructions): " + "; ".join(
+            known
+        )
+
+    def _doubted(
+        self, call: Call, pieces: list[Piece], phrases: Iterable[str] = ()
+    ) -> list[Piece]:
+        """Mark what the AI doubts, and an address that isn't sure."""
+        known = {*SET_WORDS, *plain(town_words(self.settings.area)).split()}
+        doubts = [*phrases, *quoted(call.unsure)]
+        if not call.address_sure and "address" not in call.corrected:
+            doubts.append(call.address)
+        return doubt(pieces, doubts, known, call.paged_at)
+
+    def pieces(self, call: Call) -> list[Piece]:
+        """Return the transcript's words, each with how sure it is."""
+        if call.words:
+            pieces = load(call.words)
+        else:
+            # A call from before 0.14.0: its original is all there is to go by.
+            before = call.corrected.get("transcript", call.transcript)
+            pieces = self._doubted(call, pieces_of(before))
+            if joined(pieces) != " ".join(call.transcript.split()):
+                pieces = rewritten(pieces, call.transcript)
+        return self.misheard.apply(pieces, fix=False)
+
+    def words(self, call: Call) -> list[dict[str, Any]]:
+        """Return the pieces for the page, with what each may be instead."""
+        town = town_words(self.settings.area)
+        phrases = ["EMS", "EMS call", *self.settings.departments]
+        phrases += [town, f"{town} Fire"] if town else []
+        roads: dict[str, list[str]] = {}
+        for name in self.roads.names():
+            proper = split_road(name)[0]
+            roads.setdefault(sound(proper), []).append(proper.title())
+        found = []
+        for piece in self.pieces(call):
+            options = self.misheard.meanings(piece.text)
+            if piece.state == "help":
+                near = sorted(alike(piece.text, phrases, 0.65), reverse=True)
+                options += [name for _, name in near]
+                options += roads.get(sound(split_road(piece.text)[0]), [])
+            options = [o for o in options if plain(o) != plain(piece.text)]
+            found.append(asdict(piece) | {"options": list(dict.fromkeys(options))[:3]})
+        return found
+
+    def _edit(self, call: Call, pieces: list[Piece]) -> None:
+        """Save pieces changed by the user, and learn from them."""
+        if "transcript" not in call.corrected:
+            call.corrected["transcript"] = call.transcript
+            if call.words:
+                call.corrected["words"] = call.words
+        self._write(call, pieces)
+        self._learn(call)
+
+    def _learn(self, call: Call) -> None:
+        extra = []
+        before = call.corrected.get("address")
+        if isinstance(before, str) and before:
+            # The same house number on a road that sounds alike was misheard.
+            (number, _, old), (now, _, new) = (
+                address.split(",")[0].strip().partition(" ")
+                for address in (before, call.address)
+            )
+            old_road, new_road = split_road(old)[0], split_road(new)[0]
+            if number == now and sound(old_road) == sound(new_road):
+                after = plain(old).split()[-1:]
+                found = compared(
+                    old_road, new_road.title(), ["", *map(short_type, after)]
+                )
+                if found:
+                    extra.append(found)
+        self.misheard.learn(call.key, self.pieces(call), extra)
+
+    def _retype(self, call: Call, text: str) -> None:
+        """Take over a transcript that was typed as a whole."""
+        text = " ".join(text.split())
+        if text != " ".join(call.transcript.split()):
+            self._edit(call, rewritten(self.pieces(call), text))
+
+    def fix_word(self, call: Call, start: int, end: int, was: str, text: str) -> None:
+        """Fix, confirm or remove the words from ``start`` to ``end``."""
+        pieces = self.pieces(call)
+        if not 0 <= start < end <= len(pieces) or joined(pieces[start:end]) != was:
+            raise SourceError("The transcript changed since. Open the call again.")
+        fixed = swap(pieces, start, end, text, "you")
+        if not joined(fixed):
+            raise SourceError("The transcript can't be empty.")
+        self._edit(call, fixed)
+        self.store.save(call)
+
+    def reset_words(self, call: Call) -> None:
+        """Go back to the transcript as the app wrote it."""
+        if "transcript" in call.corrected:
+            call.transcript = call.corrected.pop("transcript")
+            call.words = call.corrected.pop("words", [])
+            self._learn(call)
+            self.store.save(call)
 
     def _match_place(self, call: Call) -> None:
         """Use a known business to fill in, back up or question the address."""
@@ -622,6 +773,10 @@ class Pipeline:
         call.reviewed = call.reviewed or changes.get("reviewed", False)
         if "room" in changes:
             changes = {**changes, "room": tidy_room(changes["room"])}
+        if "transcript" in changes:
+            self._retype(call, changes["transcript"])
+            changes = {k: v for k, v in changes.items() if k != "transcript"}
+        address = call.address
         for name in CORRECTABLE:
             if name in changes and changes[name] != getattr(call, name):
                 call.corrected.setdefault(name, getattr(call, name))
@@ -631,6 +786,8 @@ class Pipeline:
         if changes.get("address_right") and call.address:
             call.corrected.setdefault("address", call.address_heard or call.address)
             call.address_sure, call.address_heard = True, ""
+        if call.address != address:
+            self._learn(call)
         # Filled in by ear, a page the app couldn't hear is a call like any other.
         if call.error == NO_SPEECH and (call.address or call.nature):
             call.status, call.error = "done", ""

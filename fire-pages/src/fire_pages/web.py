@@ -39,6 +39,7 @@ from .sources import (
     parse_ftr,
     parse_history,
 )
+from .stats import quick_stats
 from .store import KEY, Call
 from .tools import read_screenshot
 
@@ -113,6 +114,9 @@ class PagesWeb:
         r.add_get("/api/calls/{key}/audio", self.api_audio)
         r.add_post("/api/calls/{key}/retry", self.api_retry)
         r.add_post("/api/calls/{key}/correct", self.api_correct)
+        r.add_get("/api/calls/{key}/words", self.api_words)
+        r.add_post("/api/calls/{key}/words", self.api_fix_word)
+        r.add_post("/api/misheard/remove", self.api_forget)
         r.add_post("/api/calls/{key}/delete", self.api_delete)
         self._runner: web.AppRunner | None = None
 
@@ -212,7 +216,10 @@ class PagesWeb:
 
     def _view(self, call: Call, history: History | None = None) -> dict[str, object]:
         history = history or self.pipeline.history()
-        return asdict(call) | {
+        # The page asks for the words of one call when it needs them.
+        saved = {k: v for k, v in asdict(call).items() if k != "words"}
+        saved["corrected"].pop("words", None)
+        return saved | {
             "room_label": call.room_label,
             "same_patient": [c.key for c in history.same_patient(call)],
             "title": call.title,
@@ -237,6 +244,7 @@ class PagesWeb:
         return web.json_response(
             {
                 "calls": [self._view(c, history) for c in calls],
+                "stats": quick_stats(calls, datetime.now().astimezone()),
                 "gaps": missing_pages(calls),
                 "missing": missing,
                 "departments": self.pipeline.departments(),
@@ -245,6 +253,7 @@ class PagesWeb:
                 "phones": len(settings.notify),
                 "recordings": self._recordings(),
                 "settings": asdict(self.pipeline.prefs.now),
+                "misheard": self.pipeline.misheard.view(),
             },
             headers={"Cache-Control": "no-store"},
         )
@@ -315,6 +324,55 @@ class PagesWeb:
             self._check_repeat(call, changes.get("repeat_of", ""))
             await self.pipeline.correct(call, changes)
         return web.json_response(self._view(call))
+
+    def _words(self, call: Call) -> web.Response:
+        return web.json_response(
+            {
+                "words": self.pipeline.words(call),
+                "transcript": call.transcript,
+                "edited": "transcript" in call.corrected,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    async def api_words(self, request: web.Request) -> web.Response:
+        """One call's transcript, word by word."""
+        call = self.pipeline.store.get(request.match_info["key"])
+        if call is None:
+            raise web.HTTPNotFound
+        return self._words(call)
+
+    async def api_fix_word(self, request: web.Request) -> web.Response:
+        """Save one fixed or confirmed phrase, or undo them all."""
+        key = request.match_info["key"]
+        if self.pipeline.running(key):
+            raise SourceError("Still working on that one. Try again in a moment.")
+        body = await _body(request)
+        async with self._correcting:
+            call = self.pipeline.store.get(key)
+            if call is None:
+                raise web.HTTPNotFound
+            if body.get("reset") is True:
+                self.pipeline.reset_words(call)
+                return self._words(call)
+            start, end = body.get("start"), body.get("end")
+            was, text = body.get("was"), body.get("text")
+            if (
+                type(start) is not int
+                or type(end) is not int
+                or not isinstance(was, str)
+                or not isinstance(text, str)
+                or len(text) > 500
+            ):
+                raise SourceError("Bad request")
+            self.pipeline.fix_word(call, start, end, was, text)
+        return self._words(call)
+
+    async def api_forget(self, request: web.Request) -> web.Response:
+        """Take one entry off the list of misheard words."""
+        body = await _body(request)
+        self.pipeline.misheard.remove(str(body.get("heard")), str(body.get("meant")))
+        return web.json_response({"misheard": self.pipeline.misheard.view()})
 
     def _check_repeat(self, call: Call, main: str) -> None:
         """Repeats join one main call; a chain would hide pages."""

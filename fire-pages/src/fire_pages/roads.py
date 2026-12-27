@@ -69,6 +69,16 @@ def split_road(name: str) -> tuple[str, str]:
     return " ".join(words[:-1] if kind else words), kind
 
 
+def is_road_type(word: str) -> bool:
+    """Whether a word is such as Road, Rd or Ave."""
+    return word in _TYPES
+
+
+def short_type(word: str) -> str:
+    """'road' -> 'rd', so both ways to write a type compare equal."""
+    return _TYPES.get(word, word)
+
+
 def sound(name: str) -> str:
     """Reduce a name to roughly how it sounds: Smith, Smyth, Smythe -> smt."""
     text = re.sub(r"[^a-z0-9]", "", name.lower())
