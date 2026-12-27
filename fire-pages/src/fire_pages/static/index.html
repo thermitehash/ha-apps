@@ -125,8 +125,11 @@
     font-weight: 700; }
   .level input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: -3px; }
   .aid { margin: 0 0 10px; } .aid label:last-child { margin-bottom: 0; }
-  .badge { display: inline-block; margin: 0 0 12px; padding: 3px 12px; border-radius: 99px;
-    background: var(--level); color: var(--on, #fff); font-size: 14px; font-weight: 700; }
+  .band .muted { display: flex; justify-content: space-between; gap: 10px; }
+  .severe { border-color: var(--level); }
+  .severe > .band { background: var(--level); color: var(--on, #fff);
+    margin: -14px -14px 12px; padding: 12px 14px 4px; border-radius: 11px 11px 0 0; }
+  .severe > .band .muted { color: inherit; }
   .omega { --level: #1565c0; } .alpha { --level: #2e7d32; }
   .bravo { --level: #fbc02d; --on: #212121; } .charlie { --level: #bf4c00; }
   .delta { --level: #c62828; } .echo { --level: #6a1b9a; }

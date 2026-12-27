@@ -65,6 +65,8 @@ class Call:
     corrected: dict[str, Any] = field(default_factory=dict)
     # Questions already put to the user (see help.py), answered or not.
     checked: list[str] = field(default_factory=list)
+    # Saved on the Correct page, so the app's own doubts are settled.
+    reviewed: bool = False
 
     @property
     def lacks_card(self) -> bool:

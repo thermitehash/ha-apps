@@ -2,8 +2,14 @@
 
 ## 0.8.0
 
-**Quicker corrections.**
+**Calls colored by severity, and quicker corrections.**
 
+- A call is colored by its severity, in the colors of the bar under
+  **Correct**. Calls without a severity stay plain.
+- The orange **Check** note goes away once you save a correction, and so does
+  the word "corrected". **Correct** still shows what each field was before.
+- The transcript can be edited under **Correct**. Only your version is
+  shown then, and **Reset** brings back the original.
 - **Units** is gone from the calls and from **Correct**. Units already saved
   with a call are kept, and a word in an alert rule still finds them.
 - Saving a correction goes to the top of the main page, not to the call you

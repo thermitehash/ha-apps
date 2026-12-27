@@ -157,3 +157,18 @@ def test_older_calls_get_what_was_not_looked_for(rig: Rig) -> None:
     assert (call.severity, call.address) == ("Charlie", "12 Example Avenue")
     assert call.address_sure is False
     assert "12+Example+Avenue" in call.maps_url
+
+
+async def test_an_edited_transcript_is_kept(rig: Rig) -> None:
+    call = Call("old", "2025-01-02T15:00:00", "test", status="done")
+    call.transcript, call.details, call.unsure = "Amazing Fire", "Lift", "The name."
+    rig.pipeline.store.save(call)
+    path = "/api/calls/old/correct"
+    _, seen = await rig.post(path, json={"transcript": "x" * 5000})
+    assert not seen["reviewed"]
+    _, seen = await rig.post(path, json={"transcript": "Main Fire", "reviewed": True})
+    assert (seen["transcript"], seen["details"]) == ("Main Fire", "Lift")
+    assert (seen["corrected"], seen["reviewed"]) == (
+        {"transcript": "Amazing Fire"},
+        True,
+    )

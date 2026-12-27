@@ -190,7 +190,9 @@ own; MPDS doesn't define any.
 **Correct** opens a call on its own page, with its recording on top. It
 changes any field, and can set the place on a map. The
 map, trends and risk are worked out again. The app remembers what each field
-was before, and **Put back** returns it. Correcting a call never sends a new alert.
+was before, and **Put back** returns it. The transcript can be edited too, and
+**Reset** brings back the original. That doesn't change the other fields. Once you save, the orange **Check** note about
+the app's own doubts goes away. Correcting a call never sends a new alert.
 
 ## Automations
 

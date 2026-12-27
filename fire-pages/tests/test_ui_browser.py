@@ -191,7 +191,9 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         box = await view.locator("audio").bounding_box()
         assert box
         assert 0 <= box["y"] < 40
+        await view.get_by_text("Check:").wait_for(state="attached")
         await view.get_by_label("Nature", exact=True).fill("Corrected alarm")
+        await view.get_by_label("Transcript").fill("Engine 1 to Example Street.")
         await view.locator(".pick").click(position={"x": 100, "y": 150})
         assert not await view.get_by_label("Severity").is_visible()
         assert await page.evaluate(overflow) <= 0
@@ -202,7 +204,25 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         await main_page()
         saved = store.get(STAMP)
         assert saved is not None
-        assert set(saved.corrected) == {"nature", "point"}
+        assert set(saved.corrected) == {"nature", "point", "transcript"}
+        assert saved.transcript == "Engine 1 to Example Street."
+        # The doubts are settled, on the list too.
+        assert await article.get_by_text("Check:").count() == 0
+
+        # Only the edited transcript is shown, and the original can come back.
+        await article.get_by_role("button", name="Correct").click()
+        original = "Engine 1, Tanker 2, respond to <b>123</b> Example Street."
+        words = view.get_by_label("Transcript", exact=True)
+        assert await words.input_value() == "Engine 1 to Example Street."
+        assert await view.get_by_text("Tanker 2, respond").count() == 0
+        await shoot(page, "reset")
+        await view.get_by_role("button", name="Reset transcript").click()
+        assert await words.input_value() == original
+        await view.get_by_role("button", name="Save", exact=True).click()
+        await article.wait_for()
+        saved = store.get(STAMP)
+        assert saved is not None
+        assert saved.transcript == original
 
         for call in store.all():
             if call.key != STAMP:
@@ -237,6 +257,11 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         listed = page.locator("#call-help1")
         assert await listed.locator(".badge").all_inner_texts() == ["Charlie"]
         assert await listed.get_by_text("Echo").count() == 0
+        # A call wears its level's color; one without a level is plain.
+        color = "e => getComputedStyle(e.querySelector('.band')).backgroundColor"
+        assert await listed.evaluate(color) == "rgb(191, 76, 0)"
+        plain = page.locator("#call-known")
+        assert await plain.evaluate(color) == "rgba(0, 0, 0, 0)"
         wordy = page.locator("#call-help0")
         await wordy.get_by_role("heading", name="83 yo, Medical call").wait_for()
         assert await page.evaluate(overflow) <= 0

@@ -120,3 +120,8 @@
 1. **Units are hidden, not deleted.** They are still picked out of new pages,
    because otherwise they would end up in the details, and alert rules look
    for words in them.
+2. **Editing the transcript doesn't pick the details out again.** That would
+   undo fields the user has just corrected.
+3. **Saving settles the app's doubts; "I can't tell" doesn't.** A road matched
+   by sound keeps its note until the address is confirmed, because the map
+   and the risk to home depend on it.

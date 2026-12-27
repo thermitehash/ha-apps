@@ -53,7 +53,7 @@ TEXT_FIELDS = {
     "unsure": "Only doubts that change where to go or what happened, never about units or "
     "departments. Empty when there are none.",
 }
-EDITABLE = ("paged_at", "kind", "age", *TEXT_FIELDS)
+EDITABLE = ("paged_at", "kind", "age", "transcript", *TEXT_FIELDS)
 CORRECTABLE = (
     *EDITABLE,
     "severity",
@@ -361,7 +361,9 @@ class Pipeline:
             )
         wav = await to_wav(audio)
         async with self.ha.connect(timeout=180) as conn:
-            call.transcript = await conn.transcribe(entity, wav, self.settings.language)
+            heard = await conn.transcribe(entity, wav, self.settings.language)
+        if "transcript" not in call.corrected:
+            call.transcript = heard
         if not call.transcript:
             raise SourceError(NO_SPEECH)
         self.store.save(call)
@@ -556,10 +558,12 @@ class Pipeline:
 
         ``changes`` holds CORRECTABLE fields, ``point`` as [latitude,
         longitude] when the place was set on the map (None to undo that),
-        ``address_right`` when the address was confirmed, and ``checked``, the
-        questions that were put to the user.
+        ``address_right`` when the address was confirmed, ``checked``, the
+        questions that were put to the user, and ``reviewed`` when the user is
+        done with the call.
         """
         call.checked = sorted({*call.checked, *changes.get("checked", ())})
+        call.reviewed = call.reviewed or changes.get("reviewed", False)
         for name in CORRECTABLE:
             if name in changes and changes[name] != getattr(call, name):
                 call.corrected.setdefault(name, getattr(call, name))
@@ -578,7 +582,14 @@ class Pipeline:
             else:
                 call.corrected.setdefault("point", [call.latitude, call.longitude])
                 call.latitude, call.longitude = changes["point"]
-        if changes.keys() - {"severity", "age", "mutual_aid", "aid_to", "checked"}:
+        if changes.keys() - {
+            "severity",
+            "age",
+            "mutual_aid",
+            "aid_to",
+            "checked",
+            "reviewed",
+        }:
             await self.locate(call)
             self._link_repeat(call)
         self.store.save(call)

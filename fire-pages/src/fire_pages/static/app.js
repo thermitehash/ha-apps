@@ -102,6 +102,13 @@ function helpBanner() {
     link("Start", () => open(waiting[0].key, true), "primary"));
 }
 
+/** What the app wasn't sure of, until someone has corrected the call. */
+function doubts(call) {
+  const settled = call.reviewed || Object.keys(call.corrected).length > 0;
+  return !settled && call.unsure
+    && el("p", { className: "warn", textContent: `Check: ${call.unsure}` });
+}
+
 function card(call) {
   const url = `/api/calls/${call.key}`;
   const working = call.status === "working";
@@ -116,17 +123,19 @@ function card(call) {
   const done = call.status === "done";
   const severity = boot.kinds[call.kind].group === "Medical" && call.severity;
   const corrected = Object.keys(call.corrected).length > 0;
-  return el("article", { className: "card", id: `call-${call.key}` },
-    el("div", { className: "muted",
-      textContent: when(call.paged_at) + pageNumber(call) + (corrected ? " · corrected" : "") }),
-    el("h2", { textContent: working ? "Working on it…" : call.title || "Fire page" }),
-    severity && el("p", { className: `badge ${severity.toLowerCase()}`, textContent: severity }),
+  return el("article", { id: `call-${call.key}`,
+    className: severity ? `card severe ${severity.toLowerCase()}` : "card" },
+    el("div", { className: "band" },
+      el("div", { className: "muted" },
+        el("span", { textContent: when(call.paged_at) + pageNumber(call) }),
+        severity && el("strong", { className: "badge", textContent: severity })),
+      el("h2", { textContent: working ? "Working on it…" : call.title || "Fire page" })),
     call.maps_url && el("a", { className: "button primary map", href: call.maps_url,
       target: "_blank", rel: "noopener noreferrer",
       textContent: `Map: ${call.address || "place set by hand"}` }),
     call.address_heard && el("p", { className: "warn",
       textContent: `Heard "${call.address_heard}". Matched by sound to a road nearby.` }),
-    call.unsure && el("p", { className: "warn", textContent: `Check: ${call.unsure}` }),
+    doubts(call),
     done && el("p", { className: `risk ${call.risk}` }, risks[call.risk],
       el("span", { className: "muted", textContent: ` ${call.risk_reason}` })),
     (done || corrected) && list,
@@ -262,17 +271,21 @@ function correctPage(call) {
   let point;
   const spot = el("div", { className: "pick" });
   const unset = "point" in call.corrected
-    && link("Use the address instead", () => save({ ...typed(), point: null }));
+    && link("Use the address instead", () => save({ ...typed(), point: null, reviewed: true }));
   const problem = el("p", { className: "error", role: "alert" });
   const was = (name) => {
     const before = call.corrected[name] ?? (name === "nature" && call.nature_before);
     if (typeof before !== "string" || !before || before === call[name]) return "";
-    const back = el("button", { type: "button", textContent: "Put back" });
-    back.setAttribute("aria-label", `Put back ${before}`);
+    // A transcript is long, so its original stays out of sight until it's wanted.
+    const long = name === "transcript";
+    const back = el("button", { type: "button", textContent: long ? "Reset" : "Put back" });
+    back.setAttribute("aria-label", long ? "Reset transcript" : `Put back ${before}`);
     back.onclick = () => { form.elements[name].value = before; showKind(); keep(); back.disabled = true; };
-    return el("div", { className: "was" }, el("span", { textContent: `Before: ${before}` }), back);
+    return el("div", { className: "was" }, el("span",
+      { textContent: long ? "You edited this." : `Before: ${before}` }), back);
   };
   const form = el("form", { className: "card" },
+    field("Transcript", "transcript", { tag: "textarea", rows: 6 }), was("transcript"),
     suggest(field("Business or building", "business"), (place) => choose(place)), was("business"),
     suggest(field("Address", "address",
       { need: asks.has("address") ? "address" : "address_sure" }), (place) => choose(place)),
@@ -319,7 +332,7 @@ function correctPage(call) {
   };
   form.onsubmit = (event) => {
     event.preventDefault();
-    save(typed());
+    save({ ...typed(), reviewed: true });
   };
   const cant = form.querySelector("#cant");
   // Whatever was typed is still saved; only the question goes away.
@@ -371,8 +384,7 @@ function correctPage(call) {
       ? el("div", { className: "listen" }, el("audio", { controls: true, preload: "auto",
         src: `${boot.base}/api/calls/${call.key}/audio` }))
       : el("p", { className: "muted", textContent: "The recording isn't kept any more." }),
-    call.transcript && el("p", { className: "card", textContent: call.transcript }),
-    call.unsure && el("p", { className: "warn", textContent: `Check: ${call.unsure}` }),
+    doubts(call),
     call.address_heard && el("p", { className: "warn",
       textContent: `Heard "${call.address_heard}". Matched by sound to a road nearby.` }),
     restored, form].filter(Boolean);

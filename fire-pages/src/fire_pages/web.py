@@ -340,7 +340,9 @@ def _changes(body: dict[str, Any]) -> dict[str, Any]:
         if name not in body:
             continue
         value = body[name]
-        if not isinstance(value, str) or len(value) > 2000:
+        if not isinstance(value, str) or len(value) > (
+            10000 if name == "transcript" else 2000
+        ):
             raise SourceError("Bad request")
         changes[name] = value.strip()
     if "kind" in changes and changes["kind"] not in KINDS:
@@ -380,8 +382,9 @@ def _answers(body: dict[str, Any]) -> dict[str, Any]:
         if body["severity"] not in ("", *SEVERITIES):
             raise SourceError("Choose a severity.")
         changes["severity"] = body["severity"]
-    if body.get("address_right") is True:
-        changes["address_right"] = True
+    for name in ("address_right", "reviewed"):
+        if body.get(name) is True:
+            changes[name] = True
     if "checked" in body:
         asked = body["checked"]
         if not isinstance(asked, list) or not all(
