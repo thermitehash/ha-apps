@@ -250,6 +250,7 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         known.business, known.address = "Example Care Home", "14 Example Road"
         known.nature, known.kind, known.address_sure = "Falls", "medical", True
         known.latitude, known.longitude = 40.0, -89.0
+        known.maps_url = "https://www.google.com/maps/search/?api=1&query=40.0%2C-89.0"
         store.save(known)
         await page.reload()
         await page.get_by_role("heading", name="2 pages need your help").wait_for()
@@ -262,6 +263,12 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         assert await listed.evaluate(color) == "rgb(191, 76, 0)"
         plain = page.locator("#call-known")
         assert await plain.evaluate(color) == "rgba(0, 0, 0, 0)"
+        # A known business is named once, above its address.
+        row = plain.get_by_role("link", name="Map: Example Care Home, 14 Example Road")
+        assert await row.locator(".place").inner_text() == (
+            "Example Care Home\n14 Example Road"
+        )
+        assert await plain.get_by_text("Business").count() == 0
         wordy = page.locator("#call-help0")
         await wordy.get_by_role("heading", name="83 yo, Medical call").wait_for()
         assert await page.evaluate(overflow) <= 0

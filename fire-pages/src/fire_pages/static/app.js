@@ -109,7 +109,7 @@ function doubts(call) {
     && el("p", { className: "warn", textContent: `Check: ${call.unsure}` });
 }
 
-/** The address, opening the map. Plain, so severity is a card's only strong color. */
+/** The business and address, opening the map. Plain, so severity is a card's only strong color. */
 function mapRow(call) {
   const place = call.address || "Place set by hand";
   const pin = draw("svg", { viewBox: "0 0 24 24", width: 22, height: 22, "aria-hidden": "true" });
@@ -117,9 +117,11 @@ function mapRow(call) {
     + "m0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5Z" }));
   const row = el("a", { className: "map", href: call.maps_url,
     target: "_blank", rel: "noopener noreferrer" },
-    pin, el("strong", { textContent: place }),
+    pin, el("span", { className: "place" },
+      call.business && el("strong", { textContent: call.business }),
+      el(call.business ? "span" : "strong", { textContent: place })),
     el("span", { className: "muted", textContent: "Map ›" }));
-  row.setAttribute("aria-label", `Map: ${place}`);
+  row.setAttribute("aria-label", `Map: ${[call.business, place].filter(Boolean).join(", ")}`);
   return row;
 }
 
@@ -127,7 +129,7 @@ function card(call) {
   const url = `/api/calls/${call.key}`;
   const working = call.status === "working";
   const rows = [["Kind", boot.kinds[call.kind].label],
-    ["Mutual aid", call.mutual_aid && (call.aid_to ? `To ${call.aid_to}` : "Yes")], ["Business", call.business],
+    ["Mutual aid", call.mutual_aid && (call.aid_to ? `To ${call.aid_to}` : "Yes")], ["Business", !call.maps_url && call.business],
     ["Cross streets", call.cross_streets],
     ["Details", call.details]].filter(([, value]) => value);
   const list = el("dl");

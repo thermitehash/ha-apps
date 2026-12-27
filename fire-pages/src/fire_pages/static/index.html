@@ -83,7 +83,9 @@
   .map { display: flex; align-items: center; gap: 8px; min-height: 48px; margin: 0 0 8px;
     color: var(--text); text-decoration: none; border-radius: 8px; }
   .map svg { flex: none; fill: var(--muted); }
-  .map strong { flex: 1; font-weight: 600; overflow-wrap: anywhere; }
+  .map strong { font-weight: 600; }
+  .place { flex: 1; overflow-wrap: anywhere; }
+  .place > * { display: block; }
   .file input { position: absolute; width: 1px; height: 1px; opacity: 0; }
   dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 12px; margin: 0 0 12px; }
   dt { color: var(--muted); } dd { margin: 0; overflow-wrap: anywhere; }
