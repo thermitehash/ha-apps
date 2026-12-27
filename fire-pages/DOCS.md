@@ -117,6 +117,21 @@ corrected by hand is remembered.
 The lists of roads and named places (about 12 miles around home) come from
 OpenStreetMap (© OpenStreetMap contributors) once a month.
 
+## Finding an address on the map
+
+The app keeps its own list of house numbers within about 12 miles of home and
+looks there first. If the address isn't in it, the app asks the US Census
+Bureau's free service, which only knows ranges of numbers along a street and
+misses some streets. An address that could be two places, such as "7 Example
+Street" where there is a 7 North and a 7 South, stays off the map until you
+answer.
+
+The list comes from the Overture Maps Foundation, once a month. In the US its
+addresses are the National Address Database's. Reading it takes a few minutes
+and about 110 MB of memory in the background, and waits while less than
+300 MB is free. The file server can tell roughly where home is, but never
+learns anything about a call.
+
 ## Helping with a page
 
 When the app isn't sure about something, the call says what it needs: the
@@ -132,7 +147,8 @@ else you typed.
 
 **Business or building** and **Address** suggest places as you type: first
 those in your past calls, then named places within about 12 miles from
-OpenStreetMap (© OpenStreetMap contributors). Picking one fills in both fields.
+OpenStreetMap (© OpenStreetMap contributors) and the Overture Maps Foundation
+(overturemaps.org). Picking one fills in both fields.
 
 When a page names a business the app knows at one address, that address is
 filled in if none was heard. If the page gives the same address, it counts as

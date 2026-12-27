@@ -28,8 +28,10 @@ configuration:
   look_up_addresses:
     name: Look up addresses
     description: >-
-      Finds each address on the map with the US Census Bureau's free service.
-      Only the address is sent. Needed for the heat map and risk to home.
+      Finds each address on the map in a list of addresses near home,
+      downloaded once a month, or else with the US Census Bureau's free
+      service. Only the address is sent. Needed for the heat map and risk to
+      home.
   keep_audio_days:
     name: Keep recordings for (days)
     description: Older recordings are deleted. The call details stay.

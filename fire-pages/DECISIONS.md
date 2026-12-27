@@ -104,3 +104,13 @@
    repository is public and the list shows where the user lives.
 2. **The app never fills in the department.** "Mutual aid" in a page can mean
    giving or getting help, and the names said may be of others on the call.
+3. **The saved address list comes before the Census lookup.** It has the
+   buildings, not ranges along a street, and then the address isn't sent
+   anywhere.
+4. **An address is placed only when all that fits is one place**: the same
+   number, road and town, one side and type of road, within 0.2 miles. A
+   business is placed by its address, because its own pin can be streets off.
+5. **pyarrow reads the list's files**, one short process per file, so its
+   memory (about 110 MB) is returned. It adds about 200 MB to the app's disk
+   space. The download waits when less than 300 MB of memory is free and is
+   tried at most once a day.

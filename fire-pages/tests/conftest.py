@@ -15,6 +15,7 @@ from aiohttp.test_utils import TestClient, TestServer
 import pytest
 
 from fire_pages.ha import HomeAssistant
+from fire_pages.overture import Addresses
 from fire_pages.pipeline import Pipeline, Settings
 from fire_pages.places import Places
 from fire_pages.roads import Roads
@@ -63,6 +64,9 @@ class FakeHA:
     roads: list[str] = field(default_factory=lambda: ["Example Street", "Test Road"])
     road_queries: list[str] = field(default_factory=list)
     businesses: list[dict[str, Any]] = field(default_factory=list)
+    # A folder of release files, as the open map's file server has them.
+    overture: Path | None = None
+    overture_reads: list[str] = field(default_factory=list)
     lookups: list[str] = field(default_factory=list)
     ai_status: int = 200
     missing: int = 0
@@ -84,6 +88,7 @@ class FakeHA:
         app.router.add_get("/core/api/config", self.config)
         app.router.add_post("/overpass", self.overpass)
         app.router.add_get("/census", self.census)
+        app.router.add_get("/overture/{key:.*}", self.map_file)
         app.router.add_get("/ftr/{name}", self.recording)
         return app
 
@@ -128,6 +133,21 @@ class FakeHA:
         self.road_queries.append(str((await request.post())["data"]))
         elements = [{"tags": {"name": name}} for name in self.roads]
         return web.json_response({"elements": elements + self.businesses})
+
+    async def map_file(self, request: web.Request) -> web.StreamResponse:
+        key = request.match_info["key"]
+        if self.overture is None:
+            raise web.HTTPServiceUnavailable
+        if key:
+            if request.method == "GET":
+                self.overture_reads.append(request.headers["Range"])
+            return web.FileResponse(self.overture / key)
+        folder = self.overture / request.query["prefix"]
+        if "delimiter" in request.query:
+            tags = [f"<Prefix>release/{p.name}/</Prefix>" for p in folder.iterdir()]
+            return web.Response(text=f"<Prefix>release/</Prefix>{''.join(tags)}")
+        files = [p.relative_to(self.overture) for p in folder.rglob("*.parquet")]
+        return web.Response(text="".join(f"<Key>{name}</Key>" for name in files))
 
     async def census(self, request: web.Request) -> web.Response:
         self.lookups.append(request.query["address"])
@@ -202,6 +222,9 @@ async def rig(tmp_path: Path, settings: Settings) -> AsyncIterator[Rig]:
         RuleBook(tmp_path / "rules.json"),
         places=Places(str(server.make_url("/census"))),
         roads=Roads(tmp_path / "roads.json", str(server.make_url("/overpass"))),
+        addresses=Addresses(
+            tmp_path / "addresses.db", str(server.make_url("/overture"))
+        ),
     )
     page = PagesWeb(pipeline, "9.9.9", allow=frozenset({"*"}), source=source)
     client = TestClient(TestServer(page.app))
