@@ -25,3 +25,14 @@
     for a radio receiver. None is built yet.
 11. **Leaflet and its heat layer are bundled** (THIRD_PARTY_NOTICES.md)
     rather than loaded from a CDN.
+
+## 0.2.0
+
+1. **Page numbers only show gaps.** The app never tries to fetch a missing
+   page: it can't know the recording's name, and it doesn't guess.
+2. **The number is read only from its place in the alert**, and dropped when
+   two readings differ. The count is assumed to restart at midnight.
+3. **A repeat needs the same address and kind within an hour.** Anything less
+   certain stays a call of its own, so a second emergency isn't folded away.
+4. **Repeats still alert** by the same rules: a repeat often means more help
+   is needed.

@@ -21,6 +21,10 @@ class Call:
     key: str
     paged_at: str
     source: str
+    # The department's page count that day, from the alert; 0 when not known.
+    page_number: int = 0
+    # The key of the call this page repeats.
+    repeat_of: str = ""
     status: str = "working"
     error: str = ""
     transcript: str = ""

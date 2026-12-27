@@ -14,6 +14,7 @@ from urllib.parse import urlencode
 
 from .calls import KINDS, home_risk, kind_from_words, miles
 from .ha import Connection, HomeAssistant, HomeAssistantError
+from .pages import find_repeat, missing_pages
 from .places import PlaceError, Places
 from .roads import Roads, match_address
 from .rules import RuleBook
@@ -34,6 +35,7 @@ TEXT_FIELDS = {
     "unsure": "Words or numbers above that may be misheard, and why.",
 }
 EDITABLE = ("paged_at", "kind", *TEXT_FIELDS)
+CORRECTABLE = (*EDITABLE, "page_number", "repeat_of")
 INSTRUCTIONS = (
     "Below is a machine transcript of a fire department radio page. Radio audio "
     "is noisy, so words may be wrong. Fill in the fields using only what the "
@@ -117,13 +119,26 @@ class Pipeline:
         self.home: tuple[float, float] | None = None
         self._tasks: dict[str, asyncio.Task[None]] = {}
 
-    def submit(self, key: str, paged_at: datetime, source: AudioSource) -> Call:
+    def submit(
+        self, key: str, paged_at: datetime, source: AudioSource, number: int = 0
+    ) -> Call:
         """Start a page; a page that is running or done is not run twice."""
         existing = self.store.get(key)
+        if (
+            existing is not None
+            and number
+            and key not in self._tasks
+            and not existing.page_number
+            and "page_number" not in existing.corrected
+        ):
+            existing.page_number = number
+            self.store.save(existing)
         if existing is not None and (key in self._tasks or existing.status == "done"):
             return existing
         # A second try keeps whatever was corrected by hand.
-        call = existing or Call(key, paged_at.isoformat(), source.name)
+        call = existing or Call(
+            key, paged_at.isoformat(), source.name, page_number=number
+        )
         call.status, call.error = "working", ""
         self.store.save(call)
         task = asyncio.create_task(self._run(call, source))
@@ -170,6 +185,7 @@ class Pipeline:
             await self._extract(call)
             self._match_road(call)
             await self.locate(call)
+            self._link_repeat(call)
             call.status = "done"
         except (SourceError, HomeAssistantError) as err:
             call.status, call.error = "failed", str(err)
@@ -260,6 +276,24 @@ class Pipeline:
             call.address_heard, call.address = call.address, matched
             call.address_sure = False
 
+    def _link_repeat(self, call: Call) -> None:
+        """Join a repeat page to its call, unless that was set by hand."""
+        calls = self.store.all()
+        # A call that others repeat stays the main one.
+        if "repeat_of" in call.corrected or any(
+            other.repeat_of == call.key for other in calls
+        ):
+            return
+        call.repeat_of = find_repeat(call, calls)
+
+    def delete(self, key: str) -> None:
+        """Delete a page. Its repeats stay, joined to the earliest of them."""
+        self.store.delete(key)
+        repeats = [c for c in reversed(self.store.all()) if c.repeat_of == key]
+        for call in repeats:
+            call.repeat_of = "" if call is repeats[0] else repeats[0].key
+            self.store.save(call)
+
     async def locate(self, call: Call) -> None:
         """Place the call on the map and work out the risk to home."""
         if "point" not in call.corrected:
@@ -310,10 +344,10 @@ class Pipeline:
     async def correct(self, call: Call, changes: Mapping[str, Any]) -> None:
         """Apply corrections and work everything else out again.
 
-        ``changes`` holds EDITABLE fields, and ``point`` as [latitude,
+        ``changes`` holds CORRECTABLE fields, and ``point`` as [latitude,
         longitude] when the place was set on the map (None to undo that).
         """
-        for name in EDITABLE:
+        for name in CORRECTABLE:
             if name in changes and changes[name] != getattr(call, name):
                 call.corrected.setdefault(name, getattr(call, name))
                 setattr(call, name, changes[name])
@@ -326,6 +360,7 @@ class Pipeline:
                 call.corrected.setdefault("point", [call.latitude, call.longitude])
                 call.latitude, call.longitude = changes["point"]
         await self.locate(call)
+        self._link_repeat(call)
         self.store.save(call)
 
     async def _announce(self, call: Call) -> None:
@@ -336,7 +371,8 @@ class Pipeline:
         try:
             async with self.ha.connect() as conn:
                 if level != "none":
-                    title, message = _alert_text(call)
+                    gaps = missing_pages(self.store.all()).get(call.paged_at[:10])
+                    title, message = _alert_text(call, gaps)
                     data = push_data(level, call.maps_url)
                     call.notified = await self._push(conn, title, message, data)
                 self.store.save(call)
@@ -381,8 +417,10 @@ class Pipeline:
         return sent
 
 
-def _alert_text(call: Call) -> tuple[str, str]:
+def _alert_text(call: Call, gaps: dict[str, Any] | None) -> tuple[str, str]:
     nature = call.nature or KINDS[call.kind][0]
+    if call.repeat_of:
+        nature = f"Repeat page: {nature}"
     if call.risk == "high":
         nature = f"NEAR HOME: {nature}"
     heard = f'(heard as "{call.address_heard}")' if call.address_heard else ""
@@ -391,6 +429,9 @@ def _alert_text(call: Call) -> tuple[str, str]:
         lines.append(call.risk_reason)
     if call.unsure:
         lines.append(f"Check: {call.unsure}")
+    if gaps and call.page_number == gaps["latest"]:
+        numbers = ", ".join(map(str, gaps["missing"]))
+        lines.append(f"Page {call.page_number} today. Not in the app: {numbers}.")
     lines.append("Machine transcript. Confirm with your official alert.")
     return f"{clock(call.paged_at)} {nature}", "\n".join(filter(None, lines))
 

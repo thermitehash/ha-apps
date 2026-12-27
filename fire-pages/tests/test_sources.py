@@ -4,7 +4,7 @@ from datetime import datetime
 
 import pytest
 
-from fire_pages.sources import SourceError, looks_like_page, parse_ftr
+from fire_pages.sources import SourceError, looks_like_page, page_number, parse_ftr
 
 from .conftest import FOLDER, LINK, STAMP
 
@@ -52,3 +52,20 @@ def test_refuses(text: str, message: str) -> None:
 def test_needs_a_department() -> None:
     with pytest.raises(SourceError, match="Configuration"):
         parse_ftr(LINK, "")
+
+
+@pytest.mark.parametrize(
+    ("text", "number"),
+    [
+        (LINK, 0),
+        (WRAPPED, 1),
+        (f"PAGE CALL! {STAMP} #12", 12),
+        (f"{LINK} #5\n\nEXAMPLE FIRE\n\nPAGE# 5\n\nSent: 01/02/2026 15:31:20", 5),
+        (f"{LINK} #5\nPAGE# 6", 0),  # one of them was misread
+        (f"Order #77 is ready\n{LINK}", 0),
+        (f"Order #77 is ready\n{LINK} #3", 3),
+    ],
+)
+def test_page_number(text: str, number: int) -> None:
+    assert page_number(text) == number
+    assert parse_ftr(text, FOLDER).number == number

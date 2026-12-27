@@ -20,6 +20,12 @@ MAX_AUDIO = 10 * 1024 * 1024
 STAMP_FORMAT = "%m%d%Y%H%M%S"
 
 _STAMP_IN_HEADING = re.compile(r"PAGE\s+(?:AUDIO|CALL)\s*!?\s*(\d{14})(?!\d)", re.I)
+# The day's page count, only where the alert puts it: other notifications in a
+# screenshot can hold a "#12" of their own.
+_PAGE_NUMBER = re.compile(
+    r"(?:PAGE\s*#|\.mp3\s*#|PAGE\s+(?:AUDIO|CALL)\s*!?\s*\d{14}\s*#)\s*(\d{1,3})(?!\d)",
+    re.I,
+)
 _LINK = re.compile(
     r"ftrpage\.com/([a-z]{3}\d{1,6}[a-z]?)/FTR(\d{1,6})PAGEAUDIO(\d{14})\.mp3", re.I
 )
@@ -54,6 +60,8 @@ class FtrPage:
 
     folder: str
     stamp: str
+    # The department's page count that day; 0 when the alert didn't show it.
+    number: int = 0
 
     @property
     def paged_at(self) -> datetime:
@@ -70,6 +78,12 @@ class FtrPage:
 def looks_like_page(text: str) -> bool:
     """Whether shared text is a FireTextResponse page at all."""
     return "ftrpage" in text.lower() or bool(_STAMP_IN_HEADING.search(text))
+
+
+def page_number(text: str) -> int:
+    """Return the day's page count, or 0 when it's absent or read two ways."""
+    numbers = {int(m[1]) for m in _PAGE_NUMBER.finditer(text)}
+    return numbers.pop() if len(numbers) == 1 else 0
 
 
 def parse_ftr(text: str, folder: str) -> FtrPage:
@@ -101,7 +115,7 @@ def parse_ftr(text: str, folder: str) -> FtrPage:
         raise SourceError("That holds more than one page. Send one at a time.")
     else:
         raise SourceError("No page recording link found in that.")
-    page = FtrPage(folder, stamp)
+    page = FtrPage(folder, stamp, page_number(text))
     try:
         _ = page.paged_at
     except ValueError as err:

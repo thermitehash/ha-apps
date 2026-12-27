@@ -181,7 +181,8 @@ async def test_screenshot(rig: Rig, tmp_path: Path, colors: str) -> None:
     )
     status, _ = await rig.post("/api/screenshot", data=shot.read_bytes())
     assert status == 200
-    assert (await rig.settle())["key"] == STAMP
+    call = await rig.settle()
+    assert (call["key"], call["page_number"]) == (STAMP, 1)
 
 
 @needs_ffmpeg
