@@ -114,6 +114,8 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         overflow = "document.documentElement.scrollWidth - innerWidth"
         assert await page.evaluate(overflow) <= 0
         await page.get_by_text("pages 1, 3 aren't in the app").wait_for()
+        # No risk isn't worth a line.
+        assert await page.locator(".risk").count() == 0
         await shoot(page, "calls")
         repeat = page.locator(".repeat")
         await repeat.get_by_text("Paged again:").click()
@@ -491,6 +493,47 @@ async def test_repeat_patient(rig: Rig, scheme: str) -> None:
         await page.get_by_role("button", name="Save", exact=True).click()
         await new.get_by_text("12 Example Street, Room 27").wait_for()
         assert await flags.count() == 0
+        await browser.close()
+
+
+async def test_risk_and_place(rig: Rig) -> None:
+    """Only a possible risk shows. A call that isn't on the map says so."""
+    for kind, risk in (
+        ("grass_fire", "high"),
+        ("structure_fire", "unknown"),
+        ("medical", "unknown"),
+        ("vehicle_fire", "none"),
+    ):
+        rig.pipeline.store.save(
+            Call(
+                kind,
+                "2026-01-02T15:30:45",
+                "test",
+                status="done",
+                kind=kind,
+                risk=risk,
+                address="5 Test Road" if kind == "medical" else "",
+                maps_url="https://maps.test" if kind == "medical" else "",
+            )
+        )
+    async with playwright.async_playwright() as p:
+        browser = await p.chromium.launch(
+            executable_path=os.environ.get("FIRE_PAGES_CHROMIUM")
+        )
+        page = await browser.new_page()
+        await page.goto(str(rig.client.make_url("/")))
+        lines = page.locator(".risk")
+        await lines.first.wait_for()
+        assert [t.strip() for t in await lines.all_inner_texts()] == [
+            "Possible risk to home"
+        ]
+        # None of these has a place; one has an address all the same.
+        unknown = page.get_by_text("Unknown location", exact=True)
+        assert await unknown.count() == 4
+        assert await page.get_by_role("link", name="Map: 5 Test Road").count() == 1
+        if SHOTS:
+            await page.set_viewport_size({"width": 390, "height": 1700})
+            await page.screenshot(path=f"{SHOTS}/unknown.png")
         await browser.close()
 
 

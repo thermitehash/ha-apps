@@ -340,14 +340,15 @@ class FirePagesCard extends HTMLElement {
         textContent: `${ordinal(i + 2)} page, ${clock(new Date(at))}` })))];
     if (reading) parts.push(note("Another page is being read…"));
     if (trouble) parts.push(note(`${trouble} This may be out of date.`));
-    if (call.maps_url) parts.push(this._place(call));
+    const unknown = call.latitude === null && !call.failed;
+    if (call.maps_url || unknown) parts.push(this._place(call, unknown && "Unknown location"));
     if (call.same_patient.length) {
       parts.push(el("div", { className: "again-patient" },
         el("strong", { textContent: "Possible repeat patient" }),
         el("div", { textContent: `Same room, ${this._line({ ...call.same_patient[0], room: "" })}` })));
     }
     if (this._config.show_map && call.latitude !== null) parts.push(...this._map(call));
-    const lines = [call.maps_url ? "" : [call.business, call.room].filter(Boolean).join(", "),
+    const lines = [!call.address && call.room,
       call.cross_streets && `Cross streets: ${call.cross_streets}`,
       call.mutual_aid && `Mutual aid${call.aid_to ? ` to ${call.aid_to}` : ""}`, ...call.details];
     if (lines.some(Boolean)) {
@@ -374,21 +375,24 @@ class FirePagesCard extends HTMLElement {
 
   _link(call, className, ...kids) {
     // A wall screen has no way back from another page.
-    if (this._config.full_height) return el("div", { className }, ...kids);
+    if (this._config.full_height || !call.maps_url) return el("div", { className }, ...kids);
     return el("a", { className, href: call.maps_url, target: "_blank",
       rel: "noopener noreferrer" }, ...kids);
   }
 
-  _place(call) {
+  _place(call, unknown) {
     const pin = icon(22, "M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7Z"
       + "m0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5Z");
-    const address = [call.address || "Place set by hand", call.room].filter(Boolean).join(", ");
+    const address = [call.address || unknown || "Place set by hand",
+      call.address && call.room].filter(Boolean).join(", ");
     return this._link(call, "place", pin,
       el("div", {}, call.business && el("strong", { textContent: call.business }),
         el(call.business ? "span" : "strong", { textContent: address }),
-        !call.address_sure && el("div", { className: "muted",
+        call.address && unknown && el("div", { className: "muted", textContent: unknown }),
+        call.address && !call.address_sure && el("div", { className: "muted",
           textContent: "The address may be misheard." })),
-      !this._config.full_height && el("span", { className: "muted", textContent: "Map ›" }));
+      !this._config.full_height && call.maps_url
+        && el("span", { className: "muted", textContent: "Map ›" }));
   }
 
   _map(call) {

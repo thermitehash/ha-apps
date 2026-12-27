@@ -197,6 +197,10 @@ distance:
 | Vehicle fire | 0.1 mi | 0.5 mi |
 | Lines down | 0.1 mi | 0.25 mi |
 
+A call card shows the risk only when there may be one. A call that can't be placed
+says "Unknown location" instead. The rules in **Alerts** still know the difference
+between no risk and unknown.
+
 Other kinds never count as a risk. When the address is unclear, wasn't found, or its
 road name was matched by sound, a call that doesn't look close shows
 **unknown**, never "no risk". Wind, terrain and how a fire is spreading are

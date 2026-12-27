@@ -366,6 +366,7 @@ async def test_wall_screen_and_auto_zoom(  # noqa: PLR0915 - one walk through it
         store.save(call)
         await page.evaluate("(config) => window.show(config)", wall)
         await card.locator(".full.plain h2").wait_for()
+        await card.get_by_text("Unknown location").wait_for()
         assert await card.evaluate(FITS)
         await browser.close()
     assert errors == []

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.2
+
+- A call card mentions your home only when there is a possible risk to it.
+- A call that can't be placed on the map says "Unknown location", also on the
+  dashboard card.
+
 ## 0.14.1
 
 - A suggested road name keeps the "Rd." or "Street" after it.

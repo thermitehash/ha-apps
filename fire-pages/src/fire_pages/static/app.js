@@ -138,17 +138,21 @@ function doubts(call) {
 
 /** The business and address, opening the map. Plain, so the level is a card's only strong color. */
 function mapRow(call) {
-  const place = [call.address || "Place set by hand", call.room_label].filter(Boolean).join(", ");
+  const unknown = call.latitude === null && "Unknown location";
+  if (!call.maps_url && !unknown) return "";
+  const place = [call.address || unknown || "Place set by hand",
+    call.address && call.room_label].filter(Boolean).join(", ");
   const pin = draw("svg", { viewBox: "0 0 24 24", width: 22, height: 22, "aria-hidden": "true" });
   pin.append(draw("path", { d: "M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7Z"
     + "m0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5Z" }));
-  const row = el("a", { className: "map", href: call.maps_url,
-    target: "_blank", rel: "noopener noreferrer" },
+  const row = el(call.maps_url ? "a" : "div", { className: "map",
+    ...(call.maps_url && { href: call.maps_url, target: "_blank", rel: "noopener noreferrer" }) },
     pin, el("span", { className: "place" },
       call.business && el("strong", { textContent: call.business }),
-      el(call.business ? "span" : "strong", { textContent: place })),
-    el("span", { className: "muted", textContent: "Map ›" }));
-  row.setAttribute("aria-label", `Map: ${[call.business, place].filter(Boolean).join(", ")}`);
+      el(call.business ? "span" : "strong", { textContent: place }),
+      call.address && unknown && el("span", { className: "muted", textContent: unknown })),
+    call.maps_url && el("span", { className: "muted", textContent: "Map ›" }));
+  if (call.maps_url) row.setAttribute("aria-label", `Map: ${[call.business, place].filter(Boolean).join(", ")}`);
   return row;
 }
 
@@ -166,8 +170,7 @@ function card(call) {
   const url = `/api/calls/${call.key}`;
   const working = call.status === "working";
   const rows = [["Kind", boot.kinds[call.kind].label],
-    ["Mutual aid", call.mutual_aid && (call.aid_to ? `To ${call.aid_to}` : "Yes")], ["Business", !call.maps_url && call.business],
-    ["Room", !call.maps_url && call.room_label],
+    ["Mutual aid", call.mutual_aid && (call.aid_to ? `To ${call.aid_to}` : "Yes")], ["Room", !call.address && call.room_label],
     ["Cross streets", call.cross_streets],
     ["Details", call.details]].filter(([, value]) => value);
   const list = el("dl");
@@ -184,12 +187,12 @@ function card(call) {
         el("span", { textContent: when(call.paged_at) + pageNumber(call) }),
         level && el("strong", { className: "badge", textContent: level })),
       el("h2", { textContent: working ? "Working on it…" : call.title || "Fire page" })),
-    call.maps_url && mapRow(call),
+    done && mapRow(call),
     call.address_heard && el("p", { className: "warn",
       textContent: `Heard "${call.address_heard}". Matched by sound to a road nearby.` }),
     repeatPatient(call),
     doubts(call),
-    done && el("p", { className: `risk ${call.risk}` }, risks[call.risk],
+    done && ["high", "watch"].includes(call.risk) && el("p", { className: `risk ${call.risk}` }, risks[call.risk],
       el("span", { className: "muted", textContent: ` ${call.risk_reason}` })),
     (done || corrected) && list,
     call.error && el("p", { className: "error", textContent: call.error }),
