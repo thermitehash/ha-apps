@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from fire_pages.calls import severity_from_words
+from fire_pages.calls import alarm_type_from_words, severity_from_words
 from fire_pages.help import NO_SPEECH, needs
 from fire_pages.roads import address_from_words
 from fire_pages.store import Call
@@ -157,3 +157,67 @@ def test_older_calls_get_what_was_not_looked_for(rig: Rig) -> None:
     assert (call.severity, call.address) == ("Charlie", "12 Example Avenue")
     assert call.address_sure is False
     assert "12+Example+Avenue" in call.maps_url
+
+
+async def test_an_edited_transcript_is_kept(rig: Rig) -> None:
+    call = Call("old", "2025-01-02T15:00:00", "test", status="done")
+    call.transcript, call.details, call.unsure = "Amazing Fire", "Lift", "The name."
+    rig.pipeline.store.save(call)
+    path = "/api/calls/old/correct"
+    _, seen = await rig.post(path, json={"transcript": "x" * 5000})
+    assert not seen["reviewed"]
+    _, seen = await rig.post(path, json={"transcript": "Main Fire", "reviewed": True})
+    assert (seen["transcript"], seen["details"]) == ("Main Fire", "Lift")
+    assert (seen["corrected"], seen["reviewed"]) == (
+        {"transcript": "Amazing Fire"},
+        True,
+    )
+
+
+@pytest.mark.parametrize(
+    ("said", "name"),
+    [
+        ("Still alarm, 12 Example Street", "Still"),
+        ("Main Fire, respond to a still at 12 Example Street", "Still"),
+        ("Fire is still burning. Patient still breathing", ""),
+        ("It is a still unconfirmed report", ""),
+        ("a supervisory alarm", "Supervisory"),
+        ("This is a 1st alarm response", "First Alarm"),
+        ("Still alarm, now a first alarm", "First Alarm"),
+        ("Still alarm, supervisory", ""),
+        ("Smoke alarm, second alarm", ""),
+    ],
+)
+def test_alarm_type_only_as_said(said: str, name: str) -> None:
+    assert alarm_type_from_words(said) == name
+
+
+@needs_ffmpeg
+async def test_alarm_type(rig: Rig) -> None:
+    rig.fake.transcript = "First alarm, 123 Example Street"
+    call = await run_call(rig, alarm_type="Supervisory")
+    # What was said wins, and it is in the alert.
+    assert (call["alarm_type"], call["severity"]) == ("First Alarm", "")
+    assert "Type: First Alarm" in rig.fake.pushes[0][1]["message"]
+    _, call = await rig.post(PATH, json={"alarm_type": ""})
+    assert call["alarm_type"] == ""
+    assert call["corrected"] == {"alarm_type": "First Alarm"}
+    assert (await rig.post(PATH, json={"alarm_type": "Box"}))[0] == 400
+
+
+@needs_ffmpeg
+async def test_a_medical_call_has_no_alarm_type(rig: Rig) -> None:
+    rig.fake.transcript = "Supervisory, Bravo response, 123 Example Street"
+    call = await run_call(rig, **MEDICAL)
+    assert (call["alarm_type"], call["severity"]) == ("", "Bravo")
+
+
+async def test_a_restart_leaves_an_edited_transcript_alone(rig: Rig) -> None:
+    for key in ("mine", "heard"):
+        call = Call(key, "2025-01-02T15:00:00", "test", status="done")
+        call.kind, call.transcript = "fire_alarm", "Still alarm"
+        call.corrected = {"transcript": "Steel alarm"} if key == "mine" else {}
+        rig.pipeline.store.save(call)
+    rig.pipeline.recover()
+    found = {call.key: call.alarm_type for call in rig.pipeline.store.all()}
+    assert found == {"mine": "", "heard": "Still"}

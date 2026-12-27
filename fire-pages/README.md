@@ -14,7 +14,7 @@ turns the page recording into readable call details in Home Assistant.
 (Made-up calls. The map is blank because the test runs offline.)
 
 - **From notification to details**: share the alert, paste it, or choose a
-  screenshot. You get date, time, address, nature, units and other details,
+  screenshot. You get date, time, address, nature and other details,
   with doubtful parts listed under **Check**.
 - **Alerts by your rules**: critical (sounds on silent), time-sensitive,
   normal, quiet or none, by kind of call, risk to home, distance or a word.
@@ -24,7 +24,7 @@ turns the page recording into readable call details in Home Assistant.
 - **Misheard road names** are matched by sound to real roads near your home.
   You see both what was heard and what it became.
 - **History**: heat map, and kinds of call by month.
-- **Listen again** for 30 days, and **correct** anything; the map, trends and
+- **Listen again** for 7 days, or as long as you choose, and **correct** anything; the map, trends and
   risk use your corrections.
 
 Full documentation: the app's **Documentation** tab, or [`DOCS.md`](DOCS.md).

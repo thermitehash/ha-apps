@@ -95,6 +95,13 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         await page.route(
             "https://tile.openstreetmap.org/**", lambda route: route.abort()
         )
+
+        async def main_page() -> None:
+            """Saving ends at the top of the main page, with no call open."""
+            await page.locator("#home").wait_for()
+            assert not await page.locator("#page").is_visible()
+            assert await page.evaluate("[scrollY, location.hash].join()") == "0,"
+
         await page.goto(str(rig.client.make_url("/")))
         link = page.get_by_role("link", name="Map: 123 Example Street")
         await link.wait_for()
@@ -115,8 +122,12 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         assert await page.evaluate(overflow) <= 0
         # Back leaves everything as it was, also with the browser's own button.
         await view.get_by_role("button", name="Calls").click()
-        await repeat.wait_for()
-        await page.go_forward()
+        await repeat.get_by_text("Paged again:").click()
+        await repeat.get_by_role("button", name="Correct").click()
+        await choice.wait_for()
+        await page.go_back()
+        await repeat.get_by_text("Paged again:").click()
+        await repeat.get_by_role("button", name="Correct").click()
         await choice.select_option("")
         await view.get_by_role("button", name="Save", exact=True).click()
         await repeat.wait_for(state="detached")
@@ -171,6 +182,17 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         await page.get_by_text("Saved.").wait_for()
         assert rig.pipeline.rules.rules[0].name == "Mine"
 
+        await page.get_by_role("button", name="Settings").click()
+        await page.get_by_text("recording uses").wait_for()
+        days = page.get_by_label("Keep recordings for")
+        assert await days.input_value() == "7"
+        await days.fill("14")
+        await page.locator("#keep").get_by_role("button", name="Save").click()
+        await page.locator("#keep-said").get_by_text("Saved.").wait_for()
+        assert rig.pipeline.keep.days == 14
+        assert await page.evaluate(overflow) <= 0
+        await shoot(page, "settings")
+
         await page.get_by_role("button", name="Calls", exact=True).click()
         article = page.locator(f"#call-{STAMP}")
         await article.get_by_role("button", name="Correct").click()
@@ -180,16 +202,44 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         box = await view.locator("audio").bounding_box()
         assert box
         assert 0 <= box["y"] < 40
+        await view.get_by_text("Check:").wait_for(state="attached")
         await view.get_by_label("Nature", exact=True).fill("Corrected alarm")
+        await view.get_by_label("Transcript").fill("Engine 1 to Example Street.")
         await view.locator(".pick").click(position={"x": 100, "y": 150})
+        # A call that isn't medical has a type instead of a severity.
         assert not await view.get_by_label("Severity").is_visible()
+        types = view.get_by_role("group", name="Type").get_by_role("radio")
+        assert await types.count() == 3
+        await view.get_by_role("radio", name="First Alarm").click()
         assert await page.evaluate(overflow) <= 0
+        assert await page.get_by_text("Units").count() == 0
         await shoot(page, "correct")
         await view.get_by_role("button", name="Save", exact=True).click()
         await page.get_by_role("heading", name="Corrected alarm").wait_for()
+        await main_page()
         saved = store.get(STAMP)
         assert saved is not None
-        assert set(saved.corrected) == {"nature", "point"}
+        assert set(saved.corrected) == {"nature", "point", "transcript", "alarm_type"}
+        band = "e => getComputedStyle(e.querySelector('.band')).backgroundColor"
+        assert await article.evaluate(band) == "rgb(198, 40, 40)"
+        assert saved.transcript == "Engine 1 to Example Street."
+        # The doubts are settled, on the list too.
+        assert await article.get_by_text("Check:").count() == 0
+
+        # Only the edited transcript is shown, and the original can come back.
+        await article.get_by_role("button", name="Correct").click()
+        original = "Engine 1, Tanker 2, respond to <b>123</b> Example Street."
+        words = view.get_by_label("Transcript", exact=True)
+        assert await words.input_value() == "Engine 1 to Example Street."
+        assert await view.get_by_text("Tanker 2, respond").count() == 0
+        await shoot(page, "reset")
+        await view.get_by_role("button", name="Reset transcript").click()
+        assert await words.input_value() == original
+        await view.get_by_role("button", name="Save", exact=True).click()
+        await article.wait_for()
+        saved = store.get(STAMP)
+        assert saved is not None
+        assert saved.transcript == original
 
         for call in store.all():
             if call.key != STAMP:
@@ -217,6 +267,7 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         known.business, known.address = "Example Care Home", "14 Example Road"
         known.nature, known.kind, known.address_sure = "Falls", "medical", True
         known.latitude, known.longitude = 40.0, -89.0
+        known.maps_url = "https://www.google.com/maps/search/?api=1&query=40.0%2C-89.0"
         store.save(known)
         await page.reload()
         await page.get_by_role("heading", name="2 pages need your help").wait_for()
@@ -224,13 +275,26 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         listed = page.locator("#call-help1")
         assert await listed.locator(".badge").all_inner_texts() == ["Charlie"]
         assert await listed.get_by_text("Echo").count() == 0
+        # A call wears its level's color; one without a level is plain.
+        color = "e => getComputedStyle(e.querySelector('.band')).backgroundColor"
+        assert await listed.evaluate(color) == "rgb(191, 76, 0)"
+        plain = page.locator("#call-known")
+        assert await plain.evaluate(color) == "rgba(0, 0, 0, 0)"
+        # A known business is named once, above its address.
+        row = plain.get_by_role("link", name="Map: Example Care Home, 14 Example Road")
+        assert await row.locator(".place").inner_text() == (
+            "Example Care Home\n14 Example Road"
+        )
+        assert await plain.get_by_text("Business").count() == 0
         wordy = page.locator("#call-help0")
         await wordy.get_by_role("heading", name="83 yo, Medical call").wait_for()
         assert await page.evaluate(overflow) <= 0
         await shoot(page, "help-list")
         await page.get_by_role("button", name="Start").click()
         await view.get_by_text("Is the address right?").wait_for()
-        await view.get_by_text("2 pages to check").wait_for()
+        await view.get_by_text("Call 1 of 2").wait_for()
+        bar = view.get_by_role("progressbar")
+        assert await bar.locator(".past").count() == 0
         assert await page.evaluate(overflow) <= 0
         await shoot(page, "help")
         # Tapping the chosen level clears it; typing survives a reload.
@@ -241,14 +305,14 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         card = view.get_by_label("Nature (MPDS card)")
         assert await card.input_value() == "Fall"
         await card.select_option("Falls")
-        await view.get_by_label("Units").fill("Medic 1")
+        await view.get_by_label("Cross streets").fill("Oak and Elm")
         assert not await view.get_by_label("Mutual aid to").is_visible()
         await view.get_by_label("Mutual aid", exact=True).check()
         await view.get_by_label("Mutual aid to").select_option("Not in this list…")
         await view.get_by_label("Name of the department").fill("Northville")
         await page.reload()
         await view.get_by_text("It isn't saved yet").wait_for()
-        assert await view.get_by_label("Units").input_value() == "Medic 1"
+        assert await view.get_by_label("Cross streets").input_value() == "Oak and Elm"
         typed = view.get_by_label("Name of the department")
         assert await typed.input_value() == "Northville"
         assert await view.get_by_label("Delta").is_checked()
@@ -266,6 +330,17 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         await view.get_by_role("button", name="Save", exact=True).click()
         await view.get_by_text("What happened?").last.wait_for()
         await view.get_by_text("This is the next page that needs help").wait_for()
+        for _ in range(2):  # the bar survives a reload
+            await view.get_by_text("Call 2 of 2").wait_for()
+            assert await bar.locator(".past").count() == 1
+            assert await bar.locator("i").count() == 2
+            await page.reload()
+        await view.get_by_label("Page number that day").scroll_into_view_if_needed()
+        top = await bar.bounding_box()
+        assert top
+        assert 0 <= top["y"] < 40
+        await page.evaluate("scrollTo(0, 0)")
+        await shoot(page, "progress")
         await view.get_by_label("Details").fill("Typed by hand")
         await view.get_by_label("Echo").click()
         # A department typed once is in the list for the next call.
@@ -284,11 +359,12 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
             "Example Care Home",
             "14 Example Road",
         )
-        assert (first.units, first.nature) == ("Medic 1", "Falls")
+        assert (first.cross_streets, first.nature) == ("Oak and Elm", "Falls")
         assert first.corrected["nature"] == "Fall"
         assert (second.nature, second.severity) == ("", "Echo")
         assert second.details == "Typed by hand"
         assert (first.aid_to, second.aid_to) == ("Northville", "Northville")
+        await main_page()  # after the last page of the walkthrough
         await listed.get_by_text("To Northville").wait_for()
         # What a save replaced can be put back.
         await page.locator("#call-help1").get_by_role("button", name="Correct").click()
@@ -301,6 +377,7 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         )
         await shoot(page, "put-back")
         await view.get_by_role("button", name="Save", exact=True).click()
+        await main_page()
         await article.wait_for()
         assert not await page.get_by_text("need your help").is_visible()
 

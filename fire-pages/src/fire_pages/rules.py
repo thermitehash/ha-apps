@@ -8,7 +8,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from .calls import KINDS
+from .calls import ALARM_TYPES, FIRST_ALARM, KINDS, alarm_type_from_words
 from .store import Call
 
 _LOGGER = logging.getLogger(__name__)
@@ -27,6 +27,8 @@ class Rule:
     risks: tuple[str, ...] = ()
     within_miles: float | None = None
     words: str = ""
+    alarm_types: tuple[str, ...] = ()
+    not_mutual_aid: bool = False
 
     def fits(self, call: Call) -> bool:
         """Whether every condition holds for this call."""
@@ -38,11 +40,24 @@ class Rule:
             call.miles is None or call.miles > self.within_miles
         ):
             return False
+        # A page taken for a medical call has no type, but may still name one.
+        alarm_type = call.alarm_type or alarm_type_from_words(call.transcript)
+        if self.alarm_types and alarm_type not in self.alarm_types:
+            return False
+        if self.not_mutual_aid and call.mutual_aid:
+            return False
         text = f"{call.units} {call.nature} {call.details} {call.transcript}".lower()
         return self.words.lower() in text
 
 
+FIRST_ALARM_RULE = Rule(
+    "First Alarm, not mutual aid",
+    "critical",
+    alarm_types=(FIRST_ALARM,),
+    not_mutual_aid=True,
+)
 DEFAULTS = (
+    FIRST_ALARM_RULE,
     Rule("Risk to my home", "critical", risks=("high",)),
     Rule(
         "Fire or hazard that may be near",
@@ -77,6 +92,10 @@ def _parse(item: Any) -> Rule:
     kinds, risks = item.get("kinds") or [], item.get("risks") or []
     if not (_within(kinds, KINDS) and _within(risks, RISKS)):
         raise ValueError(f"{name}: unknown choice.")
+    alarm_types = item.get("alarm_types") or []
+    not_mutual_aid = item.get("not_mutual_aid", False)
+    if not _within(alarm_types, ALARM_TYPES) or not isinstance(not_mutual_aid, bool):
+        raise ValueError(f"{name}: unknown choice.")
     distance = item.get("within_miles")
     if distance is not None and (
         isinstance(distance, bool)
@@ -85,7 +104,14 @@ def _parse(item: Any) -> Rule:
     ):
         raise ValueError(f"{name}: distance must be between 0 and 500 miles.")
     return Rule(
-        name.strip(), item["level"], tuple(kinds), tuple(risks), distance, words.strip()
+        name.strip(),
+        item["level"],
+        tuple(kinds),
+        tuple(risks),
+        distance,
+        words.strip(),
+        tuple(alarm_types),
+        not_mutual_aid,
     )
 
 
@@ -104,7 +130,11 @@ class RuleBook:
         self.rules: tuple[Rule, ...] = DEFAULTS
         if path.is_file():
             try:
-                self.rules = parse_rules(json.loads(path.read_text(encoding="utf-8")))
+                saved = json.loads(path.read_text(encoding="utf-8"))
+                self.rules = parse_rules(saved)
+                # Rules saved before 0.8.0 couldn't check the type.
+                if saved and not any("alarm_types" in rule for rule in saved):
+                    self.rules = (FIRST_ALARM_RULE, *self.rules)
             except ValueError as err:
                 _LOGGER.error("Saved rules can't be read, using the defaults: %s", err)
 

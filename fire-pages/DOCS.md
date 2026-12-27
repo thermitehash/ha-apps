@@ -13,11 +13,10 @@ In the **Configuration** tab:
 | Department folder | The part after `ftrpage.com/` in your own department's recording links, such as `ftr000a`. Links for any other folder are refused. |
 | Town and state | Such as `Springfield, IL`. Added to addresses. |
 | Speech-to-text entity | Such as `stt.home_assistant_cloud`, or a local Whisper entity to keep the audio at home. |
-| AI task entity | Picks out address, nature and units from the text. Without one you get the transcript and a kind of call worked out from its words. |
+| AI task entity | Picks out address, nature and details from the text. Without one you get the transcript and a kind of call worked out from its words. |
 | Phones to notify | Such as `notify.mobile_app_my_phone`. |
 | Departments you give mutual aid to | The list to choose from when a call is mutual aid. |
 | Look up addresses | Places calls on the map. Needed for the heat map, risk to home and road-name matching. |
-| Keep recordings for | 30 days by default. The call details stay. |
 
 Restart the app after a change. Then open **Alerts** and send a test at each
 level. For critical alerts on an iPhone, allow **Critical Alerts** for Home
@@ -77,17 +76,28 @@ number, is shown inside the first call, and
 History counts them once. Repeats still alert, marked **Repeat page**. If the
 app got it wrong, use **Correct** and change **This page is**.
 
+## Recordings
+
+**Settings** in the app shows how many recordings are kept and the space they
+use, and sets how many days to keep them: 7 to start with. The days count from
+when the app got the recording. A call that still needs your help, or that
+failed, keeps its recording until that is settled. The call and its transcript
+always stay.
+
 ## Alerts
 
 The first rule that fits a call decides how it alerts. Out of the box:
 
-1. **Risk to my home**: critical.
-2. **Fire or hazard that may be near**: time-sensitive. It includes calls
+1. **First Alarm, not mutual aid**: critical. A page that names both a first
+   alarm and another type counts as a first alarm. When the page doesn't
+   clearly say that you are giving mutual aid, it alerts.
+2. **Risk to my home**: critical.
+3. **Fire or hazard that may be near**: time-sensitive. It includes calls
    whose risk is unknown.
-3. **Every other call**: normal.
+4. **Every other call**: normal.
 
-A rule can check the kind of call, the risk to home, the distance and a word
-in the page. Tapping an alert opens the address in Google Maps.
+A rule can check the kind of call, its type, mutual aid, the risk to home, the
+distance and a word in the page. Tapping an alert opens the address in Google Maps.
 
 ## Risk to home
 
@@ -137,7 +147,8 @@ learns anything about a call.
 When the app isn't sure about something, the call says what it needs: the
 address, its place on the map, what happened or the kind of call. **Help with
 this** opens the call with its recording on top. When several pages need help,
-**Start** at the top of **Calls** goes through them one by one.
+**Start** at the top of **Calls** goes through them one by one, with a bar on
+top that fills in a segment for each call you finish.
 
 An address the app doubts stays doubtful until you tick **Yes, this address is
 right** or change it. **I can't tell** stops the question and saves anything
@@ -176,7 +187,7 @@ then choose which one, or **Not in this list…** to type it. Departments you
 helped before come first. The app ticks the box itself when the page says
 "mutual aid", and leaves the department for you to choose.
 
-## Severity
+## Severity and type
 
 Medical calls have a severity: Omega, Alpha, Bravo, Charlie, Delta or Echo,
 the levels dispatchers use (MPDS). The app fills it in only when a level is
@@ -184,12 +195,18 @@ said, such as "Charlie response", and never judges it from the symptoms.
 Tap a level to set it, and tap it again to clear it. The colors are the app's
 own; MPDS doesn't define any.
 
+Other calls have a type instead: Still, Supervisory or First Alarm. It works the
+same way, and stays unset when the page names none of them. It doesn't change the
+risk to home.
+
 ## Corrections
 
 **Correct** opens a call on its own page, with its recording on top. It
 changes any field, and can set the place on a map. The
 map, trends and risk are worked out again. The app remembers what each field
-was before, and **Put back** returns it. Correcting a call never sends a new alert.
+was before, and **Put back** returns it. The transcript can be edited too, and
+**Reset** brings back the original. That doesn't change the other fields. Once you save, the orange **Check** note about
+the app's own doubts goes away. Correcting a call never sends a new alert.
 
 ## Automations
 

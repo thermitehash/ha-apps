@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.8.0
+
+**Calls colored by severity, and quicker corrections.**
+
+- A call is colored by its severity, in the colors of the bar under
+  **Correct**. Calls without one stay plain.
+- Calls that aren't medical have a type instead: **Still**, **Supervisory** or
+  **First Alarm**. It is filled in when the page says it, colors the call the
+  same way, and is in the alert's text. Leave it unset for anything else.
+- A **First Alarm** sends a critical alert, unless it is mutual aid. This is a
+  new rule on top of **Alerts**, also when you have saved your own rules, and
+  any rule can now check the type and leave out mutual aid.
+- "Mutual aid from" another department no longer ticks the **Mutual aid** box,
+  which is for calls where you help them.
+- The address is a plain row with a pin instead of a blue bar, so the severity
+  is the only strong color on a call. Tapping it still opens Google Maps.
+  A known business is named above the address.
+- The orange **Check** note goes away once you save a correction, and so does
+  the word "corrected". **Correct** still shows what each field was before.
+- The transcript can be edited under **Correct**. Only your version is
+  shown then, and **Reset** brings back the original.
+- **Units** is gone from the calls and from **Correct**. Units already saved
+  with a call are kept, and a word in an alert rule still finds them.
+- Saving a correction goes to the top of the main page, not to the call you
+  corrected. **Start** still goes on to the next page that needs help, and
+  does the same after the last one. **‹ Calls** without saving keeps your place.
+- Going through calls with **Start** shows a bar on top with one segment per
+  call, and fills it in as you finish each one.
+- Recordings are kept for 7 days instead of 30, counted from when the app got
+  them. A call that still needs your help keeps its recording until you're done.
+- The new **Settings** tab sets the number of days and shows how much space
+  recordings use. It replaces **Keep recordings for** on the Configuration tab,
+  and whatever was set there no longer counts.
+- **Use the address instead** saves and returns too.
+- **Check** no longer lists doubts about units or departments.
+
 ## 0.7.0
 
 **Mutual aid, and many more addresses found on the map.**

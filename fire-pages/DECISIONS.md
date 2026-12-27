@@ -20,7 +20,7 @@
 7. **Road names come from OpenStreetMap once a month**, with home rounded to
    two decimals. They download in the background so an alert never waits.
 8. **Corrections keep the machine's original** and never send a new alert.
-9. **Recordings stay out of backups**, so none outlives its 30 days there.
+9. **Recordings stay out of backups**, so none outlives its time there.
 10. **Audio sources are pluggable** (`AudioSource` in `sources.py`), ready
     for a radio receiver. None is built yet.
 11. **Leaflet and its heat layer are bundled** (THIRD_PARTY_NOTICES.md)
@@ -114,3 +114,25 @@
    memory (about 110 MB) is returned. It adds about 200 MB to the app's disk
    space. The download waits when less than 300 MB of memory is free and is
    tried at most once a day.
+
+## 0.8.0
+
+1. **Units are hidden, not deleted.** They are still picked out of new pages,
+   because otherwise they would end up in the details, and alert rules look
+   for words in them.
+2. **Editing the transcript doesn't pick the details out again.** That would
+   undo fields the user has just corrected.
+3. **Saving settles the app's doubts; "I can't tell" doesn't.** A road matched
+   by sound keeps its note until the address is confirmed, because the map
+   and the risk to home depend on it.
+4. **The type of a call that isn't medical is separate from its severity**, and
+   doesn't change the risk to home. "Still" is also an everyday word, so it
+   counts only where it names the call, such as "still alarm".
+5. **A doubt about a First Alarm alerts.** It wins when two types are heard,
+   it counts even if the page was taken for a medical call, and only words for
+   giving mutual aid hold the critical alert back. It is an ordinary rule, so
+   it can be changed or removed, and it is added once to rules saved earlier.
+6. **The days recordings are kept are set in the app**, beside the space they
+   use, because the Configuration tab can't show live values. It starts at 7
+   for everyone. If the saved number can't be read, nothing is deleted for a
+   year rather than too early.

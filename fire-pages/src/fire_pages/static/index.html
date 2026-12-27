@@ -46,8 +46,8 @@
   .check input { width: 20px; height: 20px; min-height: 0; margin: 0; }
   fieldset { border: 0; padding: 0; margin: 0 0 10px; }
   legend { font-size: 14px; color: var(--muted); padding: 0; }
-  nav { display: flex; gap: 6px; margin: 0 0 14px; }
-  nav button { flex: 1; justify-content: center; padding: 8px; }
+  nav { display: flex; gap: 6px; font-size: 15px; margin: 0 0 14px; }
+  nav button { flex: auto; justify-content: center; padding: 8px 6px; }
   nav button[aria-current=page] { background: var(--text); color: var(--bg);
     border-color: var(--text); font-weight: 600; }
   .filters { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -79,7 +79,13 @@
   button:disabled, .busy { opacity: .5; pointer-events: none; }
   button:focus-visible, .button:focus-within, a:focus-visible, summary:focus-visible {
     outline: 3px solid var(--accent); outline-offset: 2px; }
-  .map { width: 100%; margin: 0 0 12px; overflow-wrap: anywhere; }
+  .strong { font-weight: 600; }
+  .map { display: flex; align-items: center; gap: 8px; min-height: 48px; margin: 0 0 8px;
+    color: var(--text); text-decoration: none; border-radius: 8px; }
+  .map svg { flex: none; fill: var(--muted); }
+  .map strong { font-weight: 600; }
+  .place { flex: 1; overflow-wrap: anywhere; }
+  .place > * { display: block; }
   .file input { position: absolute; width: 1px; height: 1px; opacity: 0; }
   dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 12px; margin: 0 0 12px; }
   dt { color: var(--muted); } dd { margin: 0; overflow-wrap: anywhere; }
@@ -91,6 +97,14 @@
   [hidden] { display: none !important; }
   .listen { position: sticky; top: 0; z-index: 2; background: var(--bg);
     padding: 8px 0 1px; margin: 0 0 8px; }
+  .progress { position: sticky; top: 0; z-index: 2; background: var(--bg); height: 40px;
+    display: flex; align-items: center; gap: 12px; font-size: 14px; color: var(--muted); }
+  .progress span { flex: none; }
+  .progress ~ .listen { top: 40px; padding-top: 0; }
+  .segments { flex: 1; display: flex; gap: 4px; }
+  .segments i { flex: 1; height: 8px; border-radius: 4px; background: var(--line); }
+  .segments .past { background: var(--accent); }
+  .segments .now { background: var(--card); border: 2px solid var(--accent); }
   #page h1 { margin-top: 14px; }
   .ask { color: var(--warn); font-weight: 600; display: block; }
   .asked > input, .asked > select { border-color: var(--warn); }
@@ -105,7 +119,7 @@
     margin: -4px 0 12px; font-size: 14px; color: var(--muted); }
   .was span { overflow-wrap: anywhere; } .was button { flex: none; }
   .saved { border-left: 4px solid var(--accent); padding: 6px 0 6px 10px; margin: 12px 0 0; }
-  .levels { display: grid; grid-template-columns: repeat(6, 1fr); margin-top: 4px;
+  .levels { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin-top: 4px;
     border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
   .level { position: relative; margin: 0; cursor: pointer; }
   .level + .level { border-left: 1px solid var(--line); }
@@ -117,10 +131,15 @@
     font-weight: 700; }
   .level input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: -3px; }
   .aid { margin: 0 0 10px; } .aid label:last-child { margin-bottom: 0; }
-  .badge { display: inline-block; margin: 0 0 12px; padding: 3px 12px; border-radius: 99px;
-    background: var(--level); color: var(--on, #fff); font-size: 14px; font-weight: 700; }
+  .band .muted { display: flex; justify-content: space-between; gap: 10px; }
+  .severe { border-color: var(--level); }
+  .severe > .band { background: var(--level); color: var(--on, #fff);
+    margin: -14px -14px 12px; padding: 12px 14px 4px; border-radius: 11px 11px 0 0; }
+  .severe > .band .muted { color: inherit; }
   .omega { --level: #1565c0; } .alpha { --level: #2e7d32; }
   .bravo { --level: #fbc02d; --on: #212121; } .charlie { --level: #bf4c00; }
+  .supervisory { --level: #1565c0; } .still { --level: #fbc02d; --on: #212121; }
+  .first-alarm { --level: #c62828; }
   .delta { --level: #c62828; } .echo { --level: #6a1b9a; }
 </style>
 </head>
@@ -133,6 +152,7 @@
     <button type="button" data-tab="calls" aria-current="page">Calls</button>
     <button type="button" data-tab="history">History</button>
     <button type="button" data-tab="rules">Alerts</button>
+    <button type="button" data-tab="settings">Settings</button>
   </nav>
   <div id="setup"></div>
   <section id="tab-calls">
@@ -187,6 +207,19 @@
         <tr><th>Vehicle fire</th><td>0.1 mi</td><td>0.5 mi</td></tr>
         <tr><th>Lines down</th><td>0.1 mi</td><td>0.25 mi</td></tr>
       </table></div>
+  </section>
+  <section id="tab-settings" hidden>
+    <form class="card" id="keep"><h2>Recordings</h2>
+      <p id="space"></p>
+      <label>Keep recordings for (days)
+        <input id="days" type="number" min="1" max="365" step="1" inputmode="numeric" required></label>
+      <p class="muted">The days count from when the app got the recording. Older ones are
+        deleted within the hour, but a call that still needs your help keeps its recording.
+        The call and its transcript always stay.</p>
+      <button class="primary">Save</button>
+      <p id="keep-said" role="status"></p></form>
+    <p class="muted">The department, phones and other options are on the app's Configuration
+      tab in Home Assistant.</p>
   </section>
   <p class="muted">Fire Pages __VERSION__</p>
 </main>

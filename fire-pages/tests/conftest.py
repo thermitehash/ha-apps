@@ -193,7 +193,6 @@ SETTINGS = Settings(
     speech_entity="stt.test",
     ai_entity="ai_task.test",
     notify=("notify.phone",),
-    keep_audio_days=36500,
 )
 
 

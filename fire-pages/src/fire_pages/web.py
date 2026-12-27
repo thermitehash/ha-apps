@@ -20,9 +20,10 @@ from typing import Any
 
 from aiohttp import web
 
-from .calls import CARDS, GROUPS, KINDS, SEVERITIES, age_from_typing
+from .calls import ALARM_TYPES, CARDS, GROUPS, KINDS, SEVERITIES, age_from_typing
 from .ha import HomeAssistantError
 from .help import NEEDS
+from .keep import parse_days
 from .pages import missing_pages
 from .pipeline import EDITABLE, Pipeline
 from .rules import LEVELS, parse_rules
@@ -87,6 +88,7 @@ class PagesWeb:
         r.add_static("/static", STATIC_DIR)
         r.add_post("/api/rules", self.api_rules)
         r.add_post("/api/test", self.api_test)
+        r.add_post("/api/keep", self.api_keep)
         r.add_post("/api/submit", self.api_submit)
         r.add_post("/api/screenshot", self.api_screenshot)
         r.add_get("/api/calls/{key}/audio", self.api_audio)
@@ -169,6 +171,7 @@ class PagesWeb:
             "csrf": self.token,
             "groups": GROUPS,
             "severities": SEVERITIES,
+            "alarm_types": ALARM_TYPES,
             "needs": NEEDS,
             "cards": [[number, name] for number, name in CARDS.items()],
             "kinds": {k: {"label": v[0], "group": v[1]} for k, v in KINDS.items()},
@@ -213,7 +216,7 @@ class PagesWeb:
                 "rules": self.pipeline.rules.as_json(),
                 "home": await self.pipeline.read_home(),
                 "phones": len(settings.notify),
-                "audio_days": settings.keep_audio_days,
+                "recordings": self._recordings(),
             },
             headers={"Cache-Control": "no-store"},
         )
@@ -295,6 +298,26 @@ class PagesWeb:
         if any(c.repeat_of == call.key for c in calls.values()):
             raise SourceError("Other pages are joined to this one. Move those first.")
 
+    def _recordings(self) -> dict[str, int]:
+        count, size = self.pipeline.store.audio_use()
+        calls = self.pipeline.store.all()
+        waiting = sum(
+            self.pipeline.store.audio(c.key) is not None
+            and bool(self.pipeline.needs(c))
+            for c in calls
+        )
+        days = self.pipeline.keep.days
+        return {"days": days, "count": count, "bytes": size, "waiting": waiting}
+
+    async def api_keep(self, request: web.Request) -> web.Response:
+        """Set how many days recordings are kept."""
+        try:
+            days = parse_days((await _body(request)).get("days"))
+        except ValueError as err:
+            raise SourceError(str(err)) from None
+        self.pipeline.keep.save(days)
+        return web.json_response(self._recordings())
+
     async def api_rules(self, request: web.Request) -> web.Response:
         """Replace the notification rules."""
         try:
@@ -340,7 +363,9 @@ def _changes(body: dict[str, Any]) -> dict[str, Any]:
         if name not in body:
             continue
         value = body[name]
-        if not isinstance(value, str) or len(value) > 2000:
+        if not isinstance(value, str) or len(value) > (
+            10000 if name == "transcript" else 2000
+        ):
             raise SourceError("Bad request")
         changes[name] = value.strip()
     if "kind" in changes and changes["kind"] not in KINDS:
@@ -367,7 +392,7 @@ def _changes(body: dict[str, Any]) -> dict[str, Any]:
 
 
 def _answers(body: dict[str, Any]) -> dict[str, Any]:
-    """Check the age, the severity and the answers to the app's questions."""
+    """Check the age, the severity or type, and the answers to the app's questions."""
     changes: dict[str, Any] = {}
     if "age" in body:
         age = age_from_typing(str(body["age"]).strip())
@@ -380,8 +405,13 @@ def _answers(body: dict[str, Any]) -> dict[str, Any]:
         if body["severity"] not in ("", *SEVERITIES):
             raise SourceError("Choose a severity.")
         changes["severity"] = body["severity"]
-    if body.get("address_right") is True:
-        changes["address_right"] = True
+    if "alarm_type" in body:
+        if body["alarm_type"] not in ("", *ALARM_TYPES):
+            raise SourceError("Choose a type.")
+        changes["alarm_type"] = body["alarm_type"]
+    for name in ("address_right", "reviewed"):
+        if body.get(name) is True:
+            changes[name] = True
     if "checked" in body:
         asked = body["checked"]
         if not isinstance(asked, list) or not all(

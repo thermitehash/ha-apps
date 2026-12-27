@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections import Counter
 from collections.abc import Coroutine, Mapping
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 import json
 import logging
@@ -15,10 +15,12 @@ from urllib.parse import urlencode
 
 from .book import Book, Place, same_town
 from .calls import (
+    ALARM_TYPES,
     CARDS,
     KINDS,
     SEVERITIES,
     age_from_words,
+    alarm_type_from_words,
     home_risk,
     is_medical,
     kind_from_words,
@@ -28,6 +30,7 @@ from .calls import (
 )
 from .ha import Connection, HomeAssistant, HomeAssistantError
 from .help import NO_SPEECH, needs
+from .keep import Keep
 from .overture import Addresses
 from .pages import find_repeat, missing_pages
 from .places import PlaceError, Places
@@ -50,13 +53,14 @@ TEXT_FIELDS = {
     "units": "Departments and units paged, comma separated.",
     "details": "Every other detail spoken, symptoms included, in one or two short "
     "sentences.",
-    "unsure": "Only doubts that change where to go, what happened or who was paged. "
-    "Empty when there are none.",
+    "unsure": "Only doubts that change where to go or what happened, never about units or "
+    "departments. Empty when there are none.",
 }
-EDITABLE = ("paged_at", "kind", "age", *TEXT_FIELDS)
+EDITABLE = ("paged_at", "kind", "age", "transcript", *TEXT_FIELDS)
 CORRECTABLE = (
     *EDITABLE,
     "severity",
+    "alarm_type",
     "page_number",
     "repeat_of",
     "mutual_aid",
@@ -84,7 +88,6 @@ class Settings:
     ai_entity: str = ""
     look_up_addresses: bool = True
     notify: tuple[str, ...] = field(default_factory=tuple)
-    keep_audio_days: int = 30
     language: str = "en-US"
     # Departments to choose from when a call is mutual aid.
     departments: tuple[str, ...] = field(default_factory=tuple)
@@ -140,6 +143,7 @@ class Pipeline:
         places: Places | None = None,
         roads: Roads | None = None,
         addresses: Addresses | None = None,
+        keep: Keep | None = None,
     ) -> None:
         """Remember the collaborators."""
         self.ha = ha
@@ -149,6 +153,7 @@ class Pipeline:
         self.places = places or Places()
         self.roads = roads or Roads(store.root.parent / "roads.json")
         self.addresses = addresses or Addresses(store.root.parent / "addresses.db")
+        self.keep = keep or Keep(store.root.parent / "settings.json")
         self.home: tuple[float, float] | None = None
         self._tasks: dict[str, asyncio.Task[None]] = {}
         # Old pages take turns; a new page never waits for them.
@@ -200,12 +205,13 @@ class Pipeline:
         Calls saved by an older version also get what it didn't look for.
         """
         for call in self.store.all():
-            before = (call.severity, call.address, call.age, call.mutual_aid)
-            if call.status == "done":
+            before = asdict(call)
+            # An edited transcript is the user's, and so are the fields beside it.
+            if call.status == "done" and "transcript" not in call.corrected:
                 self._fill_from_words(call)
-            if before != (call.severity, call.address, call.age, call.mutual_aid):
+            if before != asdict(call):
                 self._match_road(call)
-                if call.address != before[1]:
+                if call.address != before["address"]:
                     call.maps_url = maps_url(call.address, self.settings.area)
                 self.store.save(call)
             if call.status == "working":
@@ -214,8 +220,12 @@ class Pipeline:
                 self.store.save(call)
 
     def prune(self) -> None:
-        """Delete recordings past their time."""
-        removed = self.store.prune_audio(self.settings.keep_audio_days, datetime.now())
+        """Delete recordings past their time, unless their call isn't settled."""
+        removed = self.store.prune_audio(
+            self.keep.days,
+            datetime.now(),
+            lambda call: call.status != "done" or bool(self.needs(call)),
+        )
         if removed:
             _LOGGER.info("Deleted %d old recording(s)", removed)
 
@@ -361,7 +371,9 @@ class Pipeline:
             )
         wav = await to_wav(audio)
         async with self.ha.connect(timeout=180) as conn:
-            call.transcript = await conn.transcribe(entity, wav, self.settings.language)
+            heard = await conn.transcribe(entity, wav, self.settings.language)
+        if "transcript" not in call.corrected:
+            call.transcript = heard
         if not call.transcript:
             raise SourceError(NO_SPEECH)
         self.store.save(call)
@@ -400,12 +412,21 @@ class Pipeline:
             and level.lower() in call.transcript.lower()
         ):
             call.severity = level
+        kind = found.get("alarm_type")
+        if (
+            "alarm_type" not in call.corrected
+            and kind in ALARM_TYPES
+            and kind.lower() in call.transcript.lower()
+        ):
+            call.alarm_type = kind
         self._fill_from_words(call)
 
     def _fill_from_words(self, call: Call) -> None:
         """Fill gaps from the transcript's own words."""
         if "severity" not in call.corrected and is_medical(call.kind):
             call.severity = severity_from_words(call.transcript) or call.severity
+        if "alarm_type" not in call.corrected and not is_medical(call.kind):
+            call.alarm_type = alarm_type_from_words(call.transcript) or call.alarm_type
         if "mutual_aid" not in call.corrected:
             call.mutual_aid = says_mutual_aid(call.transcript)
         if "age" not in call.corrected and is_medical(call.kind):
@@ -436,6 +457,13 @@ class Pipeline:
             "response'. 'not said' when none was. Never judge it yourself.",
             "required": True,
             "selector": {"select": {"options": [*SEVERITIES, "not said"]}},
+        }
+        structure["alarm_type"] = {
+            "description": "Calls that aren't medical only: what the page calls it, "
+            "a still, a supervisory or a first alarm. 'not said' when it names none "
+            "of them. Never judge it yourself.",
+            "required": True,
+            "selector": {"select": {"options": [*ALARM_TYPES, "not said"]}},
         }
         structure["address_sure"] = {
             "description": "True only if the address is complete and clearly heard, "
@@ -556,10 +584,12 @@ class Pipeline:
 
         ``changes`` holds CORRECTABLE fields, ``point`` as [latitude,
         longitude] when the place was set on the map (None to undo that),
-        ``address_right`` when the address was confirmed, and ``checked``, the
-        questions that were put to the user.
+        ``address_right`` when the address was confirmed, ``checked``, the
+        questions that were put to the user, and ``reviewed`` when the user is
+        done with the call.
         """
         call.checked = sorted({*call.checked, *changes.get("checked", ())})
+        call.reviewed = call.reviewed or changes.get("reviewed", False)
         for name in CORRECTABLE:
             if name in changes and changes[name] != getattr(call, name):
                 call.corrected.setdefault(name, getattr(call, name))
@@ -578,7 +608,15 @@ class Pipeline:
             else:
                 call.corrected.setdefault("point", [call.latitude, call.longitude])
                 call.latitude, call.longitude = changes["point"]
-        if changes.keys() - {"severity", "age", "mutual_aid", "aid_to", "checked"}:
+        if changes.keys() - {
+            "severity",
+            "alarm_type",
+            "age",
+            "mutual_aid",
+            "aid_to",
+            "checked",
+            "reviewed",
+        }:
             await self.locate(call)
             self._link_repeat(call)
         self.store.save(call)
@@ -652,13 +690,15 @@ def _alert_text(call: Call, gaps: dict[str, Any] | None) -> tuple[str, str]:
     if call.risk == "high":
         nature = f"NEAR HOME: {nature}"
     heard = f'(heard as "{call.address_heard}")' if call.address_heard else ""
-    level = f"Severity: {call.severity}" if is_medical(call.kind) else ""
+    level = f"Severity: {call.severity}" if call.severity else ""
+    if not is_medical(call.kind):
+        level = f"Type: {call.alarm_type}" if call.alarm_type else ""
     aid = f"Mutual aid to {call.aid_to}" if call.aid_to else "Mutual aid"
     lines = [
         call.business,
         call.address,
         heard,
-        level if call.severity else "",
+        level,
         aid if call.mutual_aid else "",
         call.details or call.transcript,
     ]

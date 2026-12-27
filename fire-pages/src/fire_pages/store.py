@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, timedelta
 import json
@@ -40,6 +41,8 @@ class Call:
     age: str = ""
     # A medical call's level, Omega to Echo; "" when it wasn't said.
     severity: str = ""
+    # Any other call's type: Still, Supervisory or First Alarm; "" when neither.
+    alarm_type: str = ""
     # The business, facility or building named in the page.
     business: str = ""
     address: str = ""
@@ -65,6 +68,8 @@ class Call:
     corrected: dict[str, Any] = field(default_factory=dict)
     # Questions already put to the user (see help.py), answered or not.
     checked: list[str] = field(default_factory=list)
+    # Saved on the Correct page, so the app's own doubts are settled.
+    reviewed: bool = False
 
     @property
     def lacks_card(self) -> bool:
@@ -139,13 +144,25 @@ class Store:
         for suffix in (".json", ".mp3"):
             self._path(key, suffix).unlink(missing_ok=True)
 
-    def prune_audio(self, days: int, now: datetime) -> int:
-        """Delete recordings older than ``days``; the calls stay."""
-        limit = (now - timedelta(days=days)).isoformat()
+    def prune_audio(
+        self, days: int, now: datetime, wanted: Callable[[Call], bool]
+    ) -> int:
+        """Delete recordings saved over ``days`` ago; the calls stay.
+
+        The days count from when the app got the recording, so an old page
+        added today can still be checked. ``wanted`` calls keep theirs.
+        """
+        limit = (now - timedelta(days=days)).timestamp()
         removed = 0
         for call in self.all():
             path = self.audio(call.key)
-            if path is not None and call.paged_at < limit:
-                path.unlink()
-                removed += 1
+            if path is None or path.stat().st_mtime >= limit or wanted(call):
+                continue
+            path.unlink()
+            removed += 1
         return removed
+
+    def audio_use(self) -> tuple[int, int]:
+        """Return how many recordings are kept, and their size in bytes."""
+        sizes = [path.stat().st_size for path in self.root.glob("*.mp3")]
+        return len(sizes), sum(sizes)
