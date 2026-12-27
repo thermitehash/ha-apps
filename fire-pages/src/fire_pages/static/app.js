@@ -210,9 +210,28 @@ function correctPage(call) {
     .map(([value, { label: textContent }]) => el("option", { value, textContent })));
   kind.value = call.kind;
   const severity = severityBar(call, "severity");
-  const showSeverity = () => { severity.hidden = boot.kinds[kind.value].group !== "Medical"; };
-  kind.onchange = showSeverity;
-  showSeverity();
+  // A medical call's nature is an MPDS card. The list writes into the text field.
+  const nature = field("Nature", "nature");
+  const cards = el("select");
+  const natureCard = label("Nature (MPDS card)", "nature", cards);
+  const showKind = () => {
+    severity.hidden = boot.kinds[kind.value].group !== "Medical";
+    nature.hidden = kind.value === "medical";
+    natureCard.hidden = !nature.hidden;
+    const now = nature.querySelector("input").value;
+    const own = now && !boot.cards.some(([, name]) => name === now);
+    cards.replaceChildren(
+      el("option", { value: own ? now : "", textContent: own ? `${now} (not a card)` : "Not set" }),
+      ...boot.cards.map(([number, name]) => el("option",
+        { value: name, textContent: `${number} · ${name}` })));
+    cards.value = now;
+  };
+  cards.onchange = () => {
+    nature.querySelector("input").value = cards.value;
+    keep();
+  };
+  kind.onchange = showKind;
+  showKind();
   const right = asks.has("address_sure") && el("label", { className: "check" },
     el("input", { type: "checkbox", name: "address_right" }), "Yes, this address is right");
   let point;
@@ -228,14 +247,14 @@ function correctPage(call) {
     if (typeof before !== "string" || !before || before === call[name]) return "";
     const back = el("button", { type: "button", textContent: "Put back" });
     back.setAttribute("aria-label", `Put back ${before}`);
-    back.onclick = () => { form.elements[name].value = before; keep(); back.disabled = true; };
+    back.onclick = () => { form.elements[name].value = before; showKind(); keep(); back.disabled = true; };
     return el("div", { className: "was" }, el("span", { textContent: `Before: ${before}` }), back);
   };
   const form = el("form", { className: "card" },
     suggest(field("Business or building", "business"), (place) => choose(place)), was("business"),
     suggest(field("Address", "address",
       { need: asks.has("address") ? "address" : "address_sure" }), (place) => choose(place)),
-    was("address"), right, field("Nature", "nature"), was("nature"), label("Kind", "kind", kind), severity,
+    was("address"), right, label("Kind", "kind", kind), nature, natureCard, was("nature"), severity,
     field("Details", "details", { tag: "textarea", rows: 3 }), was("details"),
     field("Units", "units"), was("units"),
     field("Cross streets", "cross_streets"), was("cross_streets"),
@@ -296,7 +315,7 @@ function correctPage(call) {
       else if (input) input.value = value;
     }
     point = draft.point;
-    showSeverity();
+    showKind();
     const discard = el("button", { type: "button", textContent: "Discard it" });
     discard.onclick = () => { drafts.removeItem(call.key); showPage(); };
     restored = el("div", { className: "warn" },

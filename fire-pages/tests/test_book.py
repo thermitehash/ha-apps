@@ -10,7 +10,7 @@ import pytest
 from fire_pages.book import Book, Place, address_key
 from fire_pages.store import Call
 
-from .conftest import STAMP, Rig
+from .conftest import DETAILS, STAMP, Rig
 from .test_app import needs_ffmpeg, run_call
 
 AREA = "Mt. Example, IL"
@@ -139,6 +139,24 @@ async def test_places_from_the_map(rig: Rig) -> None:
     call = rig.pipeline.store.get("old")
     assert call is not None
     assert call.latitude == 40.01
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize(
+    ("kind", "card", "nature", "asked"),
+    [
+        ("medical", "Falls", "Falls", []),
+        ("medical", "unclear", "", ["nature"]),
+        ("medical", "Broken Toe", "", ["nature"]),
+        ("lift_assist", "Falls", "Help getting up", []),
+    ],
+)
+async def test_medical_nature_is_a_card(
+    rig: Rig, kind: str, card: str, nature: str, asked: list[str]
+) -> None:
+    details = DETAILS | {"kind": kind, "card": card, "nature": "Help getting up"}
+    call = await run_call(rig, **details, address_sure=True)
+    assert (call["nature"], call["needs"]) == (nature, asked)
 
 
 async def test_a_blank_call_is_filled_in(rig: Rig) -> None:

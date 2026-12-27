@@ -11,6 +11,9 @@
   gives a different address, the app asks you about it.
 - A place you set on the map once is used for every call at that address,
   including ones the address lookup can't find.
+- The **Nature** of a new medical call is an MPDS chief complaint card, such as
+  "Breathing Problems", chosen from a list under **Correct**. Calls you already
+  have keep their wording until you choose a card.
 - Severity is a color-coded bar, Omega to Echo. Tap a level to set it, tap it
   again to clear it.
 - **I can't tell** saves what you typed instead of dropping it.

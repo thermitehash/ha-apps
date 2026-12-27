@@ -14,7 +14,7 @@ from fire_pages.store import Call
 from .conftest import DETAILS, LINK, STAMP, Rig
 from .test_app import needs_ffmpeg, run_call
 
-MEDICAL = DETAILS | {"kind": "medical"}
+MEDICAL = DETAILS | {"kind": "medical", "card": "Falls"}
 PATH = f"/api/calls/{STAMP}/correct"
 
 

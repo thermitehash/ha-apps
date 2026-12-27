@@ -180,7 +180,7 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         box = await view.locator("audio").bounding_box()
         assert box
         assert 0 <= box["y"] < 40
-        await view.get_by_label("Nature").fill("Corrected alarm")
+        await view.get_by_label("Nature", exact=True).fill("Corrected alarm")
         await view.locator(".pick").click(position={"x": 100, "y": 150})
         assert not await view.get_by_label("Severity").is_visible()
         assert await page.evaluate(overflow) <= 0
@@ -236,6 +236,10 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         await view.get_by_label("Charlie").click()
         assert not await view.get_by_label("Charlie").is_checked()
         await view.get_by_label("Delta").click()
+        # Wording from before the cards stays until a card is chosen.
+        card = view.get_by_label("Nature (MPDS card)")
+        assert await card.input_value() == "Fall"
+        await card.select_option("Falls")
         await view.get_by_label("Units").fill("Medic 1")
         await page.reload()
         await view.get_by_text("It isn't saved yet").wait_for()
@@ -253,7 +257,7 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         assert await view.get_by_label("this address is right").is_checked()
         assert not await choice.is_visible()
         await view.get_by_role("button", name="Save", exact=True).click()
-        await view.get_by_text("What happened?").wait_for()
+        await view.get_by_text("What happened?").last.wait_for()
         await view.get_by_text("This is the next page that needs help").wait_for()
         await view.get_by_label("Details").fill("Typed by hand")
         await view.get_by_role("button", name="I can't tell").click()
@@ -266,7 +270,8 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
             "Example Care Home",
             "14 Example Road",
         )
-        assert first.units == "Medic 1"
+        assert (first.units, first.nature) == ("Medic 1", "Falls")
+        assert first.corrected["nature"] == "Fall"
         assert (second.nature, second.severity) == ("", "Echo")
         assert second.details == "Typed by hand"
         # What a save replaced can be put back.

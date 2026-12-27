@@ -83,3 +83,9 @@
    has no official colors, so each level also shows its name.
 6. **Unsaved typing stays in the browser tab** (session storage) until it is
    saved or discarded. It isn't sent anywhere.
+7. **Only the names and numbers of the MPDS cards are used**, shortened from
+   public lists (San Bernardino County EMS policy, Wikipedia). The questions
+   and determinant texts are licensed. Lift assists aren't a card, so they
+   keep plain words.
+8. **Saved calls aren't renamed.** Their old wording stays until a card is
+   chosen, except on a call that had no nature at all.

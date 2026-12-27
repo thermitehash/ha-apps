@@ -14,6 +14,7 @@ from urllib.parse import urlencode
 
 from .book import Book, Place, same_town
 from .calls import (
+    CARDS,
     KINDS,
     SEVERITIES,
     home_risk,
@@ -43,7 +44,8 @@ TEXT_FIELDS = {
     "address": "Street address or intersection only, as spoken. No town unless spoken.",
     "cross_streets": "Cross streets, if spoken.",
     "units": "Departments and units paged, comma separated.",
-    "details": "Every other detail spoken, in one or two short sentences.",
+    "details": "Every other detail spoken, symptoms included, in one or two short "
+    "sentences.",
     "unsure": "Only doubts that change where to go, what happened or who was paged. "
     "Empty when there are none.",
 }
@@ -332,6 +334,10 @@ class Pipeline:
             value = found.get(name)
             if isinstance(value, str) and name not in call.corrected:
                 setattr(call, name, value.strip())
+        # A medical call's nature is a card's name, or blank so the app asks.
+        if found and call.kind == "medical" and "nature" not in call.corrected:
+            card = str(found.get("card"))
+            call.nature = card if card in CARDS.values() else ""
         if "address" not in call.corrected:
             call.address_sure = bool(call.address) and found.get("address_sure") is True
         level = found.get("severity")
@@ -361,6 +367,13 @@ class Pipeline:
             "description": "The closest kind of call; 'unknown' when unclear.",
             "required": True,
             "selector": {"select": {"options": list(KINDS)}},
+        }
+        structure["card"] = {
+            "description": "Medical calls only: the MPDS chief complaint card that "
+            "fits the main complaint said. 'Unknown Problem' only if the page says "
+            "the problem is unknown; 'unclear' when no complaint can be made out.",
+            "required": True,
+            "selector": {"select": {"options": [*CARDS.values(), "unclear"]}},
         }
         structure["severity"] = {
             "description": "Medical calls only: the level said, such as 'Charlie "

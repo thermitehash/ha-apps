@@ -20,7 +20,7 @@ from typing import Any
 
 from aiohttp import web
 
-from .calls import GROUPS, KINDS, SEVERITIES
+from .calls import CARDS, GROUPS, KINDS, SEVERITIES
 from .ha import HomeAssistantError
 from .help import NEEDS
 from .pages import missing_pages
@@ -170,6 +170,7 @@ class PagesWeb:
             "groups": GROUPS,
             "severities": SEVERITIES,
             "needs": NEEDS,
+            "cards": [[number, name] for number, name in CARDS.items()],
             "kinds": {k: {"label": v[0], "group": v[1]} for k, v in KINDS.items()},
         }
         page = (STATIC_DIR / "index.html").read_text(encoding="utf-8")

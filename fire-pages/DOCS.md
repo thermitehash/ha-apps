@@ -140,6 +140,14 @@ sure; if it gives another, the app asks you and changes nothing.
 If the lookup can't find an address, tap the spot once under **Correct**. Every
 call at that address, past or new, then uses it.
 
+## Nature of medical calls
+
+A medical call's nature is one of the MPDS chief complaint cards, such as
+"Falls" or "Chest Pain". The app picks the card that fits what was said, which
+may differ from the one the dispatcher used. When it can't tell, it asks you.
+Under **Correct** you choose from the whole list. Lift assists and all other
+kinds keep a nature in plain words.
+
 ## Severity
 
 Medical calls have a severity: Omega, Alpha, Bravo, Charlie, Delta or Echo,
