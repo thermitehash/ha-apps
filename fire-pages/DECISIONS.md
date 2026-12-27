@@ -53,3 +53,15 @@
    doesn't show one.
 5. **Different rooms at one address are different calls.** Care homes and
    apartments can have two emergencies within an hour.
+
+## 0.4.0
+
+1. **The app asks only about what matters**: address, place, nature and kind.
+   A severity that wasn't said isn't a question, because often none is given.
+2. **Each question is asked once.** "I can't tell" is an answer.
+3. **Saving doesn't confirm a doubtful address.** It takes the tick or a
+   change, because a wrong "sure" could show "no risk to home".
+4. **Severity is only what was said.** The AI's answer counts only if that word
+   is in the transcript, and two different levels leave it unset. Lift assists
+   count as medical.
+5. **An address found by pattern in the transcript is always doubtful.**

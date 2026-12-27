@@ -32,6 +32,8 @@ class Call:
     transcript: str = ""
     kind: str = "unknown"
     nature: str = ""
+    # A medical call's level, Omega to Echo; "" when it wasn't said.
+    severity: str = ""
     address: str = ""
     address_sure: bool = False
     # What was heard, when the road was matched to a real one nearby.
@@ -50,6 +52,8 @@ class Call:
     notified: list[str] = field(default_factory=list)
     # Corrected field -> what the app had before the first correction.
     corrected: dict[str, Any] = field(default_factory=dict)
+    # Questions already put to the user (see help.py), answered or not.
+    checked: list[str] = field(default_factory=list)
 
 
 class Store:

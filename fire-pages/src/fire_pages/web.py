@@ -19,8 +19,9 @@ from typing import Any
 
 from aiohttp import web
 
-from .calls import GROUPS, KINDS
+from .calls import GROUPS, KINDS, SEVERITIES
 from .ha import HomeAssistantError
+from .help import NEEDS
 from .pages import missing_pages
 from .pipeline import EDITABLE, Pipeline
 from .rules import LEVELS, parse_rules
@@ -164,6 +165,8 @@ class PagesWeb:
             "base": base,
             "csrf": self.token,
             "groups": GROUPS,
+            "severities": SEVERITIES,
+            "needs": NEEDS,
             "kinds": {k: {"label": v[0], "group": v[1]} for k, v in KINDS.items()},
         }
         page = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
@@ -178,7 +181,10 @@ class PagesWeb:
         )
 
     def _view(self, call: Call) -> dict[str, object]:
-        return asdict(call) | {"audio": self.pipeline.store.audio(call.key) is not None}
+        return asdict(call) | {
+            "audio": self.pipeline.store.audio(call.key) is not None,
+            "needs": self.pipeline.needs(call),
+        }
 
     async def api_calls(self, request: web.Request) -> web.Response:
         """Every kept call, and which settings are missing."""
@@ -321,6 +327,7 @@ def _changes(body: dict[str, Any]) -> dict[str, Any]:
         changes[name] = value.strip()
     if "kind" in changes and changes["kind"] not in KINDS:
         raise SourceError("Choose a kind of call.")
+    changes |= _answers(body)
     if "paged_at" in changes:
         try:
             when = datetime.fromisoformat(changes["paged_at"])
@@ -338,6 +345,25 @@ def _changes(body: dict[str, Any]) -> dict[str, Any]:
         changes["repeat_of"] = body["repeat_of"]
     if "point" in body:
         changes["point"] = _point(body["point"])
+    return changes
+
+
+def _answers(body: dict[str, Any]) -> dict[str, Any]:
+    """Check the severity and the answers to the app's questions."""
+    changes: dict[str, Any] = {}
+    if "severity" in body:
+        if body["severity"] not in ("", *SEVERITIES):
+            raise SourceError("Choose a severity.")
+        changes["severity"] = body["severity"]
+    if body.get("address_right") is True:
+        changes["address_right"] = True
+    if "checked" in body:
+        asked = body["checked"]
+        if not isinstance(asked, list) or not all(
+            isinstance(name, str) and name in NEEDS for name in asked
+        ):
+            raise SourceError("Bad request")
+        changes["checked"] = asked
     return changes
 
 

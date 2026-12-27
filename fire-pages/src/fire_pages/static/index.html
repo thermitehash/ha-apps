@@ -88,10 +88,19 @@
   audio { width: 100%; margin: 0 0 10px; }
   summary { cursor: pointer; padding: 8px 0; color: var(--muted); }
   #hint { margin-top: 12px; }
+  [hidden] { display: none !important; }
+  .listen { position: sticky; top: 0; z-index: 2; background: var(--bg);
+    padding: 8px 0 1px; margin: 0 0 8px; }
+  #page h1 { margin-top: 14px; }
+  .ask { color: var(--warn); font-weight: 600; display: block; }
+  .asked > input, .asked > select { border-color: var(--warn); }
+  .severity { display: flex; align-items: center; gap: 12px; }
+  .severity select { margin: 0; width: auto; min-width: 150px; }
 </style>
 </head>
 <body data-boot="__BOOT__">
-<main>
+<main id="page" hidden></main>
+<main id="home">
   <h1>Fire Pages</h1>
   <p class="muted">Machine transcripts can be wrong. Your official alert comes first.</p>
   <nav aria-label="Sections">
@@ -113,6 +122,7 @@
       <p id="added" role="status"></p>
       <p class="error" id="error" role="alert"></p>
     </form>
+    <div id="help"></div>
     <div id="calls"></div>
   </section>
   <section id="tab-history" hidden>

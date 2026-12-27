@@ -17,7 +17,7 @@ const risks = {
   high: "Possible risk to home", watch: "Near home", none: "No risk to home seen",
   unknown: "Risk to home unknown",
 };
-let data = { calls: [], gaps: {}, rules: [], home: null };
+let data = { calls: [], gaps: {}, rules: [], home: null, missing: [] };
 let shown = "";
 let editing = null;
 
@@ -78,17 +78,33 @@ function act(label, run, className = "") {
     }
     button.disabled = true;
     try { await run(); $("error").textContent = ""; }
-    catch (err) { $("error").textContent = err.message; }
+    catch (err) {
+      (document.querySelector("#page .error") || $("error")).textContent = err.message;
+      button.disabled = false;
+      return;
+    }
     button.disabled = false;
     await refresh(true);
   };
   return button;
 }
 
+function link(textContent, onclick, className = "") {
+  return Object.assign(el("button", { type: "button", textContent, className }), { onclick });
+}
+
+function helpBanner() {
+  const waiting = data.calls.filter((call) => call.needs.length);
+  if (waiting.length < 2) return "";
+  return el("div", { className: "card" },
+    el("h2", { textContent: `${waiting.length} pages need your help` }),
+    el("p", { textContent: "The app wasn't sure about some details. Listen and fill them in." }),
+    link("Start", () => open(waiting[0].key, true), "primary"));
+}
+
 function card(call) {
   const url = `/api/calls/${call.key}`;
   const working = call.status === "working";
-  if (editing === call.key && !working) return editor(call);
   const rows = [["Kind", boot.kinds[call.kind].label], ["Cross streets", call.cross_streets],
     ["Units", call.units], ["Details", call.details]].filter(([, value]) => value);
   const list = el("dl");
@@ -96,6 +112,16 @@ function card(call) {
     list.append(el("dt", { textContent: name }), el("dd", { textContent: value }));
   }
   const done = call.status === "done";
+  const severity = !working && boot.kinds[call.kind].group === "Medical"
+    && severityChoice(call, { name: "" });
+  if (severity) severity.onchange = async () => {
+    severity.disabled = true;
+    try {
+      await api(`${url}/correct`, { severity: severity.value });
+      $("error").textContent = "";
+    } catch (err) { $("error").textContent = err.message; }
+    await refresh(true);
+  };
   const corrected = Object.keys(call.corrected).length > 0;
   return el("article", { className: "card", id: `call-${call.key}` },
     el("div", { className: "muted",
@@ -109,18 +135,22 @@ function card(call) {
     call.unsure && el("p", { className: "warn", textContent: `Check: ${call.unsure}` }),
     done && el("p", { className: `risk ${call.risk}` }, risks[call.risk],
       el("span", { className: "muted", textContent: ` ${call.risk_reason}` })),
+    severity && el("label", { className: "severity" }, "Severity", severity),
     (done || corrected) && list,
     call.error && el("p", { className: "error", textContent: call.error }),
     call.audio && el("audio", { controls: true, preload: "none",
       src: `${boot.base}${url}/audio` }),
     call.transcript && el("details", { open: !call.nature },
       el("summary", { textContent: "Transcript" }), el("p", { textContent: call.transcript })),
+    call.needs.length > 0 && el("div", { className: "warn" },
+      ...call.needs.map((need) => el("div", { textContent: boot.needs[need] }))),
     !working && el("div", { className: "row" },
-      act("Correct", async () => { editing = call.key; }),
+      link(call.needs.length ? "Help with this" : "Correct", () => open(call.key),
+        call.needs.length ? "primary" : ""),
       call.status === "failed" && act("Try again", () => api(`${url}/retry`, {})),
       act("Delete", () => api(`${url}/delete`, {}), "delete")),
     ...repeatsOf(call).map((repeat) => el("details",
-      { className: "repeat", open: editing === repeat.key },
+      { className: "repeat", open: repeat.needs.length > 0 },
       el("summary", { textContent: `Paged again: ${when(repeat.paged_at)}${pageNumber(repeat)}` }),
       card(repeat))));
 }
@@ -141,51 +171,76 @@ function repeatChoice(call) {
   return el("label", { textContent: "This page is" }, select);
 }
 
-function editor(call) {
-  const field = (label, name, props = {}) => {
-    const { tag = "input", ...rest } = props;
-    return el("label", { textContent: label },
-      el(tag, { name, value: call[name], autocomplete: "off", ...rest }));
-  };
+/* One call on a page of its own, with its recording on top */
+
+function severityChoice(call, props = {}) {
+  const select = el("select", { name: "severity", ...props },
+    el("option", { value: "", textContent: "Not set" }),
+    ...boot.severities.map((value) => el("option", { value, textContent: value })));
+  select.value = call.severity;
+  return select;
+}
+
+function correctPage(call) {
+  const asks = new Set(call.needs);
+  // A question from the app sits right above the field that answers it.
+  const label = (text, need, ...kids) => el("label",
+    { className: asks.has(need) ? "asked" : "" },
+    asks.has(need) ? el("span", { className: "ask", textContent: boot.needs[need] }) : "",
+    text, ...kids);
+  const field = (text, name, { tag = "input", need = name, ...rest } = {}) => label(text, need,
+    el(tag, { name, value: call[name], autocomplete: "off", ...rest }));
   const kind = el("select", { name: "kind" }, ...Object.entries(boot.kinds)
-    .map(([value, { label }]) => el("option", { value, textContent: label })));
+    .map(([value, { label: textContent }]) => el("option", { value, textContent })));
   kind.value = call.kind;
+  const severity = el("label", { textContent: "Severity" }, severityChoice(call));
+  const showSeverity = () => { severity.hidden = boot.kinds[kind.value].group !== "Medical"; };
+  kind.onchange = showSeverity;
+  showSeverity();
+  const right = asks.has("address_sure") && el("label", { className: "check" },
+    el("input", { type: "checkbox", name: "address_right" }), "Yes, this address is right");
   let point;
   const spot = el("div", { className: "pick" });
   const unset = "point" in call.corrected && act("Use the address instead", async () => {
     await api(`/api/calls/${call.key}/correct`, { point: null });
   });
+  const problem = el("p", { className: "error", role: "alert" });
+  const waiting = data.calls.filter((other) => other.needs.length).length;
   const form = el("form", { className: "card" },
-    el("h2", { textContent: "Correct this call" }),
+    field("Address", "address", { need: asks.has("address") ? "address" : "address_sure" }), right,
+    field("Nature", "nature"), label("Kind", "kind", kind), severity,
+    field("Details", "details", { tag: "textarea", rows: 3 }),
+    field("Units", "units"), field("Cross streets", "cross_streets"),
+    field("Still unsure about", "unsure", { tag: "textarea", rows: 2 }),
+    asks.has("place") && el("span", { className: "ask", textContent: boot.needs.place }),
+    el("p", { className: "muted",
+      textContent: "Tap the map to set the place yourself." }), spot, unset,
     field("Date and time", "paged_at", { type: "datetime-local", step: 1, required: true }),
     field("Page number that day", "page_number", { inputMode: "numeric", maxLength: 3,
       value: call.page_number || "" }),
-    repeatChoice(call),
-    el("label", { textContent: "Kind" }, kind),
-    field("Nature", "nature"), field("Address", "address"),
-    field("Cross streets", "cross_streets"), field("Units", "units"),
-    field("Details", "details", { tag: "textarea", rows: 3 }),
-    field("Still unsure about", "unsure", { tag: "textarea", rows: 2 }),
-    el("p", { className: "muted",
-      textContent: "Tap the map to set the place yourself." }), spot, unset,
-    el("p", { className: "error" }),
+    repeatChoice(call), problem,
     el("div", { className: "row" },
       el("button", { className: "primary", textContent: "Save" }),
-      act("Cancel", async () => { editing = null; })));
-  form.onsubmit = async (event) => {
-    event.preventDefault();
-    const body = Object.fromEntries(new FormData(form));
-    if (point) body.point = point;
+      asks.size > 0 && el("button", { type: "button", id: "cant", textContent: "I can't tell" })));
+  const save = async (body) => {
     form.classList.add("busy");
     try {
-      await api(`/api/calls/${call.key}/correct`, body);
-      editing = null;
-      await refresh(true);
+      await api(`/api/calls/${call.key}/correct`, { ...body, checked: call.needs });
+      await finish();
     } catch (err) {
-      form.querySelector(".error").textContent = err.message;
+      problem.textContent = err.message;
       form.classList.remove("busy");
     }
   };
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    const body = Object.fromEntries(new FormData(form));
+    body.address_right = "address_right" in body;
+    if (point) body.point = point;
+    save(body);
+  };
+  const cant = form.querySelector("#cant");
+  if (cant) cant.onclick = () => save({});
   requestAnimationFrame(() => {
     if (!spot.isConnected) return;
     const at = call.latitude === null ? data.home : [call.latitude, call.longitude];
@@ -198,8 +253,62 @@ function editor(call) {
       mark.setLatLng(latlng).addTo(map);
     });
   });
-  return form;
+  const back = el("button", { type: "button", textContent: "‹ Calls" });
+  back.onclick = leave;
+  return [back,
+    el("h1", { textContent: asks.size ? "Help with this call" : "Correct this call" }),
+    el("p", { className: "muted", textContent: when(call.paged_at) + pageNumber(call)
+      + (helping && waiting > 1 ? ` · ${waiting} pages to check` : "") }),
+    call.audio
+      ? el("div", { className: "listen" }, el("audio", { controls: true, preload: "auto",
+        src: `${boot.base}/api/calls/${call.key}/audio` }))
+      : el("p", { className: "muted", textContent: "The recording isn't kept any more." }),
+    call.transcript && el("p", { className: "card", textContent: call.transcript }),
+    call.unsure && el("p", { className: "warn", textContent: `Check: ${call.unsure}` }),
+    call.address_heard && el("p", { className: "warn",
+      textContent: `Heard "${call.address_heard}". Matched by sound to a road nearby.` }),
+    form].filter(Boolean);
 }
+
+const HASH = "#correct-";
+let helping = false; // going through every page that needs help
+let opened = false; // opened from the list, so Back can go there
+
+function open(key, help = false) {
+  helping = help;
+  opened = true;
+  location.hash = HASH + key;
+}
+
+function leave() {
+  helping = false;
+  if (opened) history.back();
+  else {
+    history.replaceState(null, "", location.pathname + location.search);
+    route();
+  }
+  opened = false;
+}
+
+/** After saving: the next page that needs help, or back to the list. */
+async function finish() {
+  await refresh(true, false);
+  const next = helping && data.calls.find((call) => call.needs.length);
+  if (!next) { leave(); return; }
+  history.replaceState(null, "", HASH + next.key);
+  editing = next.key;
+  showPage();
+}
+
+function route() {
+  const key = location.hash.startsWith(HASH) ? location.hash.slice(HASH.length) : null;
+  if (key === editing) return;
+  const last = editing;
+  editing = key;
+  showPage();
+  if (!editing) document.getElementById(`call-${last}`)?.scrollIntoView({ block: "center" });
+}
+window.addEventListener("hashchange", route);
 
 /* History */
 
@@ -429,7 +538,28 @@ for (const [level, label] of [["critical", "Send critical test"], ["active", "Se
 
 /* Page */
 
-async function refresh(force = false) {
+function showPage() {
+  const call = data.calls.find((c) => c.key === editing && c.status !== "working");
+  $("page").hidden = !call;
+  $("home").hidden = Boolean(call);
+  if (call) {
+    $("page").replaceChildren(...correctPage(call));
+    scrollTo(0, 0);
+    return;
+  }
+  editing = null;
+  $("page").replaceChildren();
+  $("setup").replaceChildren(data.missing.length
+    ? el("p", { className: "warn", textContent: "Not set yet: "
+        + data.missing.map((m) => names[m]).join(", ")
+        + ". Open the app's Configuration tab." }) : "");
+  $("help").replaceChildren(helpBanner());
+  $("calls").replaceChildren(...(data.calls.length ? callList()
+    : [el("p", { className: "muted", textContent: "No calls yet." })]));
+  drawHistory();
+}
+
+async function refresh(force = false, redraw = true) {
   let fresh;
   try { fresh = await api("/api/calls"); } catch { return; }
   const now = JSON.stringify(fresh);
@@ -438,13 +568,7 @@ async function refresh(force = false) {
   if (!shown) { rules = fresh.rules; drawRules(); }
   shown = now;
   data = fresh;
-  $("setup").replaceChildren(data.missing.length
-    ? el("p", { className: "warn", textContent: "Not set yet: "
-        + data.missing.map((m) => names[m]).join(", ")
-        + ". Open the app's Configuration tab." }) : "");
-  $("calls").replaceChildren(...(data.calls.length ? callList()
-    : [el("p", { className: "muted", textContent: "No calls yet." })]));
-  drawHistory();
+  if (redraw) showPage();
 }
 
 async function send(path, bodies, raw) {
@@ -501,5 +625,5 @@ for (const button of document.querySelectorAll("nav button")) {
 }
 $("group").append(...boot.groups.map((g) => el("option", { value: g, textContent: g })));
 $("period").onchange = $("group").onchange = drawHistory;
-refresh();
+refresh().then(route);
 setInterval(() => refresh(), 4000);

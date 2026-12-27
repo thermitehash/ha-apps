@@ -116,9 +116,27 @@ corrected by hand is remembered.
 The list of roads (about 12 miles around home) comes from
 OpenStreetMap (© OpenStreetMap contributors) once a month.
 
+## Helping with a page
+
+When the app isn't sure about something, the call says what it needs: the
+address, its place on the map, what happened or the kind of call. **Help with
+this** opens the call with its recording on top. When several pages need help,
+**Start** at the top of **Calls** goes through them one by one.
+
+An address the app doubts stays doubtful until you tick **Yes, this address is
+right** or change it. **I can't tell** stops the question and changes nothing.
+
+## Severity
+
+Medical calls have a severity: Omega, Alpha, Bravo, Charlie, Delta or Echo,
+the levels dispatchers use (MPDS). The app fills it in only when a level is
+said, such as "Charlie response", and never judges it from the symptoms.
+Change it on the call at any time.
+
 ## Corrections
 
-**Correct** on a call changes any field, and can set the place on a map. The
+**Correct** opens a call on its own page, with its recording on top. It
+changes any field, and can set the place on a map. The
 map, trends and risk are worked out again. The app remembers what the machine
 heard. Correcting a call never sends a new alert.
 
