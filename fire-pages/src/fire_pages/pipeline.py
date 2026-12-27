@@ -118,11 +118,22 @@ class Pipeline:
         self.roads = roads or Roads(store.root.parent / "roads.json")
         self.home: tuple[float, float] | None = None
         self._tasks: dict[str, asyncio.Task[None]] = {}
+        # Old pages take turns; a new page never waits for them.
+        self._turn = asyncio.Lock()
 
     def submit(
-        self, key: str, paged_at: datetime, source: AudioSource, number: int = 0
+        self,
+        key: str,
+        paged_at: datetime,
+        source: AudioSource,
+        number: int = 0,
+        *,
+        quiet: bool = False,
     ) -> Call:
-        """Start a page; a page that is running or done is not run twice."""
+        """Start a page; a page that is running or done is not run twice.
+
+        ``quiet`` is for old pages: they wait their turn and never alert.
+        """
         existing = self.store.get(key)
         if (
             existing is not None
@@ -137,11 +148,13 @@ class Pipeline:
             return existing
         # A second try keeps whatever was corrected by hand.
         call = existing or Call(
-            key, paged_at.isoformat(), source.name, page_number=number
+            key, paged_at.isoformat(), source.name, page_number=number, quiet=quiet
         )
+        call.quiet = call.quiet or quiet
         call.status, call.error = "working", ""
         self.store.save(call)
-        task = asyncio.create_task(self._run(call, source))
+        run = self._run_in_turn if quiet else self._run
+        task = asyncio.create_task(run(call, source))
         self._tasks[key] = task
         task.add_done_callback(lambda _: self._tasks.pop(key, None))
         return call
@@ -176,6 +189,10 @@ class Pipeline:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def _run_in_turn(self, call: Call, source: AudioSource) -> None:
+        async with self._turn:
+            await self._run(call, source)
 
     async def _run(self, call: Call, source: AudioSource) -> None:
         try:
@@ -365,7 +382,8 @@ class Pipeline:
 
     async def _announce(self, call: Call) -> None:
         """Push the result, and tell automations a page is ready (no details)."""
-        rule = self.rules.match(call) if call.status == "done" else None
+        wanted = call.status == "done" and not call.quiet
+        rule = self.rules.match(call) if wanted else None
         level = rule.level if rule else "none"
         call.rule = rule.name if rule else ""
         try:

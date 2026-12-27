@@ -25,6 +25,8 @@ class Call:
     page_number: int = 0
     # The key of the call this page repeats.
     repeat_of: str = ""
+    # Added from a list after the fact, so it never alerts.
+    quiet: bool = False
     status: str = "working"
     error: str = ""
     transcript: str = ""

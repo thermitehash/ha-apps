@@ -181,6 +181,21 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         )
         await page.get_by_role("button", name="Transcribe").click()
         await page.get_by_text("isn't from your department's folder").wait_for()
+        answers = [
+            {"added": 3, "known": 1, "unread": ["page 1 on Jan 1"]},
+            {"added": 1, "known": 0, "unread": []},
+        ]
+        await page.route(
+            "**/api/screenshot", lambda route: route.fulfill(json=answers.pop(0))
+        )
+        picture = {"name": "a.png", "mimeType": "image/png", "buffer": b"x"}
+        await page.get_by_label("Choose screenshots").set_input_files([picture] * 2)
+        await page.get_by_text(
+            "Getting 4 pages. 1 page already in the app. "
+            "Not clear in the picture: page 1 on Jan 1."
+        ).wait_for()
+        assert await page.evaluate(overflow) <= 0
+        await shoot(page, "list")
         await article.get_by_role("button", name="Delete").click()
         await page.get_by_role("button", name="Tap again to delete").click()
         await article.wait_for(state="detached")

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.0
+
+**Add a whole list of pages from one screenshot.**
+
+- **Choose screenshots** now reads FireTextResponse's **History** list and gets
+  every page in it that isn't in the app yet. You can choose several
+  screenshots at once. The **Details** screen works too.
+- Pages from the list that are over 30 minutes old don't alert, and are done
+  one at a time so a new page never waits for them.
+- A row that can't be read for certain is named and left out.
+- Two rooms or apartments at one address are no longer joined as a repeat.
+
 ## 0.2.0
 
 **The app notices missed pages and keeps repeat pages together.**

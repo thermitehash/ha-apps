@@ -63,6 +63,21 @@ def test_find_repeat(fields: dict[str, Any], at: str, repeat: bool) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("one", "other", "repeat"),
+    [
+        ("Room 12", "room 14, second floor", False),
+        ("Apt 3B", "apartment 3b", True),
+        ("Room 12", "chest pain", True),
+        ("Unit 12 respond", "Unit 14 respond", True),  # a fire unit, not a home
+    ],
+)
+def test_other_room_is_another_call(one: str, other: str, repeat: bool) -> None:
+    first = page("first", "2026-01-02T15:30:00", transcript=one)
+    second = page("new", "2026-01-02T15:40:00", details=other)
+    assert find_repeat(second, [first]) == ("first" if repeat else "")
+
+
 @needs_ffmpeg
 async def test_repeat_page_and_gap(rig: Rig) -> None:
     await rig.post("/api/submit", json=alert(STAMP, 2))

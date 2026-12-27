@@ -24,7 +24,9 @@ Assistant in the iPhone's notification settings.
 
 ## Sending it a page
 
-- **On the page**: paste the alert's text or link, or **Choose screenshot**.
+- **On the page**: paste the alert's text or link, or **Choose screenshots**.
+  A screenshot can show one alert, FireTextResponse's **Details** screen, or
+  its **History** list.
 - **Share sheet**: share the alert's text or link to the Home Assistant app.
 - **Shortcut for screenshots**: create this script in Home Assistant, then a
   Shortcut that gets the latest screenshot, uses **Extract Text from Image**,
@@ -47,6 +49,20 @@ The app can't see FireTextResponse's notifications by itself, because iPhone
 apps can't read each other's notifications. It fetches only the recording
 named in the alert and never guesses other names.
 
+## Adding pages from the History list
+
+Take a screenshot of **History** in FireTextResponse and choose it on the
+page; you can choose several at once. The app gets each page in it that it
+doesn't have yet, oldest first and one at a time.
+
+- Each page needs its **PAGE CALL** row and the date above it in the picture.
+  The time in that row names the recording. A **PAGE AUDIO** time doesn't.
+- The app names any page it couldn't read for certain. Scroll so the page is
+  clear of the tab bar and take another screenshot.
+- Pages over 30 minutes old don't alert.
+- The list shows no year or department. The app uses the last time that date
+  came around, and the department folder from its settings.
+
 ## Missed and repeat pages
 
 The number in an alert, such as `#5`, counts your department's pages that
@@ -55,7 +71,8 @@ page after the newest one you sent it, and a recording link by itself has no
 number, so send the whole alert or a screenshot.
 
 A number may be a repeat page for the same emergency. A page with the same
-address and kind of call within an hour is shown inside the first call, and
+address and kind of call within an hour, and no different room or apartment
+number, is shown inside the first call, and
 History counts them once. Repeats still alert, marked **Repeat page**. If the
 app got it wrong, use **Correct** and change **This page is**.
 

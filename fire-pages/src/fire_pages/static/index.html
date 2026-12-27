@@ -87,6 +87,7 @@
   .repeat .card { margin: 0; }
   audio { width: 100%; margin: 0 0 10px; }
   summary { cursor: pointer; padding: 8px 0; color: var(--muted); }
+  #hint { margin-top: 12px; }
 </style>
 </head>
 <body data-boot="__BOOT__">
@@ -105,9 +106,11 @@
         <textarea id="text" rows="2" autocomplete="off"></textarea></label>
       <div class="row">
         <button class="primary">Transcribe</button>
-        <label class="button file" id="pick">Choose screenshot
-          <input type="file" id="shot" accept="image/*"></label>
+        <label class="button file" id="pick">Choose screenshots
+          <input type="file" id="shot" accept="image/*" multiple></label>
       </div>
+      <p class="muted" id="hint">A screenshot can be one alert or your History list.</p>
+      <p id="added" role="status"></p>
       <p class="error" id="error" role="alert"></p>
     </form>
     <div id="calls"></div>
