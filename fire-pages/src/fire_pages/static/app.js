@@ -39,28 +39,26 @@ async function api(path, body, raw = false) {
 
 function since(iso) {
   const minutes = Math.max(0, Math.floor((Date.now() - new Date(iso)) / 60000));
-  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 60) return `${minutes}m`;
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ${minutes % 60}m`;
-  const days = Math.floor(hours / 24);
-  return `${days} day${days === 1 ? "" : "s"}`;
+  return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
 }
 
 function drawStats() {
   const { last, first_alarm: alarm, week } = data.stats;
-  const tile = (label, value, note, color) => el("div",
-    { className: color ? `stat filled ${color}` : "stat" },
-    el("span", { textContent: label }), el("strong", { textContent: value }),
-    el("span", { textContent: note }));
-  const ago = (more) => ["ago", more].filter(Boolean).join(" · ");
-  const paces = { quieter: "Quieter than usual", usual: "A usual week", busier: "Busier than usual" };
+  // The color is a small dot, and the word beside it says the same.
+  const stat = (value, label, note, color) => el("div", { className: "stat" },
+    el("strong", { textContent: value }), el("span", { textContent: label }),
+    el("span", { className: "note" }, note && el("i", { className: color }), note));
+  const paces = { quieter: "Quieter", usual: "Usual", busier: "Busier" };
+  const seven = stat(week.count, "Past 7 days", paces[week.pace] || "", week.pace);
+  if (week.pace) seven.title = `Usually about ${week.usual} a week`;
   $("stats").replaceChildren(
-    tile("Last call", last ? since(last.at) : "None yet", last ? ago(last.level) : "",
+    stat(last ? since(last.at) : "None", "Last call", last?.level || "",
       last?.level && levelClass(last.level)),
-    tile("Last First Alarm", alarm ? since(alarm.at) : "None yet",
-      alarm ? ago(alarm.mutual_aid && "mutual aid") : "", alarm && "first-alarm"),
-    tile("Past 7 days", `${week.count} call${week.count === 1 ? "" : "s"}`,
-      week.pace ? `${paces[week.pace]} (${week.usual})` : "saved here", week.pace));
+    stat(alarm ? since(alarm.at) : "None", "First Alarm",
+      alarm?.mutual_aid ? "Mutual aid" : "", "first-alarm"),
+    seven);
 }
 
 /* Calls */

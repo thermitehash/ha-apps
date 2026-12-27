@@ -18,10 +18,11 @@
 
 **Three quick stats at the top of Calls.**
 
-- Time since the last call, in the color of its severity or type.
+- Time since the last call, with its severity or type.
 - Time since the last First Alarm. It says so when that was mutual aid.
 - Calls saved in the past 7 days. After about 5 weeks of calls it also says
-  whether that is quieter or busier than usual, with a color.
+  whether that is quieter or busier than usual.
+- One calm row, with color only as a small dot beside the word.
 
 ## 0.12.0
 

@@ -522,20 +522,26 @@ async def test_quick_stats(rig: Rig, scheme: str, width: int) -> None:
             await tiles.first.wait_for()
             tops = {(await tile.bounding_box())["y"] for tile in await tiles.all()}
             assert len(tops) == 1
+            # Nothing wraps or spills over, so the numbers line up.
+            assert await tiles.evaluate_all(
+                "all => all.every(t => t.scrollWidth <= t.clientWidth)"
+            )
             assert await page.evaluate("document.body.scrollWidth <= innerWidth")
             if SHOTS:
                 await page.screenshot(path=f"{SHOTS}/{name}-{width}-{scheme}.png")
             return [
-                " | ".join((await t.inner_text()).split("\n"))
+                " | ".join(filter(None, (await t.inner_text()).split("\n")))
                 for t in await tiles.all()
             ]
 
         save("a", timedelta(hours=13, minutes=55), kind="medical", severity="Delta")
         texts = await look("stats-new")
-        assert texts[0].startswith("Last call | 13h 55m | ago · Delta")
-        assert texts[1].startswith("Last First Alarm | None yet")
-        assert texts[2].startswith("Past 7 days | 1 call | saved here")
-        assert await page.locator(".stat.filled").count() == 1
+        assert texts == [
+            "13h | Last call | Delta",
+            "None | First Alarm",
+            "1 | Past 7 days",
+        ]
+        assert await page.locator(".stat i").count() == 1
 
         save("b", timedelta(minutes=4), kind="fire_alarm", alarm_type="Still")
         save(
@@ -550,10 +556,12 @@ async def test_quick_stats(rig: Rig, scheme: str, width: int) -> None:
         for i in range(4):
             save(f"new{i}", timedelta(days=1 + i), kind="lift_assist")
         texts = await look("stats")
-        assert texts[0].startswith("Last call | 4 min | ago · Still")
-        assert texts[1].startswith("Last First Alarm | 12 days | ago · mutual aid")
-        assert texts[2].startswith("Past 7 days | 6 calls | Busier than usual")
-        assert await page.locator(".stat.filled").count() == 3
+        assert texts == [
+            "4m | Last call | Still",
+            "12d | First Alarm | Mutual aid",
+            "6 | Past 7 days | Busier",
+        ]
+        assert await page.locator(".stat i").count() == 3
         await browser.close()
 
 
