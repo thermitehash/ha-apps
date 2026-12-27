@@ -541,12 +541,21 @@ let hist = null;
 const month = (date) => date.getFullYear() * 12 + date.getMonth();
 const groupOf = (call) => boot.kinds[call.kind].group;
 
+const NO_TYPE = "No type set";
+
+/** The filter's choices are a kind's group, or the type of a call that isn't medical. */
+function fitsFilter(call, choice) {
+  const group = groupOf(call);
+  if (boot.groups.includes(choice)) return group === choice;
+  return group !== "Medical" && (call.alarm_type || NO_TYPE) === choice;
+}
+
 function selection() {
   const span = Number($("period").value);
   const now = month(new Date());
   return data.calls.filter((call) => call.status === "done" && !call.repeat_of
     && (!span || month(new Date(call.paged_at)) > now - span)
-    && (!$("group").value || groupOf(call) === $("group").value));
+    && (!$("group").value || fitsFilter(call, $("group").value)));
 }
 
 function drawHistory() {
@@ -585,7 +594,7 @@ function drawHistory() {
     ? `${placed.length} of ${calls.length} calls on the map.`
       + (missing ? " Correct a call to place the rest." : "")
     : "No calls in this period.";
-  drawChart(calls);
+  drawCharts(calls);
 }
 
 const NS = "http://www.w3.org/2000/svg";
@@ -596,16 +605,12 @@ const draw = (tag, attrs, text) => {
   return node;
 };
 
-function drawChart(calls) {
-  const months = calls.map((call) => month(new Date(call.paged_at)));
-  const last = month(new Date());
-  const span = Number($("period").value) || last - Math.min(last, ...months) + 1;
-  const first = last - span + 1;
-  const counts = Array.from({ length: span }, () => boot.groups.map(() => 0));
-  calls.forEach((call, i) => {
-    if (months[i] <= last) counts[months[i] - first][boot.groups.indexOf(groupOf(call))] += 1;
-  });
-  const totals = boot.groups.map((_, g) => counts.reduce((sum, row) => sum + row[g], 0));
+const DAYS = Array.from({ length: 7 }, (_, day) =>
+  new Date(2023, 0, 1 + day).toLocaleString([], { weekday: "long" }));
+const hourName = (hour) => new Date(2023, 0, 1, hour).toLocaleString([], { hour: "numeric" });
+
+function drawCharts(calls) {
+  const totals = boot.groups.map((name) => calls.filter((call) => groupOf(call) === name).length);
   const used = boot.groups.map((_, g) => g).filter((g) => totals[g]);
   $("key").replaceChildren(...used.map((g) => {
     const swatch = el("i");
@@ -614,30 +619,65 @@ function drawChart(calls) {
   }));
   $("counts").replaceChildren(...used.map((g) => el("tr", {},
     el("th", { textContent: boot.groups[g] }), el("td", { textContent: totals[g] }))));
-  $("chart").replaceChildren();
-  if (!calls.length) return;
+  $("few").textContent = calls.length && calls.length < 20
+    ? `Only ${calls.length} call${calls.length === 1 ? "" : "s"} here, so a pattern may be chance.`
+    : "";
 
-  const width = $("chart").clientWidth || 320;
-  const [height, left, top, bottom] = [200, 26, 18, 24];
+  // Pages are saved in the department's own time, wherever this is opened.
+  drawChart($("hours"), "Calls by time of day", calls, (call) => new Date(call.paged_at).getHours(),
+    Array.from({ length: 24 }, (_, hour) => ({ mark: hour % 6 ? "" : hourName(hour),
+      name: `${hourName(hour)} to ${hourName((hour + 1) % 24)}` })));
+  drawChart($("weekdays"), "Calls by day of the week", calls,
+    (call) => new Date(call.paged_at).getDay(),
+    DAYS.map((name) => ({ mark: name.slice(0, 3), name })));
+
+  const last = month(new Date());
+  const span = Number($("period").value)
+    || last - Math.min(last, ...calls.map((call) => month(new Date(call.paged_at)))) + 1;
+  const first = last - span + 1;
+  const every = Math.ceil(span / Math.max(1, Math.floor((widthOf($("chart")) - LEFT) / 48)));
+  drawChart($("chart"), "Calls by month", calls,
+    (call) => month(new Date(call.paged_at)) - first,
+    Array.from({ length: span }, (_, i) => {
+      const date = new Date(Math.floor((first + i) / 12), (first + i) % 12, 1);
+      return { name: date.toLocaleString([], { month: "long", year: "numeric" }),
+        mark: i % every === (span - 1) % every ? date.toLocaleString([], span > 12
+          ? { month: "short", year: "2-digit" } : { month: "short" }) : "" };
+    }));
+}
+
+const LEFT = 26;
+const widthOf = (node) => node.clientWidth || 320;
+
+/** Bars stacked by kind of call. `slotOf` gives a call's place among `slots`. */
+function drawChart(node, label, calls, slotOf, slots) {
+  node.replaceChildren();
+  if (!calls.length) return;
+  const counts = slots.map(() => boot.groups.map(() => 0));
+  for (const call of calls) {
+    const row = counts[slotOf(call)];
+    if (row) row[boot.groups.indexOf(groupOf(call))] += 1;
+  }
+  const width = widthOf(node);
+  const [height, top, bottom] = [200, 18, 24];
   const sums = counts.map((row) => row.reduce((a, b) => a + b, 0));
-  const most = Math.max(...sums);
+  const most = Math.max(1, ...sums);
   const step = Math.max(1, Math.ceil(most / 4));
   const ceiling = Math.ceil(most / step) * step;
   const y = (value) => top + (height - top - bottom) * (1 - value / ceiling);
-  const slot = (width - left) / span;
+  const slot = (width - LEFT) / slots.length;
   const bar = Math.min(24, slot * 0.7);
+  const spoken = slots.map(({ name }, i) => sums[i] && `${name}: ${sums[i]}`).filter(Boolean);
   const svg = draw("svg", { viewBox: `0 0 ${width} ${height}`, height, role: "img",
-    "aria-label": "Calls by month and kind. The table below has the totals." });
+    "aria-label": `${label}. ${spoken.join(", ")}` });
   for (let value = 0; value <= ceiling; value += step) {
-    svg.append(draw("line", { x1: left, x2: width, y1: y(value), y2: y(value),
+    svg.append(draw("line", { x1: LEFT, x2: width, y1: y(value), y2: y(value),
       stroke: "var(--line)" }),
-    draw("text", { x: left - 6, y: y(value) + 4, "text-anchor": "end" }, value));
+    draw("text", { x: LEFT - 6, y: y(value) + 4, "text-anchor": "end" }, value));
   }
-  const tip = el("div", { id: "tip", hidden: true });
-  const every = Math.ceil(span / Math.max(1, Math.floor((width - left) / 48)));
+  const tip = el("div", { className: "tip", hidden: true });
   counts.forEach((row, i) => {
-    const x = left + slot * i + (slot - bar) / 2;
-    const date = new Date(Math.floor((first + i) / 12), (first + i) % 12, 1);
+    const x = LEFT + slot * i + (slot - bar) / 2;
     let total = 0;
     row.forEach((count, g) => {
       if (!count) return;
@@ -650,16 +690,16 @@ function drawChart(calls) {
         + `Q${x} ${to} ${x + r} ${to}H${x + bar - r}Q${x + bar} ${to} ${x + bar} ${to + r}`
         + `V${to + tall}Z` }));
     });
-    if (i % every === (span - 1) % every) {
-      svg.append(draw("text", { x: x + bar / 2, y: height - 6, "text-anchor": "middle" },
-        date.toLocaleString([], span > 12 ? { month: "short", year: "2-digit" }
-          : { month: "short" })));
+    if (slots[i].mark) {
+      // A label wider than its slot still starts inside the chart.
+      svg.append(draw("text", { x: Math.max(LEFT + 14, x + bar / 2), y: height - 6,
+        "text-anchor": "middle" }, slots[i].mark));
     }
-    const hit = draw("rect", { x: left + slot * i, y: 0, width: slot, height,
+    const hit = draw("rect", { x: LEFT + slot * i, y: 0, width: slot, height,
       fill: "transparent" });
     const show = () => {
-      tip.textContent = [`${date.toLocaleString([], { month: "long", year: "numeric" })}: `
-        + sums[i], ...used.filter((g) => row[g]).map((g) => `${boot.groups[g]}: ${row[g]}`)]
+      tip.textContent = [`${slots[i].name}: ${sums[i]}`,
+        ...boot.groups.map((name, g) => row[g] && `${name}: ${row[g]}`).filter(Boolean)]
         .join("\n");
       tip.hidden = false;
       tip.style.left = `${Math.min(x, width - tip.offsetWidth)}px`;
@@ -670,7 +710,7 @@ function drawChart(calls) {
     hit.addEventListener("pointerleave", () => { tip.hidden = true; });
     svg.append(hit);
   });
-  $("chart").append(svg, tip);
+  node.append(svg, tip);
 }
 
 /* Alerts */
@@ -867,7 +907,11 @@ for (const button of document.querySelectorAll("nav button")) {
     drawHistory();
   };
 }
-$("group").append(...boot.groups.map((g) => el("option", { value: g, textContent: g })));
+const choices = (label, values) => el("optgroup", { label },
+  ...values.map((value) => el("option", { value, textContent: value })));
+$("group").append(el("option", { value: "Medical", textContent: "Medical" }),
+  choices("Not medical, by type", [...boot.alarm_types, NO_TYPE]),
+  choices("Not medical, by kind", boot.groups.filter((name) => name !== "Medical")));
 $("period").onchange = $("group").onchange = drawHistory;
 refresh().then(route);
 setInterval(() => refresh(), 4000);

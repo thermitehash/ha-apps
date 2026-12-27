@@ -146,14 +146,19 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         )
         today = datetime.now()
         for i in range(24):
+            paged = today - timedelta(days=1 + i * 14 + i % 5)
+            paged = paged.replace(hour=(9 + i * 5) % 24, minute=5)
+            if i == 1:
+                day = f"{paged:%A}"
             store.save(
                 Call(
                     f"sample{i}",
-                    (today - timedelta(days=1 + i * 14)).isoformat(timespec="seconds"),
+                    paged.isoformat(timespec="seconds"),
                     "test",
                     status="done",
                     kind=kinds[i * i % 6],
                     nature="Sample",
+                    alarm_type="First Alarm" if i == 1 else "",
                     latitude=None if i == 5 else 40 + (i * 7 % 11 - 5) / 90,
                     longitude=None if i == 5 else -89 + (i * 5 % 13 - 6) / 80,
                 )
@@ -171,6 +176,20 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         await shoot(page, "history")
         await page.locator("#group").select_option("Fire")
         assert await page.locator("#key span").count() == 1
+        # The same filter picks a type, for the map and every graph.
+        await page.locator("#group").select_option("First Alarm")
+        await page.get_by_text("1 of 1 calls on the map").wait_for()
+        await page.get_by_text("Only 1 call here").wait_for()
+        spoken = [
+            " ".join((await svg.get_attribute("aria-label") or "").split())
+            for svg in await page.locator(".chart svg").all()
+        ]
+        assert spoken[:2] == [
+            "Calls by time of day. 2 PM to 3 PM: 1",
+            f"Calls by day of the week. {day}: 1",
+        ]
+        assert await page.evaluate(overflow) <= 0
+        await shoot(page, "history-few")
 
         await page.get_by_role("button", name="Alerts", exact=True).click()
         await page.get_by_text("When (nothing chosen means any)").first.click()

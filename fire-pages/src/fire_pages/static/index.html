@@ -61,9 +61,10 @@
   .key { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 14px; margin: 0 0 8px; }
   .key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px;
     margin-right: 6px; }
-  #chart { position: relative; } #chart svg { display: block; width: 100%; }
-  #chart text { fill: var(--muted); font-size: 12px; }
-  #tip { position: absolute; pointer-events: none; background: var(--text); color: var(--bg);
+  .chart { position: relative; margin: 0 0 12px; } .chart svg { display: block; width: 100%; }
+  h3 { font-size: 16px; margin: 14px 0 0; }
+  .chart text { fill: var(--muted); font-size: 12px; }
+  .tip { position: absolute; pointer-events: none; background: var(--text); color: var(--bg);
     font-size: 13px; border-radius: 6px; padding: 6px 8px; white-space: pre; }
   table { width: 100%; border-collapse: collapse; }
   th, td { text-align: left; padding: 6px 0; border-bottom: 1px solid var(--line);
@@ -177,12 +178,15 @@
         <option value="3">Last 3 months</option>
         <option value="12" selected>Last 12 months</option>
         <option value="0">All</option></select></label>
-      <label>Calls <select id="group"><option value="">All kinds</option></select></label>
+      <label>Calls <select id="group"><option value="">All calls</option></select></label>
     </div>
     <div class="card"><h2>Where</h2><div id="map"></div>
       <p class="muted" id="placed"></p></div>
-    <div class="card"><h2>Kinds of call by month</h2>
-      <div class="key" id="key"></div><div id="chart"></div>
+    <div class="card"><h2>Kinds of call</h2><div class="key" id="key"></div>
+      <h3>Time of day</h3><div class="chart" id="hours"></div>
+      <h3>Day of the week</h3><div class="chart" id="weekdays"></div>
+      <p class="muted" id="few"></p>
+      <h3>Month</h3><div class="chart" id="chart"></div>
       <table id="counts"></table></div>
   </section>
   <section id="tab-rules" hidden>
