@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 import re
 
 from .pages import ROOM, place_key
+from .roads import town_name
 from .store import Call
 
 type Key = tuple[str, ...]
@@ -26,13 +27,7 @@ class Place:
 
 def same_town(one: str, other: str) -> bool:
     """'Mt. Example' and 'Mount Example' are one town."""
-    return _town(one) == _town(other)
-
-
-def _town(text: str) -> str:
-    words = re.sub(r"[^a-z0-9 ]", " ", text.lower()).split()
-    full = {"mt": "mount", "st": "saint", "ft": "fort"}
-    return " ".join(full.get(word, word) for word in words)
+    return town_name(one) == town_name(other)
 
 
 def address_key(address: str, area: str) -> Key | None:
@@ -47,7 +42,7 @@ def address_key(address: str, area: str) -> Key | None:
         return None
     home = area.partition(",")[0]
     town = town.strip(" ,").partition(",")[0] or home
-    return number, name, side, kind, _town(town)
+    return number, name, side, kind, town_name(town)
 
 
 def _words(name: str) -> tuple[str, ...]:
@@ -92,7 +87,8 @@ class Book:
             key = address_key(place.address, area)
             if key is not None:
                 found.setdefault((key, _words(place.name)), place)
-                points.setdefault(key, place)
+                if place.point:
+                    points.setdefault(key, place)
         named = {key for key, name in found if name}
         self.places = sorted(
             (p for (key, name), p in found.items() if name or key not in named),
@@ -125,6 +121,13 @@ class Book:
         return found.popitem()[1] if len(found) == 1 else ""
 
     def same(self, one: str, other: str) -> bool:
-        """Whether two addresses are the same one."""
-        key = address_key(one, self._area)
-        return key is not None and key == address_key(other, self._area)
+        """Whether two addresses agree; a side or type left out still fits."""
+        first = address_key(one, self._area)
+        second = address_key(other, self._area)
+        if first is None or second is None:
+            return False
+        number, name, side, kind, town = first
+        other_number, other_name, other_side, other_kind, other_town = second
+        return (number, name, town) == (other_number, other_name, other_town) and all(
+            a == b or not (a and b) for a, b in ((side, other_side), (kind, other_kind))
+        )

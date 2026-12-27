@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.7.0
+
+**Mutual aid, and many more addresses found on the map.**
+
+- **Correct** has a **Mutual aid** box for any kind of call. Ticking it shows a
+  list of departments, and you can type one that isn't there. It is
+  remembered for the next call.
+- The call and its alert show the mutual aid. The box is ticked by itself when
+  the page says "mutual aid".
+- The list comes from a new option, **Departments you give mutual aid to**.
+- A medical call the app can't match to an MPDS card is titled "Medical call"
+  with the age, and asks you what happened.
+- Addresses are found in a list of the house numbers near home first, then
+  with the Census lookup, which misses some streets. The list is open data
+  from the National Address Database by way of Overture Maps, downloaded once
+  a month. Calls that weren't on the map are placed when it arrives.
+- **Business** and **Address** suggest many more places near home.
+- "12 Example Ave" and "12 N Example Ave" for the same business no longer
+  count as two different addresses.
+
 ## 0.6.0
 
 **Simpler call list, and medical titles by age and card.**

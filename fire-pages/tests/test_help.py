@@ -58,6 +58,8 @@ def test_address_from_words(said: str, address: str) -> None:
         ({"latitude": None, "corrected": {"point": [None, None]}}, []),
         ({"nature": "", "kind": "unknown"}, ["nature", "kind"]),
         ({"nature": "", "checked": ["nature"]}, []),
+        ({"nature": "Fell at home"}, ["nature"]),
+        ({"nature": "Fell", "corrected": {"nature": ""}}, []),
         ({"status": "failed", "address": ""}, []),
         ({"status": "working", "address": ""}, []),
         (
@@ -71,7 +73,7 @@ def test_needs(fields: dict[str, Any], asked: list[str]) -> None:
         "status": "done",
         "address": "1 Example Street",
         "address_sure": True,
-        "nature": "Fall",
+        "nature": "Falls",
         "kind": "medical",
         "latitude": 40.0,
     }

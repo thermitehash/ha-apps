@@ -53,6 +53,13 @@ def address_from_words(transcript: str) -> str:
     return found[0] if found else ""
 
 
+def town_name(text: str) -> str:
+    """'Mt. Example' and 'MOUNT EXAMPLE' -> 'mount example'."""
+    words = re.sub(r"[^a-z0-9 ]", " ", text.lower()).split()
+    full = {"mt": "mount", "st": "saint", "ft": "fort"}
+    return " ".join(full.get(word, word) for word in words)
+
+
 def split_road(name: str) -> tuple[str, str]:
     """'East Smyth Road' -> ('smyth', 'rd'): the name proper and its type."""
     words = re.sub(r"[^a-z0-9 ]", "", name.lower()).split()

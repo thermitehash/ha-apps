@@ -54,6 +54,11 @@ def kind_from_words(transcript: str) -> str:
     return "unknown"
 
 
+def says_mutual_aid(transcript: str) -> bool:
+    """Whether the page itself speaks of mutual aid."""
+    return re.search(r"\bmutual[\s-]+aid\b", transcript, re.I) is not None
+
+
 def is_medical(kind: str) -> bool:
     """Whether a kind of call has a severity."""
     return KINDS.get(kind, KINDS["unknown"])[1] == "Medical"

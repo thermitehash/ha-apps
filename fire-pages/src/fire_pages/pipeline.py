@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 from collections.abc import Coroutine, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -22,10 +23,12 @@ from .calls import (
     is_medical,
     kind_from_words,
     miles,
+    says_mutual_aid,
     severity_from_words,
 )
 from .ha import Connection, HomeAssistant, HomeAssistantError
 from .help import NO_SPEECH, needs
+from .overture import Addresses
 from .pages import find_repeat, missing_pages
 from .places import PlaceError, Places
 from .roads import Roads, address_from_words, match_address
@@ -51,7 +54,14 @@ TEXT_FIELDS = {
     "Empty when there are none.",
 }
 EDITABLE = ("paged_at", "kind", "age", *TEXT_FIELDS)
-CORRECTABLE = (*EDITABLE, "severity", "page_number", "repeat_of")
+CORRECTABLE = (
+    *EDITABLE,
+    "severity",
+    "page_number",
+    "repeat_of",
+    "mutual_aid",
+    "aid_to",
+)
 INSTRUCTIONS = (
     "Below is a machine transcript of a fire department radio page. Radio audio "
     "is noisy, so words may be wrong. Fill in the fields using only what the "
@@ -76,6 +86,8 @@ class Settings:
     notify: tuple[str, ...] = field(default_factory=tuple)
     keep_audio_days: int = 30
     language: str = "en-US"
+    # Departments to choose from when a call is mutual aid.
+    departments: tuple[str, ...] = field(default_factory=tuple)
 
 
 def full_address(address: str, area: str) -> str:
@@ -127,6 +139,7 @@ class Pipeline:
         *,
         places: Places | None = None,
         roads: Roads | None = None,
+        addresses: Addresses | None = None,
     ) -> None:
         """Remember the collaborators."""
         self.ha = ha
@@ -135,6 +148,7 @@ class Pipeline:
         self.rules = rules
         self.places = places or Places()
         self.roads = roads or Roads(store.root.parent / "roads.json")
+        self.addresses = addresses or Addresses(store.root.parent / "addresses.db")
         self.home: tuple[float, float] | None = None
         self._tasks: dict[str, asyncio.Task[None]] = {}
         # Old pages take turns; a new page never waits for them.
@@ -186,10 +200,10 @@ class Pipeline:
         Calls saved by an older version also get what it didn't look for.
         """
         for call in self.store.all():
-            before = (call.severity, call.address, call.age)
+            before = (call.severity, call.address, call.age, call.mutual_aid)
             if call.status == "done":
                 self._fill_from_words(call)
-            if (call.severity, call.address, call.age) != before:
+            if before != (call.severity, call.address, call.age, call.mutual_aid):
                 self._match_road(call)
                 if call.address != before[1]:
                     call.maps_url = maps_url(call.address, self.settings.area)
@@ -211,6 +225,8 @@ class Pipeline:
         if home is not None:
             await self.roads.refresh(home)
             await self._place_known()
+            if await self.addresses.refresh(home):
+                await self._place_known()
 
     def book(self, call: Call | None = None) -> Book:
         """Every place the app knows, from calls other than ``call`` and the map."""
@@ -218,13 +234,26 @@ class Pipeline:
         town, _, state = area.partition(",")
         listed = []
         if self.settings.look_up_addresses:
-            for item in self.roads.businesses():
+            for item in (*self.roads.businesses(), *self.addresses.businesses()):
                 address = item["address"]
                 if not same_town(item["town"], town):
                     address += f", {item['town']},{state}"
-                listed.append(Place(address, item["name"], (item["lat"], item["lon"])))
+                point = item["lat"] is not None and (item["lat"], item["lon"])
+                listed.append(Place(address, item["name"], point or None))
         others = [c for c in self.store.all() if call is None or c.key != call.key]
         return Book(others, listed, area)
+
+    def departments(self) -> list[str]:
+        """Departments helped before, the most helped first, then the option's."""
+        helped = Counter(c.aid_to for c in self.store.all() if c.aid_to)
+        names = [
+            *(name for name, _ in helped.most_common()),
+            *self.settings.departments,
+        ]
+        listed: dict[str, str] = {}
+        for name in names:
+            listed.setdefault(name.lower(), name)
+        return list(listed.values())
 
     async def _place_known(self) -> None:
         """Place calls the lookup didn't find, once their address is known."""
@@ -238,12 +267,22 @@ class Pipeline:
                 and call.latitude is None
                 and "point" not in call.corrected
                 and not self.running(call.key)
-                and (place := book.at(call.address))
-                and place.point
+                and (point := self._listed_point(book, call.address))
             ):
-                call.latitude, call.longitude = place.point
+                call.latitude, call.longitude = point
                 await self._assess(call)
                 self.store.save(call)
+
+    def _listed_point(self, book: Book, address: str) -> tuple[float, float] | None:
+        """Where past calls or the saved lists put an address."""
+        place = book.at(address)
+        if place and place.by_hand:
+            return place.point
+        if self.settings.look_up_addresses:
+            point = self.addresses.find(address, self.settings.area)
+            if point:
+                return point
+        return place.point if place else None
 
     def catch_up(self) -> None:
         """Ask the AI about saved calls that are blank or have no MPDS card."""
@@ -254,11 +293,7 @@ class Pipeline:
                 continue
             if not (call.nature or call.details or call.units):
                 self._track(call.key, self._fill(call))
-            elif (
-                call.kind == "medical"
-                and call.nature not in CARDS.values()
-                and "nature" not in call.corrected
-            ):
+            elif call.lacks_card:
                 self._track(call.key, self._choose_card(call))
 
     async def _choose_card(self, call: Call) -> None:
@@ -371,6 +406,8 @@ class Pipeline:
         """Fill gaps from the transcript's own words."""
         if "severity" not in call.corrected and is_medical(call.kind):
             call.severity = severity_from_words(call.transcript) or call.severity
+        if "mutual_aid" not in call.corrected:
+            call.mutual_aid = says_mutual_aid(call.transcript)
         if "age" not in call.corrected and is_medical(call.kind):
             call.age = age_from_words(call.transcript) or call.age
         if not call.address and not {"address", "point"} & call.corrected.keys():
@@ -471,21 +508,16 @@ class Pipeline:
         """Place the call on the map and work out the risk to home."""
         if "point" not in call.corrected:
             call.latitude = call.longitude = None
-            known = self.book(call).at(call.address)
-            if known and known.by_hand:
-                call.latitude, call.longitude = known.point or (None, None)
-            elif call.address and self.settings.look_up_addresses:
+            point = self._listed_point(self.book(call), call.address)
+            if point is None and call.address and self.settings.look_up_addresses:
                 try:
                     point = await self.places.find(
                         full_address(call.address, self.settings.area)
                     )
                 except PlaceError as err:
                     _LOGGER.warning("Address lookup failed: %s", err)
-                    point = None
-                if point is None and known:
-                    point = known.point
-                if point is not None:
-                    call.latitude, call.longitude = point
+            if point is not None:
+                call.latitude, call.longitude = point
         await self._assess(call)
 
     async def _assess(self, call: Call) -> None:
@@ -546,7 +578,7 @@ class Pipeline:
             else:
                 call.corrected.setdefault("point", [call.latitude, call.longitude])
                 call.latitude, call.longitude = changes["point"]
-        if changes.keys() - {"severity", "age", "checked"}:
+        if changes.keys() - {"severity", "age", "mutual_aid", "aid_to", "checked"}:
             await self.locate(call)
             self._link_repeat(call)
         self.store.save(call)
@@ -621,11 +653,13 @@ def _alert_text(call: Call, gaps: dict[str, Any] | None) -> tuple[str, str]:
         nature = f"NEAR HOME: {nature}"
     heard = f'(heard as "{call.address_heard}")' if call.address_heard else ""
     level = f"Severity: {call.severity}" if is_medical(call.kind) else ""
+    aid = f"Mutual aid to {call.aid_to}" if call.aid_to else "Mutual aid"
     lines = [
         call.business,
         call.address,
         heard,
         level if call.severity else "",
+        aid if call.mutual_aid else "",
         call.details or call.transcript,
     ]
     if call.risk in ("high", "watch"):

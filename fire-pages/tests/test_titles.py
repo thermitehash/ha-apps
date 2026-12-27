@@ -57,6 +57,7 @@ def test_age_from_typing(typed: str, age: str | None) -> None:
         ("medical", "Falls", "", "Falls"),
         ("medical", "", "83", "83 yo, Medical call"),
         ("medical", "", "", "Medical call"),
+        ("medical", "Weak, 83 year old", "83", "83 yo, Medical call"),
         ("lift_assist", "Lift assist", "83", "Lift assist"),
         ("grass_fire", "Field fire", "", "Field fire"),
     ],

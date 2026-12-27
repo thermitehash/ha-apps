@@ -74,6 +74,10 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: docker build -t fire-pages:test .
+      - name: Can read the address list's files
+        run: >-
+          docker run --rm --entrypoint python3 fire-pages:test -c
+          "import sqlite3, pyarrow, pyarrow.parquet; assert pyarrow.Codec.is_available('zstd')"
       - name: Starts, answers on 8099, stops on SIGTERM
         run: |
           set -euo pipefail

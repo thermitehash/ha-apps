@@ -209,6 +209,7 @@ class PagesWeb:
                 "calls": [self._view(c) for c in calls],
                 "gaps": missing_pages(calls),
                 "missing": missing,
+                "departments": self.pipeline.departments(),
                 "rules": self.pipeline.rules.as_json(),
                 "home": await self.pipeline.read_home(),
                 "phones": len(settings.notify),
@@ -373,6 +374,8 @@ def _answers(body: dict[str, Any]) -> dict[str, Any]:
         if age is None:
             raise SourceError("Type the age as a number, or such as 6 months.")
         changes["age"] = age
+    if "mutual_aid" in body:
+        changes |= _mutual_aid(body)
     if "severity" in body:
         if body["severity"] not in ("", *SEVERITIES):
             raise SourceError("Choose a severity.")
@@ -387,6 +390,20 @@ def _answers(body: dict[str, Any]) -> dict[str, Any]:
             raise SourceError("Bad request")
         changes["checked"] = asked
     return changes
+
+
+def _mutual_aid(body: dict[str, Any]) -> dict[str, Any]:
+    """Check the box and the department; without the box there is none."""
+    name = body.get("aid_to", "")
+    if not isinstance(body["mutual_aid"], bool) or not isinstance(name, str):
+        raise SourceError("Bad request")
+    name = " ".join(name.split())
+    if len(name) > 100:
+        raise SourceError("That department name is too long.")
+    return {
+        "mutual_aid": body["mutual_aid"],
+        "aid_to": name if body["mutual_aid"] else "",
+    }
 
 
 def _point(value: Any) -> list[float] | None:

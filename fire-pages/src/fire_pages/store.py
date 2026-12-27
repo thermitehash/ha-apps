@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 from typing import Any
 
-from .calls import age_label
+from .calls import CARDS, age_label
 
 _LOGGER = logging.getLogger(__name__)
 KEY = re.compile(r"^[0-9A-Za-z_-]{1,64}$")
@@ -46,6 +46,9 @@ class Call:
     address_sure: bool = False
     # What was heard, when the road was matched to a real one nearby.
     address_heard: str = ""
+    # Helping another department, and which one when known.
+    mutual_aid: bool = False
+    aid_to: str = ""
     cross_streets: str = ""
     units: str = ""
     details: str = ""
@@ -64,10 +67,20 @@ class Call:
     checked: list[str] = field(default_factory=list)
 
     @property
+    def lacks_card(self) -> bool:
+        """Whether a medical call has no MPDS card, nor words set by hand."""
+        return (
+            self.kind == "medical"
+            and self.nature not in CARDS.values()
+            and not (self.nature and "nature" in self.corrected)
+        )
+
+    @property
     def title(self) -> str:
         """Age and MPDS card for a medical call, else the nature."""
         if self.kind == "medical":
-            parts = (age_label(self.age), self.nature or "Medical call")
+            nature = "" if self.lacks_card else self.nature
+            parts = (age_label(self.age), nature or "Medical call")
             return ", ".join(filter(None, parts))
         return self.nature
 

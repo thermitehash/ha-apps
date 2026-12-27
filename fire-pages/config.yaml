@@ -1,6 +1,6 @@
 # https://developers.home-assistant.io/docs/apps/configuration
 name: Fire Pages
-version: "0.6.0"
+version: "0.7.0"
 slug: fire_pages
 description: >-
   Turns fire department page recordings into call details with a map link,
@@ -25,6 +25,7 @@ options:
   speech_entity: ""
   ai_entity: ""
   notify: []
+  departments: []
   look_up_addresses: true
   keep_audio_days: 30
   log_level: info
@@ -35,6 +36,8 @@ schema:
   ai_entity: "match(^(ai_task\\.[a-z0-9_]+)?$)"
   notify:
     - "match(^notify\\.[a-z0-9_]+$)"
+  departments:
+    - str
   look_up_addresses: bool
   keep_audio_days: int(1,365)
   log_level: list(debug|info|warning|error)
