@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import replace
 from datetime import datetime, timedelta
 import os
@@ -192,6 +193,14 @@ async def test_card(  # noqa: PLR0915 - one walk through the card's states
         text = await card.inner_text()
         assert "83" not in text and "unresponsive" not in text
         await shoot("card-plain")
+
+        # Without a level the card says so, and has no color of its own.
+        store.save(dataclasses.replace(call, severity="No EMD"))
+        await show("{}")
+        await card.get_by_text("No EMD", exact=True).wait_for()
+        assert await card.locator(".band.now.none").count() == 1
+        await shoot("card-no-emd")
+        store.save(call)
 
         # An old call loses its color and its timer.
         for key in ("a", "b"):

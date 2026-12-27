@@ -239,3 +239,11 @@
 7. **Word times are worked out from the recording's pauses.** The speech service
    gives none, and a model that does needs far more memory than the app may
    take. Playing starts 1.5 seconds early to make up for what is left.
+
+## 0.16.0
+
+1. **"No EMD" is a box, not a seventh level**, so the bar keeps its width on a
+   phone and the levels stay the ones dispatchers use.
+2. **"No code" doesn't tick it**, because on a medical page that can be about
+   resuscitation.
+3. **Alerts don't mention it.** They still name a level when there is one.

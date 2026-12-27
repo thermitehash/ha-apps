@@ -20,7 +20,7 @@ from .roads import SIDES, is_road_type, sound, split_road, town_name
 # Said on every page, so they are no reason for doubt.
 SET_WORDS = frozenset(
     {"ems", "call", "called", "for", "from", "first", "page", "fire", "medic"}
-    | {"response", *(level.lower() for level in SEVERITIES)}
+    | {"response", "emd", "coded", "uncoded", *(level.lower() for level in SEVERITIES)}
 )
 _QUOTED = re.compile(
     r"(?<!\w)(?:'(.+?)'|\"(.+?)\""

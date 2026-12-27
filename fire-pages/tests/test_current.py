@@ -60,6 +60,22 @@ def test_a_repeat_keeps_the_call_and_its_start() -> None:
     assert "83" not in str(hidden)
 
 
+def test_a_repeat_brings_the_level() -> None:
+    """A page without EMD may be followed by one with a level, not by none."""
+    first = made("a", kind="medical", severity="No EMD")
+    again = made("b", "2026-01-02T09:12:00", repeat_of="a", kind="medical")
+    for level, shown in (("Delta", "Delta"), ("", "No EMD")):
+        again.severity = level
+        current = current_call([again, first])
+        assert current is not None
+        assert current.merged().severity == shown
+    first.corrected = {"severity": ""}
+    again.severity = "Delta"
+    current = current_call([again, first])
+    assert current is not None
+    assert current.merged().severity == "No EMD"
+
+
 def test_the_newest_call_shows() -> None:
     old = made("a", address="12 Example Street")
     # The same address again without being a repeat is a call of its own.

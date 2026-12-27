@@ -327,7 +327,8 @@ class FirePagesCard extends HTMLElement {
     const { call, recent, reading } = this._data;
     if (!call) return [note(trouble || (reading ? "A page is being read…" : "No calls yet."))];
     const started = new Date(call.started);
-    const level = call.level ? call.level.toLowerCase().replace(" ", "-") : "none";
+    // "No EMD" is said in words only.
+    const level = call.level && call.level !== "No EMD" ? call.level.toLowerCase().replace(" ", "-") : "none";
     const parts = [el("div", { className: `band ${recent ? "now" : ""} ${level}` },
       el("div", { className: "top" },
         el("span", { textContent: recent ? `Paged ${clock(started)}`

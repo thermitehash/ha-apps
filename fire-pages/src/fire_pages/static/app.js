@@ -181,7 +181,7 @@ function card(call) {
   const level = boot.kinds[call.kind].group === "Medical" ? call.severity : call.alarm_type;
   const corrected = Object.keys(call.corrected).length > 0;
   return el("article", { id: `call-${call.key}`,
-    className: level ? `card severe ${levelClass(level)}` : "card" },
+    className: level && level !== boot.no_emd ? `card severe ${levelClass(level)}` : "card" },
     el("div", { className: "band" },
       el("div", { className: "muted" },
         el("span", { textContent: when(call.paged_at) + pageNumber(call) }),
@@ -264,27 +264,33 @@ function aidChoice(call, changed) {
 
 const levelClass = (level) => level.toLowerCase().replace(" ", "-");
 
-/** All levels in one row. Tapping the chosen one again clears it. */
-function levelBar(call, name, legend, values) {
+/** All levels in one row, and `none` as a box below. Tapping the chosen one again clears it. */
+function levelBar(call, name, legend, values, none) {
   let chosen = call[name];
-  const bar = el("div", { className: "levels" }, ...values.map((value) => {
-    const input = el("input", { type: "radio", name, value, checked: value === chosen });
+  const choice = (type, value) => {
+    const input = el("input", { type, name, value, checked: value === chosen });
     input.onclick = () => {
       // The form's own state may have changed since, from a kept draft.
       chosen = input.dataset.was === "1" ? "" : value;
-      input.checked = Boolean(chosen);
+      // A box and the levels don't clear each other by themselves.
+      for (const other of inputs) other.checked = other.value === chosen;
       remember();
       input.dispatchEvent(new Event("input", { bubbles: true }));
     };
-    return el("label", { className: `level ${levelClass(value)}` }, input,
-      el("span", { textContent: value }));
-  }));
+    return input;
+  };
+  const inputs = values.map((value) => choice("radio", value));
+  const bar = el("div", { className: "levels" }, ...inputs.map((input) =>
+    el("label", { className: `level ${levelClass(input.value)}` }, input,
+      el("span", { textContent: input.value }))));
+  if (none) inputs.push(choice("checkbox", none.value));
   const remember = () => {
-    for (const input of bar.querySelectorAll("input")) input.dataset.was = input.checked ? "1" : "";
+    for (const input of inputs) input.dataset.was = input.checked ? "1" : "";
   };
   remember();
   bar.addEventListener("restored", remember);
-  return el("fieldset", {}, el("legend", { textContent: legend }), bar);
+  return el("fieldset", {}, el("legend", { textContent: legend }), bar,
+    none && el("label", { className: "check" }, inputs.at(-1), none.label));
 }
 
 function correctPage(call) {
@@ -300,7 +306,8 @@ function correctPage(call) {
     .map(([value, { label: textContent }]) => el("option", { value, textContent })));
   kind.value = call.kind;
   const bars = {
-    severity: levelBar(call, "severity", "Severity", boot.severities),
+    severity: levelBar(call, "severity", "Severity", boot.severities,
+      { value: boot.no_emd, label: "Uncoded / No EMD" }),
     alarm_type: levelBar(call, "alarm_type", "Type", boot.alarm_types),
   };
   // A medical call's nature is an MPDS card. The list writes into the text field.

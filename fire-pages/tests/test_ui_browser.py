@@ -830,3 +830,68 @@ async def test_look_up_address(  # noqa: PLR0915 - one walk over every answer
         assert rig.pipeline.needs(saved) == []
         assert not rig.fake.pushes
         await browser.close()
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+async def test_no_emd(rig: Rig, scheme: str) -> None:
+    """One box under the levels: it and the levels clear each other."""
+    store = rig.pipeline.store
+    store.save(
+        Call(
+            STAMP,
+            "2026-01-02T15:30:45",
+            "test",
+            status="done",
+            kind="medical",
+            nature="Falls",
+            severity="Alpha",
+            address="",
+            corrected={"point": [None, None]},
+            latitude=40.0,
+            longitude=-89.0,
+        )
+    )
+    async with playwright.async_playwright() as p:
+        browser = await p.chromium.launch(
+            executable_path=os.environ.get("FIRE_PAGES_CHROMIUM")
+        )
+        page = await browser.new_page(
+            viewport={"width": 390, "height": 844},
+            color_scheme=scheme,
+            device_scale_factor=2,
+        )
+        page.set_default_timeout(8000)
+
+        async def shoot(name: str) -> None:
+            assert await page.evaluate("document.body.scrollWidth <= innerWidth")
+            if SHOTS:
+                await page.screenshot(path=f"{SHOTS}/{name}-{scheme}.png")
+
+        await page.goto(f"{rig.client.make_url('/')}#correct-{STAMP}")
+        box = page.get_by_label("Uncoded / No EMD")
+        alpha = page.get_by_label("Alpha", exact=True)
+        await alpha.wait_for()
+        assert not await box.is_checked()
+        await box.click()
+        assert (await box.is_checked(), await alpha.is_checked()) == (True, False)
+        await alpha.click()
+        assert (await box.is_checked(), await alpha.is_checked()) == (False, True)
+        await box.click()
+        await box.click()
+        assert not await box.is_checked()
+        await box.click()
+        await page.reload()  # what was ticked is kept
+        await page.get_by_text("It isn't saved yet").wait_for()
+        assert (await box.is_checked(), await alpha.is_checked()) == (True, False)
+        await box.scroll_into_view_if_needed()
+        await shoot("no-emd")
+        await page.get_by_role("button", name="Save", exact=True).click()
+        card = page.locator(f"#call-{STAMP}")
+        await card.get_by_text("No EMD", exact=True).wait_for()
+        # The call stays in neutral colors.
+        assert await card.get_attribute("class") == "card"
+        await shoot("no-emd-card")
+        saved = store.get(STAMP)
+        assert saved is not None
+        assert saved.severity == "No EMD"
+        await browser.close()

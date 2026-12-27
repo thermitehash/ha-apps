@@ -23,7 +23,15 @@ from typing import Any
 
 from aiohttp import web
 
-from .calls import ALARM_TYPES, CARDS, GROUPS, KINDS, SEVERITIES, age_from_typing
+from .calls import (
+    ALARM_TYPES,
+    CARDS,
+    GROUPS,
+    KINDS,
+    NO_EMD,
+    SEVERITIES,
+    age_from_typing,
+)
 from .current import current_call
 from .ha import HomeAssistantError
 from .help import NEEDS
@@ -200,6 +208,7 @@ class PagesWeb:
             "csrf": self.token,
             "groups": GROUPS,
             "severities": SEVERITIES,
+            "no_emd": NO_EMD,
             "alarm_types": ALARM_TYPES,
             "needs": NEEDS,
             "cards": [[number, name] for number, name in CARDS.items()],
@@ -540,7 +549,7 @@ def _answers(body: dict[str, Any]) -> dict[str, Any]:
     if "mutual_aid" in body:
         changes |= _mutual_aid(body)
     if "severity" in body:
-        if body["severity"] not in ("", *SEVERITIES):
+        if body["severity"] not in ("", NO_EMD, *SEVERITIES):
             raise SourceError("Choose a severity.")
         changes["severity"] = body["severity"]
     if "alarm_type" in body:

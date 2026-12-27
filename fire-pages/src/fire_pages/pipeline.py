@@ -1040,7 +1040,7 @@ def _alert_text(
     if call.risk == "high":
         nature = f"NEAR HOME: {nature}"
     heard = f'(heard as "{call.address_heard}")' if call.address_heard else ""
-    level = f"Severity: {call.severity}" if call.severity else ""
+    level = f"Severity: {call.severity}" if call.severity in SEVERITIES else ""
     if not is_medical(call.kind):
         level = f"Type: {call.alarm_type}" if call.alarm_type else ""
     aid = f"Mutual aid to {call.aid_to}" if call.aid_to else "Mutual aid"

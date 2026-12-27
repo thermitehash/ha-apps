@@ -29,6 +29,12 @@ PATH = f"/api/calls/{STAMP}/correct"
         ("Charlie response, correction, Delta response", ""),
         ("caller is Charlie, 12 Echo Lane", ""),
         ("EMS call for Example Fire", ""),
+        ("Medical call, no EMD, 12 Example Street", "No EMD"),
+        ("This one is uncoded.", "No EMD"),
+        ("Not EMD'd at this time", "No EMD"),
+        ("No E.M.D. on this", "No EMD"),
+        ("No EMD yet, now a Delta response", "Delta"),
+        ("No EMS on scene. No code.", ""),
     ],
 )
 def test_severity_only_as_said(said: str, level: str) -> None:
@@ -95,6 +101,8 @@ async def test_medical_severity(rig: Rig) -> None:
     assert (call["severity"], call["corrected"]) == ("Delta", {"severity": "Bravo"})
     assert len(rig.fake.lookups) == lookups
     assert (await rig.post(PATH, json={"severity": "Zulu"}))[0] == 400
+    _, call = await rig.post(PATH, json={"severity": "No EMD"})
+    assert (call["severity"], call["needs"]) == ("No EMD", [])
 
 
 @needs_ffmpeg
