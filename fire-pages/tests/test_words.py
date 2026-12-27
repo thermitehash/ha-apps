@@ -337,3 +337,20 @@ async def test_older_calls(rig: Rig) -> None:
         "/api/misheard/remove", json={"heard": "smyth", "meant": "Smith"}
     )
     assert len(body["misheard"]) == 1
+
+
+async def test_a_road_keeps_its_type(rig: Rig, ha: FakeHA) -> None:
+    ha.roads = ["Smith Road"]
+    await rig.pipeline.roads.refresh((40.0, -89.0))
+    rig.pipeline.store.save(
+        Call(
+            "road",
+            "2026-01-02T15:30:45",
+            "test",
+            status="done",
+            transcript="At 9 Smythe Rd. now, or Smythe.",
+            unsure="'Smythe Rd.' and 'Smythe' unclear.",
+        )
+    )
+    found = [w for w in await words(rig, "road") if w["state"]]
+    assert [w["options"] for w in found] == [["Smith Rd."], ["Smith"]]

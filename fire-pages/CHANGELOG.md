@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.1
+
+- A suggested road name keeps the "Rd." or "Street" after it.
+
 ## 0.14.0
 
 **Fix a transcript one word at a time, and the app learns from it.**
