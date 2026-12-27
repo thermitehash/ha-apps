@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.0
+
+**Calls by time of day and day of the week.**
+
+- **History** has two new graphs. A repeat page counts once, with its first
+  page, and a note says when there are too few calls to show a pattern.
+- **Calls** filters the map and every graph by medical calls, by type (Still,
+  Supervisory, First Alarm, or none set) or by kind.
+
 ## 0.8.0
 
 **Calls colored by severity, and quicker corrections.**

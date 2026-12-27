@@ -23,7 +23,8 @@ turns the page recording into readable call details in Home Assistant.
   is always **unknown**, never "no risk".
 - **Misheard road names** are matched by sound to real roads near your home.
   You see both what was heard and what it became.
-- **History**: heat map, and kinds of call by month.
+- **History**: heat map, and calls by time of day, day of the week and month,
+  for all calls or one type.
 - **Listen again** for 7 days, or as long as you choose, and **correct** anything; the map, trends and
   risk use your corrections.
 

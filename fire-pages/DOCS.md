@@ -76,6 +76,13 @@ number, is shown inside the first call, and
 History counts them once. Repeats still alert, marked **Repeat page**. If the
 app got it wrong, use **Correct** and change **This page is**.
 
+## History
+
+**History** shows where calls were and graphs them by time of day, day of the
+week and month. **Period** and **Calls** apply to the map and every graph;
+**Calls** picks medical calls, a type or a kind. Tap a bar for its numbers.
+Times are your department's local time.
+
 ## Recordings
 
 **Settings** in the app shows how many recordings are kept and the space they

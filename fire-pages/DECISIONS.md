@@ -136,3 +136,11 @@
    use, because the Configuration tab can't show live values. It starts at 7
    for everyone. If the saved number can't be read, nothing is deleted for a
    year rather than too early.
+
+## 0.9.0
+
+1. **One filter for the map and all graphs**, so they always show the same
+   calls. The bars stay split by kind, in the same colors as before.
+2. **Hours and days are the department's own time**, as the page gave them, not
+   the time zone of the phone or browser.
+3. **Under 20 calls, History says a pattern may be chance.**
