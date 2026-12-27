@@ -94,12 +94,18 @@ severity or type and a timer. After that it is plain and says how long ago the
 call was. A repeat page adds a line and never restarts the timer. Tap the
 address or the map for Google Maps. The card's editor has:
 
-- **Show the map**, with **Map zoom** from the street (17) to the whole area (10)
+- **Show the map**, with **Auto zoom** to fit both your home and the call, or
+  **Map zoom** from the street (17) to the whole area (10)
 - **Show a timer counting up**
 - **Hide patient details**, for a screen others can see. It hides the age,
   complaint and details; the address stays.
+- **Fill the screen**, for a wall screen. Use it as the only card in a view of
+  type **Panel**. The text is larger and shrinks to fit long details, so nothing
+  scrolls, and a tap opens nothing. Between calls it shows the last call and how
+  long ago it was.
 
-Only Home Assistant administrators see calls on the card, as with the app itself.
+Everyone signed in to Home Assistant sees calls on the card. The app itself, with
+recordings, corrections and settings, is for administrators.
 
 To show the card only after a call, open its **Visibility** tab and add the
 condition **Entity state**: `binary_sensor.fire_pages_recent_call` is **On**. It

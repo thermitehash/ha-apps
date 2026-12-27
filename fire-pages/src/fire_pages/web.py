@@ -1,8 +1,11 @@
 """Ingress web page and JSON API.
 
 Only the Supervisor's ingress proxy (172.30.32.2) may connect, unless the
-allow list says otherwise (tests, local development). Every write needs the
-per-start CSRF token the page is served with.
+allow list says otherwise (tests, local development). The proxy names the Home
+Assistant user in headers a browser can't set. Administrators may do everything; every
+other user may only read the latest call, for the dashboard card; a request that
+names nobody gets nothing. Every write needs the per-start CSRF token the page
+is served with.
 """
 
 from __future__ import annotations
@@ -41,6 +44,9 @@ from .tools import read_screenshot
 _LOGGER = logging.getLogger(__name__)
 
 INGRESS_PROXY = "172.30.32.2"
+USER_HEADER = "X-Remote-User-Id"
+GROUPS_HEADER = "X-Remote-User-Groups"
+ADMIN_GROUP = "system-admin"
 STATIC_DIR = Path(__file__).parent / "static"
 ALLOW_KEY: web.AppKey[frozenset[str]] = web.AppKey("allow", frozenset)
 MAX_UPLOAD = 15 * 1024 * 1024
@@ -58,6 +64,17 @@ def ftr_source(page: FtrPage) -> FtrLinkSource:
 def is_old(page: FtrPage) -> bool:
     """Whether a page from the History list is too old to alert for."""
     return page.listed and datetime.now() - page.paged_at > NEWS
+
+
+def may(request: web.Request) -> bool:
+    """Whether the user the ingress proxy names may do this."""
+    if "*" in request.app[ALLOW_KEY]:
+        return True  # Tests and local development, without the proxy.
+    if not request.headers.get(USER_HEADER):
+        return False
+    if ADMIN_GROUP in request.headers.get(GROUPS_HEADER, "").split(","):
+        return True
+    return request.method == "GET" and request.path == "/api/current"
 
 
 class PagesWeb:
@@ -150,6 +167,10 @@ class PagesWeb:
         if "*" not in allow and request.remote not in allow:
             _LOGGER.warning("Refused request from %s (not ingress)", request.remote)
             raise web.HTTPForbidden(text="Open Fire Pages from Home Assistant")
+        if not may(request):
+            raise web.HTTPForbidden(
+                text="Only Home Assistant administrators can open Fire Pages."
+            )
         if request.method == "POST" and request.headers.get("X-CSRF") != self.token:
             raise web.HTTPForbidden(text="Reload the page and try again")
         key = request.match_info.get("key")
@@ -323,6 +344,7 @@ class PagesWeb:
     async def api_current(self, request: web.Request) -> web.Response:
         """Return the latest call, for the dashboard card."""
         now = datetime.now().astimezone()
+        patient = request.query.get("patient") == "1"
         calls = self.pipeline.store.all()
         current = current_call(calls)
         minutes = self.pipeline.prefs.now.recent_minutes
@@ -338,8 +360,7 @@ class PagesWeb:
                 "now": now.isoformat(),
                 "reading": reading,
                 "recent": current is not None and current.recent(minutes, now),
-                "call": current
-                and current.view(patient=request.query.get("patient") == "1"),
+                "call": current and current.view(patient=patient),
             },
             headers={"Cache-Control": "no-store"},
         )

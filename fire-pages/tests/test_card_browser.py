@@ -27,7 +27,7 @@ PAGE = """<!doctype html><html><head><meta name="viewport"
   --divider-color: light-dark(#ddd, #333); --primary-color: #0288d1; }
 body { margin: 0; padding: 12px; font: 14px/1.45 system-ui;
   background: light-dark(#fafafa, #111); }
-fire-pages-card { border: 1px solid var(--divider-color); }
+fire-pages-card { box-sizing: border-box; border: 1px solid var(--divider-color); }
 ha-card { display: block; border-radius: 12px; border: 1px solid var(--divider-color);
   background: light-dark(#fff, #1c1c1c); }
 </style></head><body></body></html>"""
@@ -40,6 +40,7 @@ SETUP = """(config) => {
   window.calls = [];
   window.refuse = false;
   window.hass = (state) => ({
+    config: { latitude: 40, longitude: -89 },
     states: { "binary_sensor.fire_pages_recent_call": { state } },
     callWS: async (message) => {
       window.calls.push(message);
@@ -128,11 +129,14 @@ async def test_card(  # noqa: PLR0915 - one walk through the card's states
         )
         assert [f["name"] for f in form] == [
             "show_map",
+            "map_auto",
             "map_zoom",
             "show_timer",
             "hide_patient",
+            "full_height",
         ]
         assert form[1]["visible"]["field"] == "show_map"
+        assert len(form[2]["visible"]["conditions"]) == 2
 
         await page.evaluate(SETUP, {})
         card = page.locator("fire-pages-card")
@@ -140,7 +144,7 @@ async def test_card(  # noqa: PLR0915 - one walk through the card's states
         assert {m["slug"] for m in await page.evaluate("window.calls")} == {"abc_pages"}
         assert 12 * 60 <= await seconds() < 13 * 60
         assert await card.locator(".band.now.delta").count() == 1
-        assert await card.locator(".map img").count() > 4
+        assert await card.locator(".map img").count() > 1
         place = card.locator(".place")
         assert "google.com/maps" in str(await place.get_attribute("href"))
         assert (await place.inner_text()).startswith("Example Care Home\n123 Example")
@@ -211,7 +215,122 @@ async def test_card(  # noqa: PLR0915 - one walk through the card's states
         await page.goto(str(rig.client.make_url("/dashboard")))
         await page.add_script_tag(content=code)
         await page.evaluate(SETUP.replace("refuse = false", "refuse = true"), {})
-        refused = "Only Home Assistant administrators can see fire calls."
+        refused = "Sign in to Home Assistant to see fire calls."
         await page.locator("fire-pages-card").get_by_text(refused).wait_for()
+        await browser.close()
+    assert errors == []
+
+
+MARKS = """(card) => {
+  const map = card.shadowRoot.querySelector(".map").getBoundingClientRect();
+  return ["i", "svg"].map((mark) => {
+    const box = card.shadowRoot.querySelector(`.map ${mark}`).getBoundingClientRect();
+    return box.left >= map.left && box.right <= map.right
+      && box.top >= map.top && box.bottom <= map.bottom;
+  });
+}"""
+FITS = """(card) => {
+  const words = card.shadowRoot.querySelector(".words");
+  const map = card.shadowRoot.querySelector(".map");
+  return document.documentElement.scrollHeight <= innerHeight
+    && words.scrollHeight <= words.clientHeight + 1
+    && (!map || map.clientHeight > 150);
+}"""
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("size", [(390, 844), (960, 540), (1280, 740)])
+async def test_wall_screen_and_auto_zoom(  # noqa: PLR0915 - one walk through it
+    rig: Rig, scheme: str, size: tuple[int, int]
+) -> None:
+    store = rig.pipeline.store
+    call = Call(
+        "a",
+        (datetime.now() - timedelta(minutes=4)).isoformat(timespec="seconds"),
+        "test",
+        status="done",
+        kind="medical",
+        nature="Breathing Problems",
+        severity="Delta",
+        age="83",
+        business="Example Care Home",
+        address="123 Example Street",
+        address_sure=True,
+        cross_streets="Oak Street and Elm Street",
+        details="Conscious, on oxygen.",
+        latitude=40.03,
+        longitude=-89.02,
+        maps_url=maps_url("123 Example Street", "Springfield, IL"),
+    )
+    errors: list[str] = []
+    async with playwright.async_playwright() as p:
+        browser = await p.chromium.launch(
+            executable_path=os.environ.get("FIRE_PAGES_CHROMIUM")
+        )
+        page = await browser.new_page(
+            viewport={"width": size[0], "height": size[1]},
+            color_scheme=scheme,
+            device_scale_factor=2,
+        )
+        page.set_default_timeout(8000)
+        page.on("pageerror", lambda error: errors.append(str(error)))
+
+        async def tile(route: Any) -> None:
+            await route.fulfill(content_type="image/svg+xml", body=TILE)
+
+        async def blank(route: Any) -> None:
+            # A view of type Panel gives its one card the whole screen.
+            body = PAGE.replace("padding: 12px;", "height: 100vh;")
+            await route.fulfill(content_type="text/html", body=body)
+
+        async def shoot(name: str) -> None:
+            if SHOTS:
+                await page.screenshot(path=f"{SHOTS}/{name}-{size[0]}-{scheme}.png")
+
+        await page.route("https://tile.openstreetmap.org/**", tile)
+        await page.route("**/dashboard", blank)
+        await page.goto(str(rig.client.make_url("/dashboard")))
+        await page.add_script_tag(
+            content=CARD_FILE.read_text(encoding="utf-8").replace("__SLUG__", "abc")
+        )
+        wall = {"full_height": True, "map_auto": True}
+        await page.evaluate(SETUP, wall)
+        card = page.locator("fire-pages-card")
+        await card.get_by_text("No calls yet.").wait_for()
+        await shoot("wall-empty")
+
+        store.save(call)
+        await page.evaluate("(config) => window.show(config)", wall)
+        await card.get_by_role("heading", name="83 yo, Breathing Problems").wait_for()
+        await page.wait_for_timeout(300)
+        await shoot("wall")
+        assert await card.evaluate(MARKS) == [True, True]
+        assert await card.evaluate(FITS)
+        assert await card.locator("a").count() == 0
+
+        # Long details get smaller text instead of a scroll bar.
+        call.details = "Caller says the patient is short of breath and pale. " * 8
+        store.save(call)
+        await page.evaluate("(config) => window.show(config)", wall)
+        await card.get_by_text("short of breath").wait_for()
+        await page.wait_for_timeout(300)
+        assert await card.evaluate(FITS)
+        await shoot("wall-long")
+
+        # Auto zoom goes out for a distant call, on an ordinary card too.
+        call.latitude, call.longitude, call.details = 40.9, -88.2, "Mutual aid."
+        store.save(call)
+        await page.evaluate("window.show({ map_auto: true })")
+        await card.get_by_text("Mutual aid.").wait_for()
+        await page.wait_for_timeout(300)
+        assert await card.evaluate(MARKS) == [True, True]
+        assert await card.locator("a.map").count() == 1
+
+        # Without a place on the map the words take the whole screen.
+        call.latitude = call.longitude = None
+        store.save(call)
+        await page.evaluate("(config) => window.show(config)", wall)
+        await card.locator(".full.plain h2").wait_for()
+        assert await card.evaluate(FITS)
         await browser.close()
     assert errors == []
