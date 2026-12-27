@@ -92,9 +92,9 @@ Assistant app once. Nothing is put on a dashboard for you.
 The card shows the latest call. While the call is recent it has the color of its
 severity or type and a timer. After that it is plain and says how long ago the
 call was. A repeat page adds a line and never restarts the timer. Tap the
-address or the map for Google Maps. The card's editor has three switches:
+address or the map for Google Maps. The card's editor has:
 
-- **Show the map**
+- **Show the map**, with **Map zoom** from the street (17) to the whole area (10)
 - **Show a timer counting up**
 - **Hide patient details**, for a screen others can see. It hides the age,
   complaint and details; the address stays.

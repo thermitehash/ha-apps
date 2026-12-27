@@ -126,7 +126,13 @@ async def test_card(  # noqa: PLR0915 - one walk through the card's states
         form = await page.evaluate(
             "customElements.get('fire-pages-card').getConfigForm().schema"
         )
-        assert [f["name"] for f in form] == ["show_map", "show_timer", "hide_patient"]
+        assert [f["name"] for f in form] == [
+            "show_map",
+            "map_zoom",
+            "show_timer",
+            "hide_patient",
+        ]
+        assert form[1]["visible"]["field"] == "show_map"
 
         await page.evaluate(SETUP, {})
         card = page.locator("fire-pages-card")
@@ -140,6 +146,14 @@ async def test_card(  # noqa: PLR0915 - one walk through the card's states
         assert (await place.inner_text()).startswith("Example Care Home\n123 Example")
         await page.wait_for_timeout(300)
         await shoot("card")
+
+        # The pin stays in the middle at every zoom; odd values are put right.
+        for zoom, used in ((12, 12), (17, 17), (99, 18), ("'x'", 15)):
+            await show(f"{{ map_zoom: {zoom} }}")
+            tile_url = f'.map img[src^="https://tile.openstreetmap.org/{used}/"]'
+            await card.locator(tile_url).first.wait_for()
+        await show("{}")
+        await card.locator(".timer").wait_for()
 
         # A second page of the same call adds a line and leaves the timer running.
         again = started + timedelta(minutes=9)

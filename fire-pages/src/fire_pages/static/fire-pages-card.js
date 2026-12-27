@@ -3,6 +3,7 @@
  *
  *   type: custom:fire-pages-card
  *   show_map: true
+ *   map_zoom: 15
  *   show_timer: true
  *   hide_patient: false
  *
@@ -13,8 +14,9 @@
 const SLUG = "__SLUG__";
 const SENSORS = ["sensor.fire_pages_last_call", "binary_sensor.fire_pages_recent_call"];
 const REFRESH = 30000;
-const ZOOM = 15;
-const DEFAULTS = { show_map: true, show_timer: true, hide_patient: false };
+// Map zoom: a whole area, up to single houses.
+const ZOOM = { min: 10, max: 18 };
+const DEFAULTS = { show_map: true, map_zoom: 15, show_timer: true, hide_patient: false };
 
 const STYLE = `
   :host { display: block; }
@@ -110,6 +112,8 @@ async function load(hass, patient, retry = true) {
 class FirePagesCard extends HTMLElement {
   setConfig(config) {
     this._config = { ...DEFAULTS, ...config };
+    const zoom = Math.round(Number(this._config.map_zoom)) || DEFAULTS.map_zoom;
+    this._config.map_zoom = Math.min(ZOOM.max, Math.max(ZOOM.min, zoom));
     if (!this.shadowRoot) {
       this.attachShadow({ mode: "open" }).append(
         el("style", { textContent: STYLE }), document.createElement("ha-card"));
@@ -146,14 +150,20 @@ class FirePagesCard extends HTMLElement {
   static getStubConfig() { return { ...DEFAULTS }; }
 
   static getConfigForm() {
-    const names = { show_map: "Show the map", show_timer: "Show a timer counting up",
+    const names = { show_map: "Show the map", map_zoom: "Map zoom", show_timer: "Show a timer counting up",
       hide_patient: "Hide patient details" };
     const help = {
+      map_zoom: "Higher is closer: 17 shows the street, 15 the neighborhood, 12 the town and 10 the whole area.",
       show_timer: "Counts from the first page while the call is recent. Without it, the card says how long ago the call was.",
       hide_patient: "For shared screens. Hides the age, complaint and details. The address stays.",
     };
     return {
-      schema: Object.keys(names).map((name) => ({ name, selector: { boolean: {} } })),
+      schema: Object.keys(names).map((name) => ({ name,
+        ...(name === "map_zoom" ? {
+          default: DEFAULTS.map_zoom,
+          visible: { field: "show_map", operator: "not_eq", value: false },
+          selector: { number: { ...ZOOM, step: 1, mode: "slider" } },
+        } : { selector: { boolean: {} } }) })),
       computeLabel: ({ name }) => names[name],
       computeHelper: ({ name }) => help[name],
     };
@@ -258,19 +268,20 @@ class FirePagesCard extends HTMLElement {
   }
 
   _map(call) {
-    const size = 2 ** ZOOM;
+    const zoom = this._config.map_zoom;
+    const size = 2 ** zoom;
     const lat = call.latitude * Math.PI / 180;
     const x = (call.longitude + 180) / 360 * size;
     const y = (1 - Math.asinh(Math.tan(lat)) / Math.PI) / 2 * size;
     const map = this._link(call, "map");
     map.setAttribute("aria-label", "Open the map");
-    for (let col = Math.floor(x) - 2; col <= Math.floor(x) + 2; col += 1) {
+    for (let col = Math.floor(x) - 3; col <= Math.floor(x) + 3; col += 1) {
       for (let row = Math.floor(y - 0.4); row <= Math.floor(y + 0.4); row += 1) {
         const tile = el("img", { alt: "", loading: "lazy",
           referrerPolicy: "strict-origin-when-cross-origin" });
         tile.style.left = `calc(50% + ${Math.round((col - x) * 256)}px)`;
         tile.style.top = `calc(50% + ${Math.round((row - y) * 256)}px)`;
-        tile.src = `https://tile.openstreetmap.org/${ZOOM}/${col}/${row}.png`;
+        tile.src = `https://tile.openstreetmap.org/${zoom}/${col}/${row}.png`;
         map.append(tile);
       }
     }
