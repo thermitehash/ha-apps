@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.2
+
+- A call card says nothing about home when there is no risk. The line stays for a
+  possible risk, and for a fire, gas or lines call that can't be placed or judged.
+
 ## 0.14.1
 
 - A suggested road name keeps the "Rd." or "Street" after it.

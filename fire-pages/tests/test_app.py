@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from fire_pages.calls import kind_from_words
+from fire_pages.calls import kind_from_words, risk_worth_showing
 from fire_pages.listener import Listener
 from fire_pages.pipeline import Settings, maps_url
 from fire_pages.roads import match_address
@@ -533,3 +533,20 @@ def test_first_alarm_rule_joins_saved_rules_once(tmp_path: Path) -> None:
     # Once removed by hand, it stays away.
     book.save(book.rules[1:])
     assert [rule.name for rule in RuleBook(path).rules] == ["Mine"]
+
+
+@pytest.mark.parametrize(
+    ("kind", "risk", "shown"),
+    [
+        ("grass_fire", "high", True),
+        ("structure_fire", "watch", True),
+        ("structure_fire", "none", False),
+        ("medical", "none", False),
+        # Can't be judged: said only when it could have been a risk.
+        ("grass_fire", "unknown", True),
+        ("unknown", "unknown", True),
+        ("medical", "unknown", False),
+    ],
+)
+def test_risk_on_the_card(kind: str, risk: str, *, shown: bool) -> None:
+    assert risk_worth_showing(kind, risk) is shown

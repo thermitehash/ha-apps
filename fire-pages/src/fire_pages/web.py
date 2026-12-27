@@ -23,7 +23,15 @@ from typing import Any
 
 from aiohttp import web
 
-from .calls import ALARM_TYPES, CARDS, GROUPS, KINDS, SEVERITIES, age_from_typing
+from .calls import (
+    ALARM_TYPES,
+    CARDS,
+    GROUPS,
+    KINDS,
+    SEVERITIES,
+    age_from_typing,
+    risk_worth_showing,
+)
 from .current import current_call
 from .ha import HomeAssistantError
 from .help import NEEDS
@@ -223,6 +231,7 @@ class PagesWeb:
             "room_label": call.room_label,
             "same_patient": [c.key for c in history.same_patient(call)],
             "title": call.title,
+            "show_risk": risk_worth_showing(call.kind, call.risk),
             "audio": self.pipeline.store.audio(call.key) is not None,
             "needs": self.pipeline.needs(call),
         }

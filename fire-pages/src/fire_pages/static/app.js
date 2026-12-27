@@ -189,7 +189,7 @@ function card(call) {
       textContent: `Heard "${call.address_heard}". Matched by sound to a road nearby.` }),
     repeatPatient(call),
     doubts(call),
-    done && el("p", { className: `risk ${call.risk}` }, risks[call.risk],
+    done && call.show_risk && el("p", { className: `risk ${call.risk}` }, risks[call.risk],
       el("span", { className: "muted", textContent: ` ${call.risk_reason}` })),
     (done || corrected) && list,
     call.error && el("p", { className: "error", textContent: call.error }),
