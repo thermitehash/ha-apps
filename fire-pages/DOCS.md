@@ -17,7 +17,6 @@ In the **Configuration** tab:
 | Phones to notify | Such as `notify.mobile_app_my_phone`. |
 | Departments you give mutual aid to | The list to choose from when a call is mutual aid. |
 | Look up addresses | Places calls on the map. Needed for the heat map, risk to home and road-name matching. |
-| Keep recordings for | 30 days by default. The call details stay. |
 
 Restart the app after a change. Then open **Alerts** and send a test at each
 level. For critical alerts on an iPhone, allow **Critical Alerts** for Home
@@ -76,6 +75,14 @@ address and kind of call within an hour, and no different room or apartment
 number, is shown inside the first call, and
 History counts them once. Repeats still alert, marked **Repeat page**. If the
 app got it wrong, use **Correct** and change **This page is**.
+
+## Recordings
+
+**Settings** in the app shows how many recordings are kept and the space they
+use, and sets how many days to keep them: 7 to start with. The days count from
+when the app got the recording. A call that still needs your help, or that
+failed, keeps its recording until that is settled. The call and its transcript
+always stay.
 
 ## Alerts
 

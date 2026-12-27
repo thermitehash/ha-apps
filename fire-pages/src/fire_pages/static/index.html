@@ -46,8 +46,8 @@
   .check input { width: 20px; height: 20px; min-height: 0; margin: 0; }
   fieldset { border: 0; padding: 0; margin: 0 0 10px; }
   legend { font-size: 14px; color: var(--muted); padding: 0; }
-  nav { display: flex; gap: 6px; margin: 0 0 14px; }
-  nav button { flex: 1; justify-content: center; padding: 8px; }
+  nav { display: flex; gap: 6px; font-size: 15px; margin: 0 0 14px; }
+  nav button { flex: auto; justify-content: center; padding: 8px 6px; }
   nav button[aria-current=page] { background: var(--text); color: var(--bg);
     border-color: var(--text); font-weight: 600; }
   .filters { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -152,6 +152,7 @@
     <button type="button" data-tab="calls" aria-current="page">Calls</button>
     <button type="button" data-tab="history">History</button>
     <button type="button" data-tab="rules">Alerts</button>
+    <button type="button" data-tab="settings">Settings</button>
   </nav>
   <div id="setup"></div>
   <section id="tab-calls">
@@ -206,6 +207,19 @@
         <tr><th>Vehicle fire</th><td>0.1 mi</td><td>0.5 mi</td></tr>
         <tr><th>Lines down</th><td>0.1 mi</td><td>0.25 mi</td></tr>
       </table></div>
+  </section>
+  <section id="tab-settings" hidden>
+    <form class="card" id="keep"><h2>Recordings</h2>
+      <p id="space"></p>
+      <label>Keep recordings for (days)
+        <input id="days" type="number" min="1" max="365" step="1" inputmode="numeric" required></label>
+      <p class="muted">The days count from when the app got the recording. Older ones are
+        deleted within the hour, but a call that still needs your help keeps its recording.
+        The call and its transcript always stay.</p>
+      <button class="primary">Save</button>
+      <p id="keep-said" role="status"></p></form>
+    <p class="muted">The department, phones and other options are on the app's Configuration
+      tab in Home Assistant.</p>
   </section>
   <p class="muted">Fire Pages __VERSION__</p>
 </main>

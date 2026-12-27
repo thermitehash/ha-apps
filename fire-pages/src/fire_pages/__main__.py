@@ -49,7 +49,6 @@ def settings_from(options: dict[str, Any]) -> Settings:
             name.strip() for name in options.get("departments") or () if name.strip()
         ),
         look_up_addresses=options.get("look_up_addresses") is not False,
-        keep_audio_days=int(options.get("keep_audio_days") or 30),
     )
 
 

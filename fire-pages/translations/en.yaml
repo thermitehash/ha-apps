@@ -32,9 +32,6 @@ configuration:
       downloaded once a month, or else with the US Census Bureau's free
       service. Only the address is sent. Needed for the heat map and risk to
       home.
-  keep_audio_days:
-    name: Keep recordings for (days)
-    description: Older recordings are deleted. The call details stay.
   log_level:
     name: Log level
     description: How much the app writes to its log. Call details are never logged.

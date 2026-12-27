@@ -28,6 +28,11 @@
   does the same after the last one. **‹ Calls** without saving keeps your place.
 - Going through calls with **Start** shows a bar on top with one segment per
   call, and fills it in as you finish each one.
+- Recordings are kept for 7 days instead of 30, counted from when the app got
+  them. A call that still needs your help keeps its recording until you're done.
+- The new **Settings** tab sets the number of days and shows how much space
+  recordings use. It replaces **Keep recordings for** on the Configuration tab,
+  and whatever was set there no longer counts.
 - **Use the address instead** saves and returns too.
 - **Check** no longer lists doubts about units or departments.
 

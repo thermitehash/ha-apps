@@ -24,7 +24,7 @@ turns the page recording into readable call details in Home Assistant.
 - **Misheard road names** are matched by sound to real roads near your home.
   You see both what was heard and what it became.
 - **History**: heat map, and kinds of call by month.
-- **Listen again** for 30 days, and **correct** anything; the map, trends and
+- **Listen again** for 7 days, or as long as you choose, and **correct** anything; the map, trends and
   risk use your corrections.
 
 Full documentation: the app's **Documentation** tab, or [`DOCS.md`](DOCS.md).

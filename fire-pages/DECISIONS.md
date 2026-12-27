@@ -20,7 +20,7 @@
 7. **Road names come from OpenStreetMap once a month**, with home rounded to
    two decimals. They download in the background so an alert never waits.
 8. **Corrections keep the machine's original** and never send a new alert.
-9. **Recordings stay out of backups**, so none outlives its 30 days there.
+9. **Recordings stay out of backups**, so none outlives its time there.
 10. **Audio sources are pluggable** (`AudioSource` in `sources.py`), ready
     for a radio receiver. None is built yet.
 11. **Leaflet and its heat layer are bundled** (THIRD_PARTY_NOTICES.md)
@@ -132,3 +132,7 @@
    it counts even if the page was taken for a medical call, and only words for
    giving mutual aid hold the critical alert back. It is an ordinary rule, so
    it can be changed or removed, and it is added once to rules saved earlier.
+6. **The days recordings are kept are set in the app**, beside the space they
+   use, because the Configuration tab can't show live values. It starts at 7
+   for everyone. If the saved number can't be read, nothing is deleted for a
+   year rather than too early.

@@ -182,6 +182,17 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         await page.get_by_text("Saved.").wait_for()
         assert rig.pipeline.rules.rules[0].name == "Mine"
 
+        await page.get_by_role("button", name="Settings").click()
+        await page.get_by_text("recording uses").wait_for()
+        days = page.get_by_label("Keep recordings for")
+        assert await days.input_value() == "7"
+        await days.fill("14")
+        await page.locator("#keep").get_by_role("button", name="Save").click()
+        await page.locator("#keep-said").get_by_text("Saved.").wait_for()
+        assert rig.pipeline.keep.days == 14
+        assert await page.evaluate(overflow) <= 0
+        await shoot(page, "settings")
+
         await page.get_by_role("button", name="Calls", exact=True).click()
         article = page.locator(f"#call-{STAMP}")
         await article.get_by_role("button", name="Correct").click()

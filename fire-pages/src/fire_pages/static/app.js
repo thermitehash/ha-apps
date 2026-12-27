@@ -17,7 +17,8 @@ const risks = {
   high: "Possible risk to home", watch: "Near home", none: "No risk to home seen",
   unknown: "Risk to home unknown",
 };
-let data = { calls: [], departments: [], gaps: {}, rules: [], home: null, missing: [] };
+let data = { calls: [], departments: [], gaps: {}, rules: [], home: null, missing: [],
+  recordings: { days: "", count: 0, bytes: 0, waiting: 0 } };
 let shown = "";
 let editing = null;
 
@@ -754,6 +755,29 @@ for (const [level, label] of [["critical", "Send critical test"], ["active", "Se
   $("tests").append(button);
 }
 
+/* Settings */
+
+function drawSpace() {
+  const { days, count, bytes, waiting } = data.recordings;
+  const size = bytes < 1e6 ? `${Math.ceil(bytes / 1000)} KB` : `${(bytes / 1e6).toFixed(1)} MB`;
+  $("space").textContent = !count ? "No recordings are kept right now."
+    : `${count} recording${count === 1 ? " uses" : "s use"} ${size}.`
+      + (waiting ? ` ${waiting} of them belong${waiting === 1 ? "s" : ""} to calls that need`
+        + " your help." : "");
+  if (document.activeElement !== $("days")) $("days").value = days;
+}
+
+$("days").oninput = () => { $("keep-said").textContent = ""; };
+$("keep").onsubmit = async (event) => {
+  event.preventDefault();
+  const note = (textContent, className = "") => Object.assign($("keep-said"), { textContent, className });
+  try {
+    data.recordings = await api("/api/keep", { days: Number($("days").value) });
+    drawSpace();
+    note("Saved.");
+  } catch (err) { note(err.message, "error"); }
+};
+
 /* Page */
 
 function showPage() {
@@ -776,6 +800,7 @@ function showPage() {
   $("calls").replaceChildren(...(data.calls.length ? callList()
     : [el("p", { className: "muted", textContent: "No calls yet." })]));
   drawHistory();
+  drawSpace();
 }
 
 async function refresh(force = false, redraw = true) {

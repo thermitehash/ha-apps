@@ -27,7 +27,6 @@ options:
   notify: []
   departments: []
   look_up_addresses: true
-  keep_audio_days: 30
   log_level: info
 schema:
   department: "match(^([a-z]{3}[0-9]{1,6}[a-z]?)?$)"
@@ -39,5 +38,4 @@ schema:
   departments:
     - str
   look_up_addresses: bool
-  keep_audio_days: int(1,365)
   log_level: list(debug|info|warning|error)

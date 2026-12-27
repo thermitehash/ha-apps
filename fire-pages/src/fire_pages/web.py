@@ -23,6 +23,7 @@ from aiohttp import web
 from .calls import ALARM_TYPES, CARDS, GROUPS, KINDS, SEVERITIES, age_from_typing
 from .ha import HomeAssistantError
 from .help import NEEDS
+from .keep import parse_days
 from .pages import missing_pages
 from .pipeline import EDITABLE, Pipeline
 from .rules import LEVELS, parse_rules
@@ -87,6 +88,7 @@ class PagesWeb:
         r.add_static("/static", STATIC_DIR)
         r.add_post("/api/rules", self.api_rules)
         r.add_post("/api/test", self.api_test)
+        r.add_post("/api/keep", self.api_keep)
         r.add_post("/api/submit", self.api_submit)
         r.add_post("/api/screenshot", self.api_screenshot)
         r.add_get("/api/calls/{key}/audio", self.api_audio)
@@ -214,7 +216,7 @@ class PagesWeb:
                 "rules": self.pipeline.rules.as_json(),
                 "home": await self.pipeline.read_home(),
                 "phones": len(settings.notify),
-                "audio_days": settings.keep_audio_days,
+                "recordings": self._recordings(),
             },
             headers={"Cache-Control": "no-store"},
         )
@@ -295,6 +297,26 @@ class PagesWeb:
             raise SourceError("Choose another call for this page.")
         if any(c.repeat_of == call.key for c in calls.values()):
             raise SourceError("Other pages are joined to this one. Move those first.")
+
+    def _recordings(self) -> dict[str, int]:
+        count, size = self.pipeline.store.audio_use()
+        calls = self.pipeline.store.all()
+        waiting = sum(
+            self.pipeline.store.audio(c.key) is not None
+            and bool(self.pipeline.needs(c))
+            for c in calls
+        )
+        days = self.pipeline.keep.days
+        return {"days": days, "count": count, "bytes": size, "waiting": waiting}
+
+    async def api_keep(self, request: web.Request) -> web.Response:
+        """Set how many days recordings are kept."""
+        try:
+            days = parse_days((await _body(request)).get("days"))
+        except ValueError as err:
+            raise SourceError(str(err)) from None
+        self.pipeline.keep.save(days)
+        return web.json_response(self._recordings())
 
     async def api_rules(self, request: web.Request) -> web.Response:
         """Replace the notification rules."""

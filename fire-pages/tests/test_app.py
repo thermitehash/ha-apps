@@ -129,9 +129,7 @@ async def test_ai_failure_keeps_the_transcript(rig: Rig) -> None:
     assert "couldn't be picked out" in call["error"]
 
 
-@pytest.mark.parametrize(
-    "settings", [Settings(department="ftr000a", keep_audio_days=36500)]
-)
+@pytest.mark.parametrize("settings", [Settings(department="ftr000a")])
 async def test_nothing_is_sent_until_speech_is_chosen(rig: Rig) -> None:
     await rig.post("/api/submit", json={"text": LINK})
     call = await rig.settle()
@@ -275,8 +273,15 @@ def test_store(tmp_path: Path) -> None:
     store.save_audio("old", b"x")
     (store.root / "bad.json").write_text("[]")
     assert [c.key for c in store.all()] == ["new", "old"]
-    assert store.prune_audio(30, datetime(2026, 1, 5)) == 1
+    store.save_audio("new", b"xyz")
+    assert store.audio_use() == (2, 4)
+    # The days count from when the recording was saved, not from the page.
+    now = datetime.now()
+    assert store.prune_audio(7, now, lambda call: False) == 0
+    later = now + timedelta(days=7, minutes=1)
+    assert store.prune_audio(7, later, lambda call: call.key == "new") == 1
     assert store.audio("old") is None
+    assert store.audio("new") is not None
     assert len(store.all()) == 2
     with pytest.raises(ValueError, match="bad call key"):
         store.get("../x")
