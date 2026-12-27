@@ -114,8 +114,10 @@ class PagesWeb:
         r.add_get("/api/calls/{key}/audio", self.api_audio)
         r.add_post("/api/calls/{key}/retry", self.api_retry)
         r.add_post("/api/calls/{key}/correct", self.api_correct)
+        r.add_post("/api/calls/{key}/look_up", self.api_look_up)
         r.add_get("/api/calls/{key}/words", self.api_words)
         r.add_post("/api/calls/{key}/words", self.api_fix_word)
+        r.add_get("/api/calls/{key}/times", self.api_times)
         r.add_post("/api/misheard/remove", self.api_forget)
         r.add_post("/api/calls/{key}/delete", self.api_delete)
         self._runner: web.AppRunner | None = None
@@ -325,12 +327,28 @@ class PagesWeb:
             await self.pipeline.correct(call, changes)
         return web.json_response(self._view(call))
 
+    async def api_look_up(self, request: web.Request) -> web.Response:
+        """Say where an address is on the map, before it is saved."""
+        call = self.pipeline.store.get(request.match_info["key"])
+        if call is None:
+            raise web.HTTPNotFound
+        address = (await _body(request)).get("address")
+        if not isinstance(address, str) or len(address) > 2000:
+            raise SourceError("Bad request")
+        return web.json_response(
+            await self.pipeline.look_up(call, address.strip()),
+            headers={"Cache-Control": "no-store"},
+        )
+
     def _words(self, call: Call) -> web.Response:
         return web.json_response(
             {
                 "words": self.pipeline.words(call),
                 "transcript": call.transcript,
                 "edited": "transcript" in call.corrected,
+                # A fix can change the address, and with it the place.
+                "address": call.address,
+                "address_sure": call.address_sure,
             },
             headers={"Cache-Control": "no-store"},
         )
@@ -341,6 +359,15 @@ class PagesWeb:
         if call is None:
             raise web.HTTPNotFound
         return self._words(call)
+
+    async def api_times(self, request: web.Request) -> web.Response:
+        """About when each word of the transcript was said."""
+        call = self.pipeline.store.get(request.match_info["key"])
+        if call is None:
+            raise web.HTTPNotFound
+        return web.json_response(
+            await self.pipeline.times(call), headers={"Cache-Control": "no-store"}
+        )
 
     async def api_fix_word(self, request: web.Request) -> web.Response:
         """Save one fixed or confirmed phrase, or undo them all."""
@@ -365,7 +392,7 @@ class PagesWeb:
                 or len(text) > 500
             ):
                 raise SourceError("Bad request")
-            self.pipeline.fix_word(call, start, end, was, text)
+            await self.pipeline.fix_word(call, start, end, was, text)
         return self._words(call)
 
     async def api_forget(self, request: web.Request) -> web.Response:

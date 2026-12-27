@@ -332,7 +332,15 @@ function correctPage(call) {
   const right = asks.has("address_sure") && el("label", { className: "check" },
     el("input", { type: "checkbox", name: "address_right" }), "Yes, this address is right");
   let point;
-  const spot = el("div", { className: "pick" });
+  const where = placeFinder(call, {
+    address: () => form.elements.address.value.trim(),
+    fill: (address) => { form.elements.address.value = address; keep(); },
+    pin: (at) => { point = at; keep(); },
+    pinned: () => point,
+    told: (unknown) => {
+      form.querySelector(".primary").textContent = unknown ? "Save without a place" : "Save";
+    },
+  });
   const unset = "point" in call.corrected
     && link("Use the address instead", () => save({ ...typed(), point: null, reviewed: true }));
   const problem = el("p", { className: "error", role: "alert" });
@@ -341,25 +349,33 @@ function correctPage(call) {
     if (typeof before !== "string" || !before || before === call[name]) return "";
     const back = el("button", { type: "button", textContent: "Put back" });
     back.setAttribute("aria-label", `Put back ${before}`);
-    back.onclick = () => { form.elements[name].value = before; showKind(); keep(); back.disabled = true; };
+    back.onclick = () => {
+      form.elements[name].value = before;
+      showKind();
+      keep();
+      back.disabled = true;
+      if (name === "address") where.look();
+    };
     return el("div", { className: "was" }, el("span",
       { textContent: `Before: ${before}` }), back);
   };
   const draft = JSON.parse(drafts.getItem(call.key) || "null");
   const form = el("form", { className: "card" },
-    transcriptBox(call, () => keep(), draft?.transcript),
+    transcriptBox(call, () => keep(), draft?.transcript, (address, before) => {
+      const input = form.elements.address;
+      if (input.value.trim() !== before) return; // Typed here since, and that wins.
+      input.value = address;
+      where.look();
+    }),
     suggest(field("Business or building", "business"), (place) => choose(place)), was("business"),
     suggest(field("Address", "address",
       { need: asks.has("address") ? "address" : "address_sure" }), (place) => choose(place)),
-    was("address"), right, field("Room", "room", { placeholder: "29, or Apt 4", maxLength: 20 }),
+    was("address"), right, where.node, unset, field("Room", "room", { placeholder: "29, or Apt 4", maxLength: 20 }),
     was("room"), label("Kind", "kind", kind), nature, natureCard, was("nature"),
     age, was("age"), ...Object.values(bars), aid.node,
     field("Details", "details", { tag: "textarea", rows: 3 }), was("details"),
     field("Cross streets", "cross_streets"), was("cross_streets"),
     field("Still unsure about", "unsure", { tag: "textarea", rows: 2 }), was("unsure"),
-    asks.has("place") && el("span", { className: "ask", textContent: boot.needs.place }),
-    el("p", { className: "muted",
-      textContent: "Tap the map to set the place yourself." }), spot, unset,
     field("Date and time", "paged_at", { type: "datetime-local", step: 1, required: true }),
     field("Page number that day", "page_number", { inputMode: "numeric", maxLength: 3,
       value: call.page_number || "" }),
@@ -370,9 +386,14 @@ function correctPage(call) {
   const save = async (body) => {
     form.classList.add("busy");
     try {
-      await api(`/api/calls/${call.key}/correct`, { ...body, checked: call.needs });
+      const checked = where.unknown() ? [...new Set([...call.needs, "place"])] : call.needs;
+      const saved = await api(`/api/calls/${call.key}/correct`, { ...body, checked });
       drafts.removeItem(call.key);
-      await finish(call);
+      if (saved.needs.includes("place")) {
+        // An address fixed in the text box is only looked up now.
+        await refresh(true, false);
+        showPage();
+      } else await finish(call);
     } catch (err) {
       problem.textContent = err.message;
       form.classList.remove("busy");
@@ -392,10 +413,14 @@ function correctPage(call) {
     form.elements.address.value = address;
     if (right) form.elements.address_right.checked = true;
     keep();
+    where.look();
   };
-  form.onsubmit = (event) => {
+  form.onsubmit = async (event) => {
     event.preventDefault();
-    save({ ...typed(), reviewed: true });
+    form.classList.add("busy");
+    const go = await where.settled();
+    form.classList.remove("busy");
+    if (go) save({ ...typed(), reviewed: true });
   };
   const cant = form.querySelector("#cant");
   // Whatever was typed is still saved; only the question goes away.
@@ -420,20 +445,8 @@ function correctPage(call) {
     restored = el("div", { className: "warn" },
       el("p", { textContent: "This is what you typed before. It isn't saved yet." }), discard);
   }
-  requestAnimationFrame(() => {
-    if (!spot.isConnected) return;
-    const placed = point || (call.latitude !== null && [call.latitude, call.longitude]);
-    const at = placed || data.home;
-    const map = base(spot, at);
-    const mark = L.circleMarker(at || [0, 0], { radius: 9, color: "#c62828" });
-    if (placed) mark.addTo(map);
-    map.on("click", ({ latlng }) => {
-      const spotted = latlng.wrap();
-      point = [spotted.lat, spotted.lng];
-      mark.setLatLng(latlng).addTo(map);
-      keep();
-    });
-  });
+  form.elements.address.addEventListener("change", () => where.look());
+  requestAnimationFrame(() => where.draw());
   const back = el("button", { type: "button", textContent: "‹ Calls" });
   back.onclick = leave;
   const note = justSaved && el("p", { className: "saved", role: "status", textContent:
@@ -452,8 +465,121 @@ function correctPage(call) {
     restored, form].filter(Boolean);
 }
 
+/** The map under the address: looks an address up as soon as it's typed. */
+function placeFinder(call, { address, fill, pin, pinned, told }) {
+  const status = el("p", { className: "spot" });
+  status.setAttribute("role", "status");
+  const closest = el("div", { className: "closest" });
+  const spot = el("div", { className: "pick" });
+  const hint = el("p", { className: "muted", textContent: "Tap the map to set the place yourself." });
+  let map;
+  let mark;
+  let asked = call.address; // What the shown answer is about.
+  let unknown = false; // The page says that this address isn't on the map.
+  let latest = 0;
+  let running = null;
+
+  const away = (miles) => (miles === null ? "" : `, ${miles.toFixed(1)} miles from home`);
+  const say = (text, state = "") => {
+    status.textContent = text;
+    status.className = `spot ${state}`;
+  };
+  const show = (at) => {
+    if (!map) return;
+    if (at) {
+      mark.setLatLng(at).addTo(map);
+      map.setView(at, Math.max(map.getZoom(), 14));
+    } else mark.remove();
+  };
+  const settle = (lost) => { unknown = lost; told(lost); };
+  const place = (at, text) => {
+    pin(at);
+    show(at);
+    closest.replaceChildren();
+    say(text, "found");
+    settle(false);
+  };
+  const answer = ({ found, failed, off, closest: near }) => {
+    settle(!found && !off);
+    pin(undefined);
+    show(found?.point);
+    if (found) say(`On the map${away(found.miles)}`, "found");
+    else if (off) say("");
+    else if (failed) say("The address lookup can't be reached now. Tap the map, or save and try later.", "lost");
+    else {
+      say(near.filter(({ same }) => same).length > 1 ? "This address could be more than one place:"
+        : near.length ? "This address isn't on the map. Closest matches:"
+        : "This address isn't on the map, and nothing close to it is.", "lost");
+    }
+    closest.replaceChildren(...near.map((one) => {
+      const button = el("button", { type: "button" },
+        el("strong", { textContent: one.same ? one.address : `Near ${one.address}` }),
+        el("span", { className: "muted", textContent: one.same
+          ? `Use this address${away(one.miles)}` : `Use this spot, keep the address${away(one.miles)}` }));
+      button.onclick = () => {
+        // Another house is only a landmark: the address stays as typed.
+        if (one.same) {
+          fill(one.address);
+          asked = one.address;
+        }
+        place(one.point, `Set to ${one.same ? "" : "near "}${one.address}`);
+      };
+      return button;
+    }));
+  };
+  const look = () => {
+    const text = address();
+    if (text === asked && (running || status.textContent)) return running;
+    asked = text;
+    settle(false);
+    const mine = ++latest;
+    closest.replaceChildren();
+    if (!text) {
+      running = null;
+      say("");
+      show(pinned());
+      return null;
+    }
+    say("Looking it up…");
+    running = api(`/api/calls/${call.key}/look_up`, { address: text })
+      .then((got) => { if (mine === latest) answer(got); })
+      .catch((err) => { if (mine === latest) say(err.message, "lost"); })
+      .finally(() => { if (mine === latest) running = null; });
+    return running;
+  };
+  const draw = () => {
+    if (!spot.isConnected) return;
+    const placed = pinned() || (call.latitude !== null && [call.latitude, call.longitude]);
+    map = base(spot, placed || data.home);
+    mark = L.circleMarker(placed || data.home || [0, 0], { radius: 9, color: "#c62828" });
+    if (placed) mark.addTo(map);
+    map.on("click", ({ latlng }) => {
+      const { lat, lng } = latlng.wrap();
+      latest += 1;
+      running = null;
+      asked = address();
+      place([lat, lng], "Set on the map by you");
+    });
+    if (pinned()) say("Set on the map by you", "found");
+    else if (address() !== call.address || (!placed && address())) look();
+    else if (placed) say("point" in call.corrected ? "Set on the map by you" : `On the map${away(call.miles)}`, "found");
+  };
+  /** Before saving: whether the page has shown where the address is, or that it isn't known. */
+  const settled = async () => {
+    if (address() === asked && !running) return true;
+    await look();
+    status.scrollIntoView({ block: "center" });
+    if (unknown) return false;
+    // Long enough to see it before the page closes.
+    await new Promise((done) => { setTimeout(done, 1200); });
+    return true;
+  };
+  return { node: el("div", { className: "where" }, status, closest, spot, hint),
+    look, draw, settled, unknown: () => unknown };
+}
+
 /** The transcript, each word tappable. `open` is a draft typed in the text box, if any. */
-function transcriptBox(call, changed, open) {
+function transcriptBox(call, changed, open, moved) {
   const text = el("p", { className: "words" });
   const status = el("span", { className: "muted" });
   status.setAttribute("role", "status");
@@ -467,6 +593,7 @@ function transcriptBox(call, changed, open) {
     el("span", { className: "help", textContent: "Needs help" }));
   const hint = el("p", { className: "muted" });
   let words = [];
+  let times = []; // When each word was said, fetched ahead: iOS only plays within a tap.
   let from = -1; // The words being fixed, while the editor is open.
   let to = -1;
 
@@ -487,13 +614,26 @@ function transcriptBox(call, changed, open) {
     if (!box.name) box.value = call.transcript;
     from = to = -1;
     draw();
+    times = [];
+    if (call.audio) {
+      const now = words;
+      api(`/api/calls/${call.key}/times`)
+        .then((found) => { if (now === words) times = found; }).catch(() => {});
+    }
   };
   const post = async (body, done) => {
     text.classList.add("busy");
     problem.textContent = "";
     try {
-      show(await api(`/api/calls/${call.key}/words`, body));
+      const answer = await api(`/api/calls/${call.key}/words`, body);
+      show(answer);
       status.textContent = done;
+      if (answer.address !== call.address) {
+        const before = call.address;
+        call.address = answer.address;
+        status.textContent = `${done} The address is now ${answer.address}.`;
+        moved(answer.address, before);
+      }
     } catch (err) { problem.textContent = err.message; }
     text.classList.remove("busy");
   };
@@ -562,7 +702,7 @@ function transcriptBox(call, changed, open) {
         heard && heard !== was && button("Undo", () => fix(heard, "Back to what was heard.")),
         was && button("Remove", () => fix("", "Removed."))),
       el("span", { className: "row" },
-        call.audio && button("Play near here", () => playNear(call, words, from)),
+        call.audio && button("Play near here", () => playNear(words, times, from)),
         from > 0 && button("+ Word before", widen(-1, 0)),
         to < words.length && button("+ Word after", widen(0, 1))));
   };
@@ -577,13 +717,15 @@ function transcriptBox(call, changed, open) {
     key, text, box, problem, hint, el("div", { className: "row" }, swapView, reset));
 }
 
-/** The speech service gives no times, so a word's place in the text stands in for them. */
-function playNear(call, words, index) {
+const LEAD_IN = 1.5; // seconds
+
+/** Start a little before the word. Without times, its place in the text stands in for them. */
+function playNear(words, times, index) {
   const audio = document.querySelector(".listen audio");
   const length = (list) => list.reduce((sum, word) => sum + word.heard.length + 1, 0);
   const start = () => {
-    audio.currentTime = Math.max(0,
-      audio.duration * length(words.slice(0, index)) / length(words) - 2);
+    const at = times[index] ?? audio.duration * length(words.slice(0, index)) / length(words);
+    audio.currentTime = Math.max(0, at - LEAD_IN);
     audio.play().catch(() => {});
   };
   if (audio.readyState) start();

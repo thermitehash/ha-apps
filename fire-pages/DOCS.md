@@ -102,8 +102,8 @@ fix it. "+ Word before" and "+ Word after" take a neighbor along.
 Home Assistant's speech-to-text gives only text, without how sure it is of each
 word. So the orange words come from the AI's reading, from an address that isn't
 sure, and from what was misheard before. A wrong word can still look certain.
-"Play near here" goes by the word's place in the text, so it can be a few
-seconds off.
+"Play near here" starts just before the word. The app works out the time from the
+pauses in the recording, so it can be a second or two off.
 
 Each fix goes on the **Often misheard** list in Settings:
 
@@ -226,6 +226,17 @@ misses some streets. An address that could be two places, such as "7 Example
 Street" where there is a 7 North and a 7 South, stays off the map until you
 answer.
 
+Address lists go by post office. When a road runs on from your town into the
+next one's, a house past the line is found too, as long as no town was said and
+the road has listed houses in your town within a mile of it.
+
+On **Correct**, a changed address is looked up right away. Below it you see how
+far it is from home, or the closest matches: the same number on a road of that
+name or sound, then houses within 100 numbers. A match with the same number
+replaces the address; another house only lends its spot, and the address stays
+as you typed it. Fixing the call's address in the transcript does the same as
+typing it. Corrections never send an alert.
+
 The list comes from the Overture Maps Foundation, once a month. In the US its
 addresses are the National Address Database's. Reading it takes a few minutes
 and about 110 MB of memory in the background, and waits while less than
@@ -308,6 +319,6 @@ and `alert` only. Call details stay out of the event bus and the log.
 - **"The recording isn't on the server"**: recordings appear up to a minute
   after the alert, and the app keeps trying for a while. Use **Try again**.
 - **No address on the map**: the lookup accepts only one exact match. Use
-  **Correct** to fix the address or tap the place.
+  **Correct** to pick a close match, fix the address or tap the place.
 - **No critical sound**: check Critical Alerts in the iPhone's settings and
   send a test from **Alerts**.

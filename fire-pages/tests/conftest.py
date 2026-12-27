@@ -61,6 +61,7 @@ class FakeHA:
         default_factory=lambda: DETAILS | {"kind": "fire_alarm", "address_sure": True}
     )
     points: list[tuple[float, float]] = field(default_factory=lambda: [(40.1, -89.0)])
+    matched: str = ""
     roads: list[str] = field(default_factory=lambda: ["Example Street", "Test Road"])
     road_queries: list[str] = field(default_factory=list)
     businesses: list[dict[str, Any]] = field(default_factory=list)
@@ -173,7 +174,10 @@ class FakeHA:
 
     async def census(self, request: web.Request) -> web.Response:
         self.lookups.append(request.query["address"])
-        matches = [{"coordinates": {"x": x, "y": y}} for y, x in self.points]
+        matches = [
+            {"coordinates": {"x": x, "y": y}, "matchedAddress": self.matched}
+            for y, x in self.points
+        ]
         return web.json_response({"result": {"addressMatches": matches}})
 
     async def recording(self, request: web.Request) -> web.Response:

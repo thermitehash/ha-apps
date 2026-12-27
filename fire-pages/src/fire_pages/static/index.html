@@ -107,6 +107,11 @@
   .segments .past { background: var(--accent); }
   .segments .now { background: var(--card); border: 2px solid var(--accent); }
   #page h1 { margin-top: 14px; }
+  .spot { margin: 10px 0 6px; } .spot:empty { display: none; }
+  .spot.found { font-weight: 600; }
+  .spot.lost { color: var(--warn); font-weight: 600; }
+  .closest { display: grid; gap: 6px; margin-bottom: 8px; }
+  .closest button { display: block; text-align: left; } .closest span { display: block; }
   .ask { color: var(--warn); font-weight: 600; display: block; }
   .asked > input, .asked > select { border-color: var(--warn); }
   .suggest { position: relative; }
