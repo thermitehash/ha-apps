@@ -54,6 +54,27 @@ def kind_from_words(transcript: str) -> str:
     return "unknown"
 
 
+def is_medical(kind: str) -> bool:
+    """Whether a kind of call has a severity."""
+    return KINDS.get(kind, KINDS["unknown"])[1] == "Medical"
+
+
+# The dispatcher's level for a medical call (MPDS), lowest first.
+SEVERITIES = ("Omega", "Alpha", "Bravo", "Charlie", "Delta", "Echo")
+_LEVEL = rf"({'|'.join(SEVERITIES)}|Alfa)"
+_AFTER = r"[\s-]+(?:level\s+)?(?:response|call|level|priority|determinant)\b"
+_SEVERITY = re.compile(
+    rf"\b{_LEVEL}{_AFTER}|\b(?:level|priority|determinant)\s+{_LEVEL}\b", re.I
+)
+
+
+def severity_from_words(transcript: str) -> str:
+    """Return the level the dispatcher said, or "" when none or two were heard."""
+    said = {(m[1] or m[2]).capitalize() for m in _SEVERITY.finditer(transcript)}
+    levels = {"Alpha" if level == "Alfa" else level for level in said}
+    return levels.pop() if len(levels) == 1 else ""
+
+
 def miles(a: tuple[float, float], b: tuple[float, float]) -> float:
     """Straight-line distance between two (latitude, longitude) points."""
     lat1, lon1, lat2, lon2 = map(radians, (*a, *b))

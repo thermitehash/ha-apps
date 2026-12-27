@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.0
+
+**The app asks for help when it isn't sure, and medical calls have a severity.**
+
+- Pages with a missing or doubtful address, no place on the map, or no nature
+  or kind of call now ask you about it. **Start** goes through them one by one.
+- **Correct** is a page of its own, with the recording on top so you can listen
+  again while you type.
+- Medical calls have a **Severity** list, Omega to Echo. It starts on the level
+  the dispatcher said, and stays "Not set" when none was said. Alerts show it.
+- Calls you already have get their severity, and a missing address, from their
+  transcripts.
+- When the AI task finds nothing, the app asks it once more, then looks for a
+  street address in the transcript itself.
+- **Check** lists fewer doubts about set phrases, such as the page's sign-off.
+
 ## 0.3.0
 
 **Add a whole list of pages from one screenshot.**

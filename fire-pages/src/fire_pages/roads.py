@@ -40,6 +40,16 @@ _TYPES = {
 }
 SIDES = {"north", "south", "east", "west", "n", "s", "e", "w"}
 _HOUSE_NUMBER = re.compile(r"^\s*(\d+)\s+")
+_ADDRESS = re.compile(
+    r"\b\d{1,5}\s+(?:(?:[NSEW]|North|South|East|West)\b\.?\s+)?(?:[A-Z][\w']*\s+){1,3}"
+    rf"(?i:{'|'.join(_TYPES)})\b"
+)
+
+
+def address_from_words(transcript: str) -> str:
+    """Return the first thing in a transcript that looks like a street address."""
+    found = _ADDRESS.search(transcript)
+    return found[0] if found else ""
 
 
 def split_road(name: str) -> tuple[str, str]:

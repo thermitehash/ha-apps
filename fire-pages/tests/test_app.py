@@ -113,7 +113,10 @@ async def test_odd_ai_answers(rig: Rig, details: Any) -> None:
     rig.fake.details = details
     await rig.post("/api/submit", json={"text": LINK})
     call = await rig.settle()
-    assert (call["status"], call["nature"], call["maps_url"]) == ("done", "", "")
+    assert (call["status"], call["nature"]) == ("done", "")
+    # The address comes from the transcript's own words, and is asked about.
+    assert (call["address"], call["address_sure"]) == ("123 Example Street", False)
+    assert call["needs"] == ["address_sure", "nature", "kind"]
 
 
 @needs_ffmpeg

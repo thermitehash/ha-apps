@@ -39,6 +39,7 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
             risk="none",
             risk_reason="Fire alarm, 2.3 miles from home.",
             maps_url=maps_url(DETAILS["address"], "Springfield, IL"),
+            address_sure=True,
             **details,
         )
     )
@@ -62,6 +63,8 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
             status="done",
             nature="Smoke alarm",
             address="123 Example Street",
+            address_sure=True,
+            latitude=40.03,
             kind="fire_alarm",
         )
     )
@@ -105,12 +108,17 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         repeat = page.locator(".repeat")
         await repeat.get_by_text("Paged again:").click()
         await repeat.get_by_role("button", name="Correct").click()
-        choice = repeat.get_by_label("This page is")
+        view = page.locator("#page")
+        choice = view.get_by_label("This page is")
         assert await choice.input_value() == STAMP
+        assert not await page.locator("#home").is_visible()
         assert await page.evaluate(overflow) <= 0
-        await shoot(page, "repeat")
+        # Back leaves everything as it was, also with the browser's own button.
+        await view.get_by_role("button", name="Calls").click()
+        await repeat.wait_for()
+        await page.go_forward()
         await choice.select_option("")
-        await repeat.get_by_role("button", name="Save", exact=True).click()
+        await view.get_by_role("button", name="Save", exact=True).click()
         await repeat.wait_for(state="detached")
         await page.locator("#call-01022026155200").wait_for()
         split = store.get("01022026155200")
@@ -141,6 +149,8 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
             )
         await page.reload()
         await link.wait_for()
+        # The samples lack details, so the app asks; that is tested below.
+        await page.get_by_role("heading", name="need your help").wait_for()
         await page.get_by_role("button", name="History").click()
         await page.get_by_label("Period").select_option("0")
         await page.get_by_text("24 of 25 calls").wait_for()
@@ -164,17 +174,71 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         await page.get_by_role("button", name="Calls", exact=True).click()
         article = page.locator(f"#call-{STAMP}")
         await article.get_by_role("button", name="Correct").click()
-        await page.get_by_label("Nature").fill("Corrected alarm")
-        await page.locator(".pick").click(position={"x": 100, "y": 100})
+        await view.get_by_role("heading", name="Correct this call").wait_for()
+        # The recording is on top and stays in reach while scrolling.
+        await view.get_by_label("Page number that day").scroll_into_view_if_needed()
+        box = await view.locator("audio").bounding_box()
+        assert box
+        assert 0 <= box["y"] < 40
+        await view.get_by_label("Nature").fill("Corrected alarm")
+        await view.locator(".pick").click(position={"x": 100, "y": 150})
+        assert not await view.get_by_label("Severity").is_visible()
         assert await page.evaluate(overflow) <= 0
-        if SHOTS:
-            editor = page.locator("form.card", has=page.locator(".pick"))
-            await editor.screenshot(path=f"{SHOTS}/correct-{size[0]}-{scheme}.png")
-        await page.get_by_role("button", name="Save", exact=True).click()
+        await shoot(page, "correct")
+        await view.get_by_role("button", name="Save", exact=True).click()
         await page.get_by_role("heading", name="Corrected alarm").wait_for()
         saved = store.get(STAMP)
         assert saved is not None
         assert set(saved.corrected) == {"nature", "point"}
+
+        for call in store.all():
+            if call.key != STAMP:
+                store.delete(call.key)
+        for i, (nature, sure) in enumerate((("Fall", False), ("", True))):
+            store.save(
+                Call(
+                    f"help{i}",
+                    f"2026-01-0{4 - i}T10:00:00",
+                    "test",
+                    status="done",
+                    kind="medical",
+                    severity="Charlie",
+                    transcript="12 Exmple Road, Charlie response.",
+                    nature=nature,
+                    address="12 Exmple Road",
+                    address_sure=sure,
+                    latitude=40.0,
+                    longitude=-89.0,
+                )
+            )
+        store.save_audio("help0", b"x")
+        await page.reload()
+        await page.get_by_role("heading", name="2 pages need your help").wait_for()
+        level = page.locator("#call-help1").get_by_label("Severity")
+        assert await level.input_value() == "Charlie"
+        await level.select_option("Echo")
+        await page.wait_for_function(
+            "data.calls.find((c) => c.key === 'help1').severity === 'Echo'"
+        )
+        assert await page.evaluate(overflow) <= 0
+        await shoot(page, "help-list")
+        await page.get_by_role("button", name="Start").click()
+        await view.get_by_text("Is the address right?").wait_for()
+        await view.get_by_text("2 pages to check").wait_for()
+        assert await page.evaluate(overflow) <= 0
+        await shoot(page, "help")
+        await view.get_by_label("Yes, this address is right").check()
+        await view.get_by_label("Severity").select_option("Delta")
+        await view.get_by_role("button", name="Save", exact=True).click()
+        await view.get_by_text("What happened?").wait_for()
+        await view.get_by_role("button", name="I can't tell").click()
+        await article.wait_for()
+        first, second = store.get("help0"), store.get("help1")
+        assert first
+        assert second
+        assert (first.address_sure, first.severity) == (True, "Delta")
+        assert (second.nature, second.severity) == ("", "Echo")
+        assert not await page.get_by_text("need your help").is_visible()
 
         await page.get_by_label("Paste the alert").fill(
             LINK.replace("ftr000a", "ftr111b")
