@@ -153,9 +153,11 @@ never logs, stores or displays it.
 
 ## Fire Pages
 
-Fire Pages keeps recordings (30 days by default) and call details in its own
+Fire Pages keeps recordings (7 days by default) and call details in its own
 data folder on your Home Assistant. Recordings stay out of backups; call
-details are included in backups. We receive nothing. These services receive only
+details are included in backups. The optional
+sensors hold only the time of the last call, never an address or a detail. We
+receive nothing. These services receive only
 what they need, and only when you set them up or leave the lookup on:
 
 - **The recording's own server** (ftrpage.com), over plain HTTP: the request
@@ -166,6 +168,9 @@ what they need, and only when you set them up or leave the lookup on:
   address and medical information.
 - **US Census Bureau geocoder**: the address of a call. Off with **Look up
   addresses**.
+- **OpenStreetMap map tiles**: the browser loads the squares of map around the
+  calls shown on **History** and around the last call on the dashboard card,
+  which has a switch to leave the map out.
 - **OpenStreetMap (Overpass)**: your home's location rounded to about half a
   mile, once a month, to list nearby road names. Off with the same option.
 - **OpenStreetMap map tiles**: the area you look at on the History map or

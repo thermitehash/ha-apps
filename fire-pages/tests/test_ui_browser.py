@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from fire_pages.pipeline import maps_url
+from fire_pages.prefs import Prefs
 from fire_pages.store import Call
 
 from .conftest import DETAILS, LINK, STAMP, Rig
@@ -206,9 +207,10 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         days = page.get_by_label("Keep recordings for")
         assert await days.input_value() == "7"
         await days.fill("14")
-        await page.locator("#keep").get_by_role("button", name="Save").click()
-        await page.locator("#keep-said").get_by_text("Saved.").wait_for()
-        assert rig.pipeline.keep.days == 14
+        await page.get_by_label("A call is recent for").fill("90")
+        await page.locator("#settings").get_by_role("button", name="Save").click()
+        await page.locator("#settings-said").get_by_text("Saved.").wait_for()
+        assert rig.pipeline.prefs.now == Prefs(audio_days=14, recent_minutes=90)
         assert await page.evaluate(overflow) <= 0
         await shoot(page, "settings")
 

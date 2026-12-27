@@ -213,15 +213,21 @@
       </table></div>
   </section>
   <section id="tab-settings" hidden>
-    <form class="card" id="keep"><h2>Recordings</h2>
+    <form id="settings"><div class="card"><h2>Recordings</h2>
       <p id="space"></p>
       <label>Keep recordings for (days)
         <input id="days" type="number" min="1" max="365" step="1" inputmode="numeric" required></label>
       <p class="muted">The days count from when the app got the recording. Older ones are
         deleted within the hour, but a call that still needs your help keeps its recording.
-        The call and its transcript always stay.</p>
+        The call and its transcript always stay.</p></div>
+      <div class="card"><h2>Dashboard card</h2>
+      <label>A call is recent for (minutes)
+        <input id="minutes" type="number" min="1" max="1440" step="1" inputmode="numeric"
+          required></label>
+      <p class="muted">Counted from the first page. After that the card shows it as an old call,
+        and the Recent call sensor turns off.</p></div>
       <button class="primary">Save</button>
-      <p id="keep-said" role="status"></p></form>
+      <p id="settings-said" role="status"></p></form>
     <p class="muted">The department, phones and other options are on the app's Configuration
       tab in Home Assistant.</p>
   </section>

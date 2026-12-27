@@ -1,0 +1,203 @@
+"""Browser smoke test of the dashboard card, light and dark."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+import os
+from typing import Any
+
+import pytest
+
+from fire_pages.card import CARD_FILE
+from fire_pages.pipeline import maps_url
+from fire_pages.store import Call
+
+from .conftest import Rig
+
+playwright = pytest.importorskip("playwright.async_api")
+SHOTS = os.environ.get("FIRE_PAGES_SCREENSHOTS")
+
+# Just enough of Home Assistant's dashboard for a card to run in.
+PAGE = """<!doctype html><html><head><meta name="viewport"
+  content="width=device-width"><style>
+:root { color-scheme: light dark;
+  --primary-text-color: light-dark(#141414, #e1e1e1);
+  --secondary-text-color: light-dark(#5e5e5e, #9b9b9b);
+  --secondary-background-color: light-dark(#e5e5e5, #282828);
+  --divider-color: light-dark(#ddd, #333); --primary-color: #0288d1; }
+body { margin: 0; padding: 12px; font: 14px/1.45 system-ui;
+  background: light-dark(#fafafa, #111); }
+fire-pages-card { border: 1px solid var(--divider-color); }
+ha-card { display: block; border-radius: 12px; border: 1px solid var(--divider-color);
+  background: light-dark(#fff, #1c1c1c); }
+</style></head><body></body></html>"""
+
+TILE = """<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256">
+<path fill="#f2efe9" d="M0 0h256v256H0z"/><path stroke="#fff" stroke-width="10"
+d="M0 90h256M80 0v256M200 90v166"/></svg>"""
+
+SETUP = """(config) => {
+  window.calls = [];
+  window.refuse = false;
+  window.hass = (state) => ({
+    states: { "binary_sensor.fire_pages_recent_call": { state } },
+    callWS: async (message) => {
+      window.calls.push(message);
+      if (window.refuse) throw { code: "unauthorized" };
+      return message.type.endsWith("info") ? { ingress_url: "/" } : { session: "abc" };
+    },
+  });
+  window.show = (config) => {
+    document.querySelector("fire-pages-card")?.remove();
+    const card = document.createElement("fire-pages-card");
+    card.setConfig({ type: "custom:fire-pages-card", ...config });
+    card.hass = window.hass("on");
+    document.body.append(card);
+  };
+  window.show(config);
+}"""
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("size", [(390, 844), (1280, 800)])
+async def test_card(  # noqa: PLR0915 - one walk through the card's states
+    rig: Rig, scheme: str, size: tuple[int, int]
+) -> None:
+    store = rig.pipeline.store
+    started = datetime.now() - timedelta(minutes=12)
+    call = Call(
+        "a",
+        started.isoformat(timespec="seconds"),
+        "test",
+        status="done",
+        kind="medical",
+        nature="Breathing Problems",
+        severity="Delta",
+        age="83",
+        business="Example Care Home",
+        address="123 Example Street",
+        address_sure=True,
+        cross_streets="Oak Street",
+        details="Conscious, on oxygen.",
+        latitude=40.03,
+        longitude=-89.02,
+        maps_url=maps_url("123 Example Street", "Springfield, IL"),
+    )
+    store.save(call)
+    errors: list[str] = []
+
+    async with playwright.async_playwright() as p:
+        browser = await p.chromium.launch(
+            executable_path=os.environ.get("FIRE_PAGES_CHROMIUM")
+        )
+        page = await browser.new_page(
+            viewport={"width": size[0], "height": size[1]},
+            color_scheme=scheme,
+            device_scale_factor=2,
+        )
+        page.set_default_timeout(8000)
+        page.on("pageerror", lambda error: errors.append(str(error)))
+
+        async def tile(route: Any) -> None:
+            await route.fulfill(content_type="image/svg+xml", body=TILE)
+
+        async def blank(route: Any) -> None:
+            await route.fulfill(content_type="text/html", body=PAGE)
+
+        async def shoot(name: str) -> None:
+            if SHOTS:
+                await page.screenshot(path=f"{SHOTS}/{name}-{size[0]}-{scheme}.png")
+
+        async def seconds() -> int:
+            minutes, rest = (await card.locator(".timer").inner_text()).split(":")
+            return int(minutes) * 60 + int(rest)
+
+        async def show(config: str) -> None:
+            await page.evaluate(f"window.show({config})")
+
+        await page.route("https://tile.openstreetmap.org/**", tile)
+        await page.route("**/dashboard", blank)
+        await page.goto(str(rig.client.make_url("/dashboard")))
+        code = CARD_FILE.read_text(encoding="utf-8").replace("__SLUG__", "abc_pages")
+        # Loading it twice, as a stale resource would, must do no harm.
+        await page.add_script_tag(content=code)
+        await page.add_script_tag(content=code)
+        assert await page.evaluate("window.customCards.length") == 1
+        form = await page.evaluate(
+            "customElements.get('fire-pages-card').getConfigForm().schema"
+        )
+        assert [f["name"] for f in form] == ["show_map", "show_timer", "hide_patient"]
+
+        await page.evaluate(SETUP, {})
+        card = page.locator("fire-pages-card")
+        await card.get_by_role("heading", name="83 yo, Breathing Problems").wait_for()
+        assert {m["slug"] for m in await page.evaluate("window.calls")} == {"abc_pages"}
+        assert 12 * 60 <= await seconds() < 13 * 60
+        assert await card.locator(".band.now.delta").count() == 1
+        assert await card.locator(".map img").count() > 4
+        place = card.locator(".place")
+        assert "google.com/maps" in str(await place.get_attribute("href"))
+        assert (await place.inner_text()).startswith("Example Care Home\n123 Example")
+        await page.wait_for_timeout(300)
+        await shoot("card")
+
+        # A second page of the same call adds a line and leaves the timer running.
+        again = started + timedelta(minutes=9)
+        store.save(
+            Call(
+                "b",
+                again.isoformat(timespec="seconds"),
+                "test",
+                status="done",
+                kind="medical",
+                repeat_of="a",
+                details="Now unresponsive.",
+            )
+        )
+        before = await seconds()
+        await page.evaluate(
+            "document.querySelector('fire-pages-card').hass = window.hass('changed')"
+        )
+        await card.get_by_text("2nd page, ").wait_for()
+        await card.get_by_text("Now unresponsive.").wait_for()
+        assert before <= await seconds() < before + 20
+        width = "document.documentElement.scrollWidth <= innerWidth"
+        assert await page.evaluate(width)
+        await shoot("card-repeat")
+
+        await show("{ show_map: false, show_timer: false, hide_patient: true }")
+        await card.get_by_text("12 minutes ago").wait_for()
+        await card.get_by_role("heading", name="Medical call").wait_for()
+        assert await card.locator(".map, .timer").count() == 0
+        text = await card.inner_text()
+        assert "83" not in text and "unresponsive" not in text
+        await shoot("card-plain")
+
+        # An old call loses its color and its timer.
+        for key in ("a", "b"):
+            old = store.get(key)
+            assert old is not None
+            old.paged_at = (
+                datetime.fromisoformat(old.paged_at) - timedelta(days=3)
+            ).isoformat()
+            store.save(old)
+        await show("{}")
+        await card.get_by_text("3 days ago").wait_for()
+        await card.get_by_text("Last call · ").wait_for()
+        assert await card.locator(".now, .timer").count() == 0
+        await shoot("card-old")
+        await browser.close()
+
+        browser = await p.chromium.launch(
+            executable_path=os.environ.get("FIRE_PAGES_CHROMIUM")
+        )
+        page = await browser.new_page()
+        page.set_default_timeout(8000)
+        await page.route("**/dashboard", blank)
+        await page.goto(str(rig.client.make_url("/dashboard")))
+        await page.add_script_tag(content=code)
+        await page.evaluate(SETUP.replace("refuse = false", "refuse = true"), {})
+        refused = "Only Home Assistant administrators can see fire calls."
+        await page.locator("fire-pages-card").get_by_text(refused).wait_for()
+        await browser.close()
+    assert errors == []

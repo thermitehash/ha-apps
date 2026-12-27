@@ -11,10 +11,12 @@ from pathlib import Path
 import signal
 from typing import Any
 
+from .card import install_card, own_slug
 from .ha import SUPERVISOR_WS, HomeAssistant
 from .listener import Listener
 from .pipeline import Pipeline, Settings
 from .rules import RuleBook
+from .sensors import Sensors, find_broker
 from .store import Store
 from .web import INGRESS_PROXY, PagesWeb
 
@@ -63,6 +65,15 @@ async def hourly(pipeline: Pipeline) -> None:
         await asyncio.sleep(3600)
 
 
+async def add_to_dashboards(ha: HomeAssistant, token: str) -> None:
+    """Offer the card in the dashboard editor, once Home Assistant answers."""
+    slug = await own_slug(token)
+    for wait in (0, 30, 120, 600) if slug else ():
+        await asyncio.sleep(wait)
+        if await install_card(ha, slug, _version()):
+            return
+
+
 async def run(data: Path, options: dict[str, Any]) -> None:
     """Serve until SIGTERM/SIGINT."""
     env = os.environ
@@ -82,6 +93,13 @@ async def run(data: Path, options: dict[str, Any]) -> None:
     listener = Listener(ha, page.submit_text)
     listener.start()
     upkeep = asyncio.create_task(hourly(pipeline))
+    extras = asyncio.create_task(add_to_dashboards(ha, token))
+    broker = await find_broker(token)
+    sensors = Sensors(pipeline, broker, _version()) if broker else None
+    if sensors is None:
+        _LOGGER.info("No MQTT broker, so there are no sensors")
+    else:
+        sensors.start()
     await page.start("0.0.0.0", int(env.get("FIRE_PAGES_PORT", PORT)))
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -89,6 +107,9 @@ async def run(data: Path, options: dict[str, Any]) -> None:
         loop.add_signal_handler(sig, stop.set)
     await stop.wait()
     upkeep.cancel()
+    extras.cancel()
+    if sensors is not None:
+        await sensors.stop()
     await listener.stop()
     await pipeline.stop()
     await page.stop()

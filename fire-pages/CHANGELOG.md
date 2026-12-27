@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.10.0
+
+**A dashboard card for the latest call.**
+
+- The **Fire Pages** card shows the latest call, colored by severity or type,
+  with the place, a map and a timer counting up from the first page. Its editor
+  can turn off the map and the timer and hide patient details.
+- A second page of the same call adds a line and what it says that is new. The
+  timer keeps running from the first page.
+- Two sensors, when Home Assistant has an MQTT broker: **Last call** (its time)
+  and **Recent call**, to show the card only after a call. They hold no address
+  or patient detail.
+- **Settings** has how long a call counts as recent: 2 hours to start with.
+
 ## 0.9.0
 
 **Calls by time of day and day of the week.**

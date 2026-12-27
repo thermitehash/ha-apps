@@ -25,6 +25,8 @@ turns the page recording into readable call details in Home Assistant.
   You see both what was heard and what it became.
 - **History**: heat map, and calls by time of day, day of the week and month,
   for all calls or one type.
+- **Dashboard card**: the latest call with its map and a timer, and a sensor to
+  show it only while a call is recent.
 - **Listen again** for 7 days, or as long as you choose, and **correct** anything; the map, trends and
   risk use your corrections.
 

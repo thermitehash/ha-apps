@@ -21,9 +21,9 @@ from typing import Any
 from aiohttp import web
 
 from .calls import ALARM_TYPES, CARDS, GROUPS, KINDS, SEVERITIES, age_from_typing
+from .current import current_call
 from .ha import HomeAssistantError
 from .help import NEEDS
-from .keep import parse_days
 from .pages import missing_pages
 from .pipeline import EDITABLE, Pipeline
 from .rules import LEVELS, parse_rules
@@ -88,7 +88,8 @@ class PagesWeb:
         r.add_static("/static", STATIC_DIR)
         r.add_post("/api/rules", self.api_rules)
         r.add_post("/api/test", self.api_test)
-        r.add_post("/api/keep", self.api_keep)
+        r.add_post("/api/settings", self.api_settings)
+        r.add_get("/api/current", self.api_current)
         r.add_post("/api/submit", self.api_submit)
         r.add_post("/api/screenshot", self.api_screenshot)
         r.add_get("/api/calls/{key}/audio", self.api_audio)
@@ -217,6 +218,7 @@ class PagesWeb:
                 "home": await self.pipeline.read_home(),
                 "phones": len(settings.notify),
                 "recordings": self._recordings(),
+                "settings": asdict(self.pipeline.prefs.now),
             },
             headers={"Cache-Control": "no-store"},
         )
@@ -306,17 +308,41 @@ class PagesWeb:
             and bool(self.pipeline.needs(c))
             for c in calls
         )
-        days = self.pipeline.keep.days
-        return {"days": days, "count": count, "bytes": size, "waiting": waiting}
+        return {"count": count, "bytes": size, "waiting": waiting}
 
-    async def api_keep(self, request: web.Request) -> web.Response:
-        """Set how many days recordings are kept."""
+    async def api_settings(self, request: web.Request) -> web.Response:
+        """Save the settings chosen on the page."""
+        prefs = self.pipeline.prefs
         try:
-            days = parse_days((await _body(request)).get("days"))
+            prefs.save(prefs.now.changed(await _body(request)))
         except ValueError as err:
             raise SourceError(str(err)) from None
-        self.pipeline.keep.save(days)
-        return web.json_response(self._recordings())
+        self.pipeline.store.on_change()
+        return web.json_response(asdict(prefs.now))
+
+    async def api_current(self, request: web.Request) -> web.Response:
+        """Return the latest call, for the dashboard card."""
+        now = datetime.now().astimezone()
+        calls = self.pipeline.store.all()
+        current = current_call(calls)
+        minutes = self.pipeline.prefs.now.recent_minutes
+        # The page may still turn out to repeat the call that is showing.
+        reading = any(
+            call.status == "working"
+            and not call.quiet
+            and self.pipeline.running(call.key)
+            for call in calls
+        )
+        return web.json_response(
+            {
+                "now": now.isoformat(),
+                "reading": reading,
+                "recent": current is not None and current.recent(minutes, now),
+                "call": current
+                and current.view(patient=request.query.get("patient") == "1"),
+            },
+            headers={"Cache-Control": "no-store"},
+        )
 
     async def api_rules(self, request: web.Request) -> web.Response:
         """Replace the notification rules."""

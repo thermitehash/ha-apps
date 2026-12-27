@@ -1,6 +1,6 @@
 # https://developers.home-assistant.io/docs/apps/configuration
 name: Fire Pages
-version: "0.9.0"
+version: "0.10.0"
 slug: fire_pages
 description: >-
   Turns fire department page recordings into call details with a map link,
@@ -13,6 +13,9 @@ init: false
 # Speech-to-text, the AI task, notifications and shared links all go through
 # Core's API with the Supervisor token.
 homeassistant_api: true
+# The last call sensors. The app works without a broker too.
+services:
+  - mqtt:want
 # Recordings are short-lived on purpose, so they stay out of backups.
 backup_exclude:
   - "calls/*.mp3"
