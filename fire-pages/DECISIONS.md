@@ -165,3 +165,16 @@
 
 1. **The card's map zoom is a slider from 10 to 18, 15 to start with**, the zoom
    0.10.0 always used. Each card has its own.
+
+## 0.11.0
+
+1. **Everyone signed in sees the card** (Heather's decision). The app's panel is
+   no longer admin only, because Home Assistant would then refuse the card too.
+   The app checks the user the ingress proxy names: other users may read only the
+   latest call, and a request that names nobody gets nothing. The cost is a
+   Fire Pages item in other users' sidebars that only shows a notice.
+2. **Auto zoom centers between home and the call** and goes no closer than 16.
+   Home is marked only then. It is off to start with, so existing cards don't
+   change.
+3. **On a wall screen nothing is a link**, because a kiosk has no way back, and
+   long details get smaller text instead of a scroll bar.

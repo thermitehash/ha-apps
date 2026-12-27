@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.11.0
+
+**The dashboard card for everyone, and for a wall screen.**
+
+- Everyone signed in to Home Assistant sees calls on the card, not only
+  administrators. Opening the app, listening to recordings, correcting and
+  settings stay with administrators. Fire Pages may appear in other users'
+  sidebars, where it only says that.
+- **Auto zoom** fits both your home and the call on the card's map.
+- **Fill the screen** makes the card a full page with larger text, for a view of
+  type Panel on a wall screen.
+
 ## 0.10.1
 
 - The dashboard card's editor has a **Map zoom** slider, from the street to the

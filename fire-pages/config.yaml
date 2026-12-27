@@ -1,6 +1,6 @@
 # https://developers.home-assistant.io/docs/apps/configuration
 name: Fire Pages
-version: "0.10.1"
+version: "0.11.0"
 slug: fire_pages
 description: >-
   Turns fire department page recordings into call details with a map link,
@@ -22,6 +22,9 @@ backup_exclude:
 ingress: true
 panel_icon: mdi:fire-truck
 panel_title: Fire Pages
+# Everyone signed in may see the dashboard card. The app itself keeps the rest
+# to administrators (web.py).
+panel_admin: false
 options:
   department: ""
   area: ""
