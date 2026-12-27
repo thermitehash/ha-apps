@@ -20,6 +20,11 @@ configuration:
   notify:
     name: Phones to notify
     description: Notify actions, for example notify.mobile_app_my_phone.
+  departments:
+    name: Departments you give mutual aid to
+    description: >-
+      The list to choose from when a call is mutual aid. One you type on a
+      call is added to that list by itself.
   look_up_addresses:
     name: Look up addresses
     description: >-

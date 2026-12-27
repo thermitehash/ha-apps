@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 from collections.abc import Coroutine, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -22,6 +23,7 @@ from .calls import (
     is_medical,
     kind_from_words,
     miles,
+    says_mutual_aid,
     severity_from_words,
 )
 from .ha import Connection, HomeAssistant, HomeAssistantError
@@ -51,7 +53,14 @@ TEXT_FIELDS = {
     "Empty when there are none.",
 }
 EDITABLE = ("paged_at", "kind", "age", *TEXT_FIELDS)
-CORRECTABLE = (*EDITABLE, "severity", "page_number", "repeat_of")
+CORRECTABLE = (
+    *EDITABLE,
+    "severity",
+    "page_number",
+    "repeat_of",
+    "mutual_aid",
+    "aid_to",
+)
 INSTRUCTIONS = (
     "Below is a machine transcript of a fire department radio page. Radio audio "
     "is noisy, so words may be wrong. Fill in the fields using only what the "
@@ -76,6 +85,8 @@ class Settings:
     notify: tuple[str, ...] = field(default_factory=tuple)
     keep_audio_days: int = 30
     language: str = "en-US"
+    # Departments to choose from when a call is mutual aid.
+    departments: tuple[str, ...] = field(default_factory=tuple)
 
 
 def full_address(address: str, area: str) -> str:
@@ -186,10 +197,10 @@ class Pipeline:
         Calls saved by an older version also get what it didn't look for.
         """
         for call in self.store.all():
-            before = (call.severity, call.address, call.age)
+            before = (call.severity, call.address, call.age, call.mutual_aid)
             if call.status == "done":
                 self._fill_from_words(call)
-            if (call.severity, call.address, call.age) != before:
+            if before != (call.severity, call.address, call.age, call.mutual_aid):
                 self._match_road(call)
                 if call.address != before[1]:
                     call.maps_url = maps_url(call.address, self.settings.area)
@@ -225,6 +236,18 @@ class Pipeline:
                 listed.append(Place(address, item["name"], (item["lat"], item["lon"])))
         others = [c for c in self.store.all() if call is None or c.key != call.key]
         return Book(others, listed, area)
+
+    def departments(self) -> list[str]:
+        """Departments helped before, the most helped first, then the option's."""
+        helped = Counter(c.aid_to for c in self.store.all() if c.aid_to)
+        names = [
+            *(name for name, _ in helped.most_common()),
+            *self.settings.departments,
+        ]
+        listed: dict[str, str] = {}
+        for name in names:
+            listed.setdefault(name.lower(), name)
+        return list(listed.values())
 
     async def _place_known(self) -> None:
         """Place calls the lookup didn't find, once their address is known."""
@@ -371,6 +394,8 @@ class Pipeline:
         """Fill gaps from the transcript's own words."""
         if "severity" not in call.corrected and is_medical(call.kind):
             call.severity = severity_from_words(call.transcript) or call.severity
+        if "mutual_aid" not in call.corrected:
+            call.mutual_aid = says_mutual_aid(call.transcript)
         if "age" not in call.corrected and is_medical(call.kind):
             call.age = age_from_words(call.transcript) or call.age
         if not call.address and not {"address", "point"} & call.corrected.keys():
@@ -546,7 +571,7 @@ class Pipeline:
             else:
                 call.corrected.setdefault("point", [call.latitude, call.longitude])
                 call.latitude, call.longitude = changes["point"]
-        if changes.keys() - {"severity", "age", "checked"}:
+        if changes.keys() - {"severity", "age", "mutual_aid", "aid_to", "checked"}:
             await self.locate(call)
             self._link_repeat(call)
         self.store.save(call)
@@ -621,11 +646,13 @@ def _alert_text(call: Call, gaps: dict[str, Any] | None) -> tuple[str, str]:
         nature = f"NEAR HOME: {nature}"
     heard = f'(heard as "{call.address_heard}")' if call.address_heard else ""
     level = f"Severity: {call.severity}" if is_medical(call.kind) else ""
+    aid = f"Mutual aid to {call.aid_to}" if call.aid_to else "Mutual aid"
     lines = [
         call.business,
         call.address,
         heard,
         level if call.severity else "",
+        aid if call.mutual_aid else "",
         call.details or call.transcript,
     ]
     if call.risk in ("high", "watch"):

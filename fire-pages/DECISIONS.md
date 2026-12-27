@@ -97,3 +97,10 @@
 2. **Saved medical calls are renamed** on Heather's request, replacing 0.5.0's
    decision 8. Hand-made corrections stay, and the old wording can be put back.
 3. **A call without a severity shows none** in the list, rather than "Not set".
+
+## 0.7.0
+
+1. **The departments are an option**, not part of the app, because this
+   repository is public and the list shows where the user lives.
+2. **The app never fills in the department.** "Mutual aid" in a page can mean
+   giving or getting help, and the names said may be of others on the call.

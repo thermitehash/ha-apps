@@ -17,7 +17,7 @@ const risks = {
   high: "Possible risk to home", watch: "Near home", none: "No risk to home seen",
   unknown: "Risk to home unknown",
 };
-let data = { calls: [], gaps: {}, rules: [], home: null, missing: [] };
+let data = { calls: [], departments: [], gaps: {}, rules: [], home: null, missing: [] };
 let shown = "";
 let editing = null;
 
@@ -105,7 +105,8 @@ function helpBanner() {
 function card(call) {
   const url = `/api/calls/${call.key}`;
   const working = call.status === "working";
-  const rows = [["Kind", boot.kinds[call.kind].label], ["Business", call.business],
+  const rows = [["Kind", boot.kinds[call.kind].label],
+    ["Mutual aid", call.mutual_aid && (call.aid_to ? `To ${call.aid_to}` : "Yes")], ["Business", call.business],
     ["Cross streets", call.cross_streets],
     ["Units", call.units], ["Details", call.details]].filter(([, value]) => value);
   const list = el("dl");
@@ -164,6 +165,37 @@ function repeatChoice(call) {
 }
 
 /* One call on a page of its own, with its recording on top */
+
+/** A box for mutual aid, then which department: from the list or typed. */
+function aidChoice(call, changed) {
+  const OTHER = "\n"; // no department can be called this
+  const box = el("input", { type: "checkbox", name: "mutual_aid", checked: call.mutual_aid });
+  const typed = el("input", { name: "aid_to", value: call.aid_to, autocomplete: "off",
+    maxLength: 100 });
+  const list = el("select", {},
+    el("option", { value: "", textContent: "Not set" }),
+    ...data.departments.map((name) => el("option", { value: name, textContent: name })),
+    el("option", { value: OTHER, textContent: "Not in this list…" }));
+  const other = el("label", { textContent: "Name of the department" }, typed);
+  const which = el("label", { textContent: "Mutual aid to" }, list);
+  const show = () => {
+    list.value = typed.value;
+    if (list.selectedIndex < 0) list.value = OTHER;
+    which.hidden = !box.checked;
+    other.hidden = !box.checked || list.value !== OTHER;
+  };
+  box.onchange = show;
+  list.onchange = () => {
+    const own = list.value === OTHER;
+    typed.value = own ? "" : list.value;
+    other.hidden = !own;
+    if (own) typed.focus();
+    changed();
+  };
+  show();
+  return { show, node: el("div", { className: "aid" },
+    el("label", { className: "check" }, box, "Mutual aid"), which, other) };
+}
 
 /** Omega to Echo in one row. Tapping the chosen level again clears it. */
 function severityBar(call) {
@@ -224,6 +256,7 @@ function correctPage(call) {
   };
   kind.onchange = showKind;
   showKind();
+  const aid = aidChoice(call, () => keep());
   const right = asks.has("address_sure") && el("label", { className: "check" },
     el("input", { type: "checkbox", name: "address_right" }), "Yes, this address is right");
   let point;
@@ -247,7 +280,7 @@ function correctPage(call) {
     suggest(field("Address", "address",
       { need: asks.has("address") ? "address" : "address_sure" }), (place) => choose(place)),
     was("address"), right, label("Kind", "kind", kind), nature, natureCard, was("nature"),
-    age, was("age"), severity,
+    age, was("age"), severity, aid.node,
     field("Details", "details", { tag: "textarea", rows: 3 }), was("details"),
     field("Units", "units"), was("units"),
     field("Cross streets", "cross_streets"), was("cross_streets"),
@@ -277,6 +310,7 @@ function correctPage(call) {
     const body = Object.fromEntries(new FormData(form));
     body.address_right = "address_right" in body;
     body.severity ??= "";
+    body.mutual_aid = "mutual_aid" in body;
     if (point) body.point = point;
     return body;
   };
@@ -309,6 +343,7 @@ function correctPage(call) {
     }
     point = draft.point;
     showKind();
+    aid.show();
     const discard = el("button", { type: "button", textContent: "Discard it" });
     discard.onclick = () => { drafts.removeItem(call.key); showPage(); };
     restored = el("div", { className: "warn" },

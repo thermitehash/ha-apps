@@ -46,6 +46,9 @@ class Call:
     address_sure: bool = False
     # What was heard, when the road was matched to a real one nearby.
     address_heard: str = ""
+    # Helping another department, and which one when known.
+    mutual_aid: bool = False
+    aid_to: str = ""
     cross_streets: str = ""
     units: str = ""
     details: str = ""

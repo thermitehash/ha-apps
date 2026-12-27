@@ -241,9 +241,15 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         assert await card.input_value() == "Fall"
         await card.select_option("Falls")
         await view.get_by_label("Units").fill("Medic 1")
+        assert not await view.get_by_label("Mutual aid to").is_visible()
+        await view.get_by_label("Mutual aid", exact=True).check()
+        await view.get_by_label("Mutual aid to").select_option("Not in this list…")
+        await view.get_by_label("Name of the department").fill("Northville")
         await page.reload()
         await view.get_by_text("It isn't saved yet").wait_for()
         assert await view.get_by_label("Units").input_value() == "Medic 1"
+        typed = view.get_by_label("Name of the department")
+        assert await typed.input_value() == "Northville"
         assert await view.get_by_label("Delta").is_checked()
         business = view.get_by_label("Business or building")
         await business.fill("exam")
@@ -261,6 +267,12 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         await view.get_by_text("This is the next page that needs help").wait_for()
         await view.get_by_label("Details").fill("Typed by hand")
         await view.get_by_label("Echo").click()
+        # A department typed once is in the list for the next call.
+        await view.get_by_label("Mutual aid", exact=True).check()
+        await view.get_by_label("Mutual aid to").select_option("Northville")
+        assert not await view.get_by_label("Name of the department").is_visible()
+        assert await page.evaluate(overflow) <= 0
+        await shoot(page, "aid")
         await view.get_by_role("button", name="I can't tell").click()
         await article.wait_for()
         first, second = store.get("help0"), store.get("help1")
@@ -275,6 +287,8 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         assert first.corrected["nature"] == "Fall"
         assert (second.nature, second.severity) == ("", "Echo")
         assert second.details == "Typed by hand"
+        assert (first.aid_to, second.aid_to) == ("Northville", "Northville")
+        await listed.get_by_text("To Northville").wait_for()
         # What a save replaced can be put back.
         await page.locator("#call-help1").get_by_role("button", name="Correct").click()
         await view.get_by_label("Address").first.fill("15 Example Road")

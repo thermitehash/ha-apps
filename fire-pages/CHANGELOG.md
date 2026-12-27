@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.0
+
+**Mutual aid.**
+
+- **Correct** has a **Mutual aid** box for any kind of call. Ticking it shows a
+  list of departments, and you can type one that isn't there. It is
+  remembered for the next call.
+- The call and its alert show the mutual aid. The box is ticked by itself when
+  the page says "mutual aid".
+- The list comes from a new option, **Departments you give mutual aid to**.
+
 ## 0.6.0
 
 **Simpler call list, and medical titles by age and card.**

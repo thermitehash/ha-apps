@@ -15,6 +15,7 @@ In the **Configuration** tab:
 | Speech-to-text entity | Such as `stt.home_assistant_cloud`, or a local Whisper entity to keep the audio at home. |
 | AI task entity | Picks out address, nature and units from the text. Without one you get the transcript and a kind of call worked out from its words. |
 | Phones to notify | Such as `notify.mobile_app_my_phone`. |
+| Departments you give mutual aid to | The list to choose from when a call is mutual aid. |
 | Look up addresses | Places calls on the map. Needed for the heat map, risk to home and road-name matching. |
 | Keep recordings for | 30 days by default. The call details stay. |
 
@@ -151,6 +152,13 @@ kinds keep a nature in plain words.
 The title is the patient's age and that card: "83 yo, Breathing
 Problems". The age comes from the words said and is left out when none, or more
 than one, was heard.
+
+## Mutual aid
+
+Tick **Mutual aid** under **Correct** when you are helping another department,
+then choose which one, or **Not in this list…** to type it. Departments you
+helped before come first. The app ticks the box itself when the page says
+"mutual aid", and leaves the department for you to choose.
 
 ## Severity
 
