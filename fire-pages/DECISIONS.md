@@ -202,3 +202,21 @@
 3. **The 7-day tile says "saved here"** until it can compare, because the app knows only the pages sent to it.
 4. **Times are sent with the house's time zone**, so they are right on a phone in
    another one.
+
+## 0.14.0
+
+1. **Doubt comes from the AI, not from the speech service.** Home Assistant's
+   speech-to-text result holds only the text, so there is no confidence per word
+   and no time per word. "Play near here" estimates the time.
+2. **A learned fix needs the same neighbor word.** One fix is then enough, and
+   "Amazon" outside "Amazon Fire" stays as it is. Two different meanings that
+   both fit are left to the user.
+3. **Words that change the call are only suggested**: severity, sex, negations.
+   Numbers aren't learned at all.
+4. **Each word fix is saved at once**, apart from the form's Save button, so
+   leaving the page loses nothing. It doesn't mark the call as checked.
+5. **Fixing a word doesn't run the AI again.** The fields are on the same page,
+   and a new answer could change ones that were right.
+6. **Calls from before this version are only marked, never corrected.** The first
+   start learns from the corrections already made in them.
+7. **A removed entry stays removed** until the same fix is made in another call.

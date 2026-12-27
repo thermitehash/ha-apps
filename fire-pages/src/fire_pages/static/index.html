@@ -10,14 +10,14 @@
   :root {
     --bg: #fafafa; --card: #fff; --text: #212121; --muted: #616161; --line: #e0e0e0;
     --accent: #0277bd; --accent-text: #fff; --warn-bg: #fff4e5; --warn: #8a4b00;
-    --danger: #c62828;
+    --danger: #c62828; --fixed: #0b57d0; --ask: #b54300;
     --g0: #257de0; --g1: #f47230; --g2: #00b894; --g3: #f2a600; --g4: #ee7fac; --g5: #008a17;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #111; --card: #1c1c1c; --text: #e1e1e1; --muted: #a5a5a5; --line: #333;
       --accent: #4fc3f7; --accent-text: #00121a; --warn-bg: #3a2a10; --warn: #ffcc80;
-      --danger: #ef9a9a;
+      --danger: #ef9a9a; --fixed: #8ab4f8; --ask: #ffab5e;
       --g0: #338ced; --g1: #e76624; --g2: #00a888; --g3: #d28e05; --g4: #e24d8b; --g5: #0aac23;
     }
   }
@@ -116,6 +116,24 @@
   .suggestions button { display: block; width: 100%; text-align: left; border: 0;
     border-radius: 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
   .suggestions strong, .suggestions span { display: block; }
+  .transcript { margin-bottom: 14px; } .transcript .title { justify-content: space-between; }
+  .words { font-size: 17px; line-height: 2.1; margin: 6px 0; overflow-wrap: anywhere; }
+  .word { cursor: pointer; border-radius: 4px; padding: 5px 1px; }
+  .word:hover, .word.open { background: var(--line); }
+  .app, .help { font-weight: 600; text-decoration: underline; text-underline-offset: 4px;
+    text-decoration-thickness: 2px; }
+  .app { color: var(--fixed); text-decoration-style: dotted; }
+  .help { color: var(--ask); text-decoration-style: wavy; text-decoration-thickness: 1.5px; }
+  .gone { color: var(--muted); text-decoration: line-through; }
+  .word-key { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 14px; margin: 4px 0; }
+  .fix { display: block; line-height: 1.4; font-size: 16px; padding: 10px; margin: 6px 0 10px;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+  .fix .heard { display: block; color: var(--muted); font-size: 14px; margin-bottom: 6px; }
+  .fix .row { margin-top: 8px; }
+  .fix input { margin-top: 8px; } .fix .option { border-color: var(--accent); }
+  #misheard { list-style: none; margin: 0; padding: 0; }
+  #misheard li { display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 6px 0; overflow-wrap: anywhere; }
   .was { display: flex; align-items: center; justify-content: space-between; gap: 10px;
     margin: -4px 0 12px; font-size: 14px; color: var(--muted); }
   .was span { overflow-wrap: anywhere; } .was button { flex: none; }
@@ -238,6 +256,11 @@
         and the Recent call sensor turns off.</p></div>
       <button class="primary">Save</button>
       <p id="settings-said" role="status"></p></form>
+    <div class="card"><h2>Often misheard</h2>
+      <p class="muted">Learned from the words you fix. On a new page the app corrects one by
+        itself only next to the same word as before. Elsewhere it asks you. Saved calls don't
+        change.</p>
+      <ul id="misheard"></ul></div>
     <p class="muted">The department, phones and other options are on the app's Configuration
       tab in Home Assistant.</p>
   </section>

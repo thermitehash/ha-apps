@@ -18,7 +18,7 @@ const risks = {
   unknown: "Risk to home unknown",
 };
 let data = { calls: [], departments: [], gaps: {}, rules: [], home: null, missing: [],
-  recordings: { count: 0, bytes: 0, waiting: 0 }, settings: {} };
+  recordings: { count: 0, bytes: 0, waiting: 0 }, settings: {}, misheard: [] };
 let shown = "";
 let editing = null;
 
@@ -338,16 +338,15 @@ function correctPage(call) {
   const was = (name) => {
     const before = call.corrected[name] ?? (name === "nature" && call.nature_before);
     if (typeof before !== "string" || !before || before === call[name]) return "";
-    // A transcript is long, so its original stays out of sight until it's wanted.
-    const long = name === "transcript";
-    const back = el("button", { type: "button", textContent: long ? "Reset" : "Put back" });
-    back.setAttribute("aria-label", long ? "Reset transcript" : `Put back ${before}`);
+    const back = el("button", { type: "button", textContent: "Put back" });
+    back.setAttribute("aria-label", `Put back ${before}`);
     back.onclick = () => { form.elements[name].value = before; showKind(); keep(); back.disabled = true; };
     return el("div", { className: "was" }, el("span",
-      { textContent: long ? "You edited this." : `Before: ${before}` }), back);
+      { textContent: `Before: ${before}` }), back);
   };
+  const draft = JSON.parse(drafts.getItem(call.key) || "null");
   const form = el("form", { className: "card" },
-    field("Transcript", "transcript", { tag: "textarea", rows: 6 }), was("transcript"),
+    transcriptBox(call, () => keep(), draft?.transcript),
     suggest(field("Business or building", "business"), (place) => choose(place)), was("business"),
     suggest(field("Address", "address",
       { need: asks.has("address") ? "address" : "address_sure" }), (place) => choose(place)),
@@ -402,7 +401,6 @@ function correctPage(call) {
   if (cant) cant.onclick = () => save({ ...typed(), address_right: false });
   const keep = () => drafts.setItem(call.key, JSON.stringify(typed()));
   form.addEventListener("input", keep);
-  const draft = JSON.parse(drafts.getItem(call.key) || "null");
   let restored = "";
   if (draft) {
     for (const [name, value] of Object.entries(draft)) {
@@ -451,6 +449,147 @@ function correctPage(call) {
     call.address_heard && el("p", { className: "warn",
       textContent: `Heard "${call.address_heard}". Matched by sound to a road nearby.` }),
     restored, form].filter(Boolean);
+}
+
+/** The transcript, each word tappable. `open` is a draft typed in the text box, if any. */
+function transcriptBox(call, changed, open) {
+  const text = el("p", { className: "words" });
+  const status = el("span", { className: "muted" });
+  status.setAttribute("role", "status");
+  const problem = el("p", { className: "error", role: "alert" });
+  const reset = link("Reset", () => post({ reset: true }, "The app's transcript is back."));
+  const box = el("textarea", { rows: 6, autocomplete: "off" });
+  box.setAttribute("aria-label", "Transcript");
+  const swapView = link("", () => { typing(!box.name); changed(); });
+  const key = el("div", { className: "word-key" }, "Certain",
+    el("span", { className: "app", textContent: "Corrected by the app" }),
+    el("span", { className: "help", textContent: "Needs help" }));
+  const hint = el("p", { className: "muted" });
+  let words = [];
+  let from = -1; // The words being fixed, while the editor is open.
+  let to = -1;
+
+  // The box only counts when it's used, so it can't bring back older text.
+  const typing = (on) => {
+    box.name = on ? "transcript" : "";
+    box.hidden = !on;
+    text.hidden = key.hidden = on;
+    if (!on) box.value = call.transcript;
+    swapView.textContent = on ? "Back to tapping words" : "Edit as text";
+    hint.textContent = on ? "Going back drops what you typed here."
+      : "Tap any word to fix it. Each fix is saved right away.";
+  };
+  const show = (answer) => {
+    words = answer.words;
+    call.transcript = answer.transcript;
+    reset.hidden = !answer.edited;
+    if (!box.name) box.value = call.transcript;
+    from = to = -1;
+    draw();
+  };
+  const post = async (body, done) => {
+    text.classList.add("busy");
+    problem.textContent = "";
+    try {
+      show(await api(`/api/calls/${call.key}/words`, body));
+      status.textContent = done;
+    } catch (err) { problem.textContent = err.message; }
+    text.classList.remove("busy");
+  };
+  const reading = (list, part) => list.map((word) => word[part]).filter(Boolean).join(" ");
+  const draw = () => {
+    const nodes = [];
+    words.forEach((word, i) => {
+      if (i > from && i < to) return;
+      const some = i === from ? words.slice(from, to) : [word];
+      const states = { app: "corrected by the app", help: "needs help" };
+      const gone = !word.text;
+      const node = el("span", { tabIndex: 0,
+        className: ["word", gone ? "gone" : word.state, i === from && "open"].filter(Boolean).join(" "),
+        textContent: reading(some, "text") || word.heard });
+      node.setAttribute("role", "button");
+      node.setAttribute("aria-expanded", String(i === from));
+      const state = gone ? "removed" : states[word.state];
+      if (state) node.setAttribute("aria-label", `${node.textContent}, ${state}`);
+      node.onclick = () => {
+        [from, to] = i === from ? [-1, -1] : [i, i + 1];
+        draw();
+      };
+      node.onkeydown = (event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        node.click();
+      };
+      nodes.push(node, " ");
+      if (i === from) nodes.push(editor(some));
+    });
+    text.replaceChildren(...nodes);
+  };
+  const editor = (some) => {
+    const was = reading(some, "text");
+    const heard = reading(some, "heard");
+    const fix = (value, done) => post({ start: from, end: to, was, text: value }, done);
+    const bare = was.replace(/[.,;:!?]+$/, "");
+    const input = el("input", { value: bare, autocomplete: "off", maxLength: 500 });
+    input.setAttribute("aria-label", "What was said");
+    const use = () => {
+      const value = input.value.trim();
+      if (!value) fix("", "Removed.");
+      else fix(value === bare ? was : value, "Saved.");
+    };
+    // It sits inside the call's form, which Enter must not save.
+    input.onkeydown = (event) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      use();
+    };
+    input.oninput = (event) => event.stopPropagation();
+    const button = (textContent, onclick, more = {}) =>
+      el("button", { type: "button", textContent, onclick, ...more });
+    const widen = (a, b) => () => { from += a; to += b; draw(); };
+    const options = [...new Set(some.length === 1 ? some[0].options : [])];
+    return el("span", { className: "fix" },
+      heard !== was && el("span", { className: "heard", textContent: heard
+        ? `Heard: ${heard}` : "Added by you" }),
+      options.length > 0 && el("span", { className: "row" },
+        ...options.map((option) => button(option, () => fix(option, "Saved."), { className: "option" }))),
+      input,
+      el("span", { className: "row" },
+        button("Save", use, { className: "primary" }),
+        some.some((word) => word.state === "help" || word.state === "app")
+          && button("It's right", () => fix(was, "Marked as right.")),
+        heard && heard !== was && button("Undo", () => fix(heard, "Back to what was heard.")),
+        was && button("Remove", () => fix("", "Removed."))),
+      el("span", { className: "row" },
+        call.audio && button("Play near here", () => playNear(call, words, from)),
+        from > 0 && button("+ Word before", widen(-1, 0)),
+        to < words.length && button("+ Word after", widen(0, 1))));
+  };
+  typing(open !== undefined);
+  box.value = open ?? call.transcript;
+  api(`/api/calls/${call.key}/words`).then(show).catch((err) => {
+    typing(true);
+    problem.textContent = err.message;
+  });
+  return el("div", { className: "transcript" },
+    el("div", { className: "row title" }, el("strong", { textContent: "Transcript" }), status),
+    key, text, box, problem, hint, el("div", { className: "row" }, swapView, reset));
+}
+
+/** The speech service gives no times, so a word's place in the text stands in for them. */
+function playNear(call, words, index) {
+  const audio = document.querySelector(".listen audio");
+  const length = (list) => list.reduce((sum, word) => sum + word.heard.length + 1, 0);
+  const start = () => {
+    audio.currentTime = Math.max(0,
+      audio.duration * length(words.slice(0, index)) / length(words) - 2);
+    audio.play().catch(() => {});
+  };
+  if (audio.readyState) start();
+  else {
+    audio.addEventListener("loadedmetadata", start, { once: true });
+    audio.load();
+  }
 }
 
 /** One segment per call in this round: done, this one, still to come. */
@@ -853,6 +992,23 @@ function drawSettings() {
   }
 }
 
+function drawMisheard() {
+  $("misheard").replaceChildren(...(data.misheard.length ? data.misheard.map((entry) => {
+    const remove = el("button", { type: "button", textContent: "Remove" });
+    remove.setAttribute("aria-label", `Remove ${entry.heard}, ${entry.meant}`);
+    remove.onclick = async () => {
+      remove.disabled = true;
+      try { data.misheard = (await api("/api/misheard/remove", entry)).misheard; }
+      catch { remove.disabled = false; return; }
+      drawMisheard();
+    };
+    return el("li", {}, el("span", {}, `${entry.heard} → `,
+      el("strong", { textContent: entry.meant }),
+      el("span", { className: "muted", textContent:
+        ` ${entry.calls} call${entry.calls === 1 ? "" : "s"}` })), remove);
+  }) : [el("li", { className: "muted", textContent: "Nothing yet. Fix a word in a transcript and it shows up here." })]));
+}
+
 $("settings").oninput = () => {
   $("settings").dataset.typed = "1";
   $("settings-said").textContent = "";
@@ -893,6 +1049,7 @@ function showPage() {
     : [el("p", { className: "muted", textContent: "No calls yet." })]));
   drawHistory();
   drawSettings();
+  drawMisheard();
 }
 
 async function refresh(force = false, redraw = true) {

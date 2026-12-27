@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.14.0
+
+**Fix a transcript one word at a time, and the app learns from it.**
+
+- Correct shows the whole transcript in three colors: certain, corrected by the
+  app (blue, dotted line) and needs help (orange, wavy line).
+- Tap a word to pick a suggestion, type what was said, mark it as right, undo
+  the app's correction or remove it. Each fix is saved right away.
+- "Play near here" plays the recording from about that word. "Edit as text"
+  still opens the whole transcript.
+- The app keeps a list of what is often misheard, from your fixes and from the
+  calls you corrected before. New pages use it. The list is in Settings, where
+  each entry can be removed.
+
 ## 0.13.0
 
 **Three quick stats at the top of Calls.**

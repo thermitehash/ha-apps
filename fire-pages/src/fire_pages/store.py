@@ -33,6 +33,8 @@ class Call:
     status: str = "working"
     error: str = ""
     transcript: str = ""
+    # The transcript's pieces (see words.py); empty for calls saved before 0.14.0.
+    words: list[dict[str, str]] = field(default_factory=list)
     kind: str = "unknown"
     nature: str = ""
     # What the nature was before the app swapped it for an MPDS card.

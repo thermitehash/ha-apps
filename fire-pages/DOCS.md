@@ -93,6 +93,32 @@ The 7 days are compared with the weekly average of up to 12 weeks before, once
 there are 4. "Busier" is at least half again as many and 2 calls more; "quieter"
 is at most half as many and 2 calls fewer.
 
+## Transcript colors and learning
+
+On **Correct**, each word of the transcript is certain (plain), corrected by the
+app (blue, dotted line) or in need of help (orange, wavy line). Tap any word to
+fix it. "+ Word before" and "+ Word after" take a neighbor along.
+
+Home Assistant's speech-to-text gives only text, without how sure it is of each
+word. So the orange words come from the AI's reading, from an address that isn't
+sure, and from what was misheard before. A wrong word can still look certain.
+"Play near here" goes by the word's place in the text, so it can be a few
+seconds off.
+
+Each fix goes on the **Often misheard** list in Settings:
+
+- On a new page, the app corrects an entry by itself only when a word next to it
+  is the same as in a call you fixed. Otherwise the word turns orange, with the
+  fix as a suggestion.
+- Numbers are never learned. Severity, sex and words such as "not" are only ever
+  suggested, because a wrong guess would change the call.
+- Marking a word as right, or undoing the app's correction, makes it more careful
+  with that word.
+- Saved calls never change by themselves.
+
+The list stays in the app. Up to 40 entries go to your AI entity with each new
+transcript, to help it pick out the details.
+
 ## Dashboard card
 
 Edit a dashboard, choose **Add card** and pick **Fire Pages**. The app makes the

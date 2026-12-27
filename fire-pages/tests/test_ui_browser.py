@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from datetime import datetime, timedelta
 import os
 from typing import Any
@@ -11,8 +12,9 @@ import pytest
 from fire_pages.pipeline import maps_url
 from fire_pages.prefs import Prefs
 from fire_pages.store import Call
+from fire_pages.words import pieces_of
 
-from .conftest import DETAILS, LINK, STAMP, Rig
+from .conftest import DETAILS, LINK, STAMP, Rig, tone
 
 playwright = pytest.importorskip("playwright.async_api")
 SHOTS = os.environ.get("FIRE_PAGES_SCREENSHOTS")
@@ -225,6 +227,7 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         assert 0 <= box["y"] < 40
         await view.get_by_text("Check:").wait_for(state="attached")
         await view.get_by_label("Nature", exact=True).fill("Corrected alarm")
+        await view.get_by_role("button", name="Edit as text").click()
         await view.get_by_label("Transcript").fill("Engine 1 to Example Street.")
         await view.locator(".pick").click(position={"x": 100, "y": 150})
         # A call that isn't medical has a type instead of a severity.
@@ -250,12 +253,15 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         # Only the edited transcript is shown, and the original can come back.
         await article.get_by_role("button", name="Correct").click()
         original = "Engine 1, Tanker 2, respond to <b>123</b> Example Street."
-        words = view.get_by_label("Transcript", exact=True)
-        assert await words.input_value() == "Engine 1 to Example Street."
-        assert await view.get_by_text("Tanker 2, respond").count() == 0
+        words = view.locator(".words")
+        reset = view.get_by_role("button", name="Reset", exact=True)
+        await reset.wait_for()
+        # What was removed stays, struck through, so a tap can bring it back.
+        assert await words.locator(".gone").all_inner_texts() == ["<b>123</b>"]
         await shoot(page, "reset")
-        await view.get_by_role("button", name="Reset transcript").click()
-        assert await words.input_value() == original
+        await reset.click()
+        await reset.wait_for(state="hidden")
+        assert " ".join((await words.inner_text()).split()) == original
         await view.get_by_role("button", name="Save", exact=True).click()
         await article.wait_for()
         saved = store.get(STAMP)
@@ -548,4 +554,121 @@ async def test_quick_stats(rig: Rig, scheme: str, width: int) -> None:
         assert texts[1].startswith("Last First Alarm | 12 days | ago · mutual aid")
         assert texts[2].startswith("Past 7 days | 6 calls | Busier than usual")
         assert await page.locator(".stat.filled").count() == 3
+        await browser.close()
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+async def test_tap_to_fix(  # noqa: PLR0915 - one walk from a fix to the next page
+    rig: Rig, scheme: str
+) -> None:
+    """Fix one word at a time; the next page then comes out right."""
+    store = rig.pipeline.store
+    heard = (
+        "CMS call from Amazon Fire. 12 Example Rd. Go for a 80 year old "
+        "male who fell. Alpha, 12 Example Rd. EMS call from Amazon "
+        "Fire first page 1530."
+    )
+    store.save(
+        Call(
+            STAMP,
+            "2026-01-02T15:30:45",
+            "test",
+            status="done",
+            kind="medical",
+            nature="Falls",
+            severity="Alpha",
+            age="80",
+            latitude=40.0,
+            longitude=-89.0,
+            transcript=heard,
+            address="12 Example Road",
+            address_sure=True,
+            unsure="'CMS' and 'Amazon Fire' may be misheard.",
+        )
+    )
+    store.save_audio(STAMP, tone())
+    async with playwright.async_playwright() as p:
+        browser = await p.chromium.launch(
+            executable_path=os.environ.get("FIRE_PAGES_CHROMIUM")
+        )
+        page = await browser.new_page(
+            viewport={"width": 390, "height": 844},
+            color_scheme=scheme,
+            device_scale_factor=2,
+        )
+        page.set_default_timeout(8000)
+
+        async def shoot(name: str) -> None:
+            assert await page.evaluate("document.body.scrollWidth <= innerWidth")
+            if SHOTS:
+                await page.screenshot(path=f"{SHOTS}/{name}-{scheme}.png")
+
+        await page.goto(f"{rig.client.make_url('/')}#correct-{STAMP}")
+        words = page.locator(".words")
+        asks = words.locator(".help")
+        await asks.first.wait_for()
+        assert await asks.all_inner_texts() == ["CMS", "Amazon Fire.", "Amazon Fire"]
+
+        # A suggestion takes one tap.
+        await asks.first.click()
+        await page.get_by_role("button", name="Play near here").click()
+        await shoot("tap-to-fix")
+        await words.get_by_role("button", name="EMS", exact=True).first.click()
+        await page.get_by_text("Saved.").wait_for()
+        assert await asks.count() == 2
+
+        # Typing works by keyboard too, and Enter saves the word, not the call.
+        await asks.first.press("Enter")
+        await page.get_by_label("What was said").fill("Sample Fire")
+        await page.get_by_label("What was said").press("Enter")
+        await asks.nth(1).wait_for(state="detached")
+        assert await page.get_by_role("heading", name="Correct this call").is_visible()
+
+        # The same words later in the page now have the fix as a suggestion.
+        await asks.first.click()
+        await words.get_by_role("button", name="Sample Fire", exact=True).wait_for()
+        await page.get_by_role("button", name="It's right").click()
+        await asks.first.wait_for(state="detached")
+
+        # A word can take its neighbor along.
+        await words.get_by_role("button", name="for", exact=True).click()
+        await page.get_by_role("button", name="+ Word after").click()
+        assert await page.get_by_label("What was said").input_value() == "for a"
+        await page.get_by_label("What was said").fill("for an")
+        await words.get_by_role("button", name="Save", exact=True).click()
+        await words.get_by_role("button", name="for an", exact=True).wait_for()
+        saved = store.get(STAMP)
+        assert saved is not None
+        assert saved.transcript.startswith("EMS call from Sample Fire. 12")
+        assert "Go for an 80 year" in saved.transcript
+        assert not saved.reviewed
+
+        new = dataclasses.replace(
+            saved, key="new", paged_at="2026-01-03T15:30:45", corrected={}, unsure=""
+        )
+        again = "CMS call from Amazon Fire, 12 Example Rd. A truck from Amazon."
+        rig.pipeline._write(
+            new, rig.pipeline.misheard.apply(pieces_of(again), fix=True)
+        )
+        store.save(new)
+        await page.goto(f"{rig.client.make_url('/')}#correct-new")
+        await page.reload()
+        fixed = words.locator(".app")
+        await fixed.first.wait_for()
+        await shoot("app-corrected")
+        assert await fixed.all_inner_texts() == ["EMS", "Sample"]
+        assert await asks.all_inner_texts() == ["Amazon."]
+        await fixed.first.click()
+        await page.get_by_text("Heard: CMS").wait_for()
+        await page.get_by_role("button", name="Undo").click()
+        await words.get_by_role("button", name="CMS", exact=True).wait_for()
+
+        await page.get_by_role("button", name="Calls").first.click()
+        await page.get_by_role("button", name="Settings").click()
+        listed = page.locator("#misheard li")
+        before = await listed.count()
+        await listed.first.scroll_into_view_if_needed()
+        await shoot("misheard")
+        await listed.first.get_by_role("button").click()
+        await listed.nth(before - 1).wait_for(state="detached")
         await browser.close()
