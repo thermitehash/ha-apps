@@ -195,7 +195,11 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         await view.get_by_label("Nature", exact=True).fill("Corrected alarm")
         await view.get_by_label("Transcript").fill("Engine 1 to Example Street.")
         await view.locator(".pick").click(position={"x": 100, "y": 150})
+        # A call that isn't medical has a type instead of a severity.
         assert not await view.get_by_label("Severity").is_visible()
+        types = view.get_by_role("group", name="Type").get_by_role("radio")
+        assert await types.count() == 3
+        await view.get_by_role("radio", name="First Alarm").click()
         assert await page.evaluate(overflow) <= 0
         assert await page.get_by_text("Units").count() == 0
         await shoot(page, "correct")
@@ -204,7 +208,9 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         await main_page()
         saved = store.get(STAMP)
         assert saved is not None
-        assert set(saved.corrected) == {"nature", "point", "transcript"}
+        assert set(saved.corrected) == {"nature", "point", "transcript", "alarm_type"}
+        band = "e => getComputedStyle(e.querySelector('.band')).backgroundColor"
+        assert await article.evaluate(band) == "rgb(198, 40, 40)"
         assert saved.transcript == "Engine 1 to Example Street."
         # The doubts are settled, on the list too.
         assert await article.get_by_text("Check:").count() == 0

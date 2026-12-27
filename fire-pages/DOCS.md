@@ -81,13 +81,16 @@ app got it wrong, use **Correct** and change **This page is**.
 
 The first rule that fits a call decides how it alerts. Out of the box:
 
-1. **Risk to my home**: critical.
-2. **Fire or hazard that may be near**: time-sensitive. It includes calls
+1. **First Alarm, not mutual aid**: critical. A page that names both a first
+   alarm and another type counts as a first alarm. When the page doesn't
+   clearly say that you are giving mutual aid, it alerts.
+2. **Risk to my home**: critical.
+3. **Fire or hazard that may be near**: time-sensitive. It includes calls
    whose risk is unknown.
-3. **Every other call**: normal.
+4. **Every other call**: normal.
 
-A rule can check the kind of call, the risk to home, the distance and a word
-in the page. Tapping an alert opens the address in Google Maps.
+A rule can check the kind of call, its type, mutual aid, the risk to home, the
+distance and a word in the page. Tapping an alert opens the address in Google Maps.
 
 ## Risk to home
 
@@ -177,13 +180,17 @@ then choose which one, or **Not in this list…** to type it. Departments you
 helped before come first. The app ticks the box itself when the page says
 "mutual aid", and leaves the department for you to choose.
 
-## Severity
+## Severity and type
 
 Medical calls have a severity: Omega, Alpha, Bravo, Charlie, Delta or Echo,
 the levels dispatchers use (MPDS). The app fills it in only when a level is
 said, such as "Charlie response", and never judges it from the symptoms.
 Tap a level to set it, and tap it again to clear it. The colors are the app's
 own; MPDS doesn't define any.
+
+Other calls have a type instead: Still, Supervisory or First Alarm. It works the
+same way, and stays unset when the page names none of them. It doesn't change the
+risk to home.
 
 ## Corrections
 

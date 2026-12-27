@@ -125,3 +125,10 @@
 3. **Saving settles the app's doubts; "I can't tell" doesn't.** A road matched
    by sound keeps its note until the address is confirmed, because the map
    and the risk to home depend on it.
+4. **The type of a call that isn't medical is separate from its severity**, and
+   doesn't change the risk to home. "Still" is also an everyday word, so it
+   counts only where it names the call, such as "still alarm".
+5. **A doubt about a First Alarm alerts.** It wins when two types are heard,
+   it counts even if the page was taken for a medical call, and only words for
+   giving mutual aid hold the critical alert back. It is an ordinary rule, so
+   it can be changed or removed, and it is added once to rules saved earlier.

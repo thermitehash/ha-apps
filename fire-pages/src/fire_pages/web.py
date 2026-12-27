@@ -20,7 +20,7 @@ from typing import Any
 
 from aiohttp import web
 
-from .calls import CARDS, GROUPS, KINDS, SEVERITIES, age_from_typing
+from .calls import ALARM_TYPES, CARDS, GROUPS, KINDS, SEVERITIES, age_from_typing
 from .ha import HomeAssistantError
 from .help import NEEDS
 from .pages import missing_pages
@@ -169,6 +169,7 @@ class PagesWeb:
             "csrf": self.token,
             "groups": GROUPS,
             "severities": SEVERITIES,
+            "alarm_types": ALARM_TYPES,
             "needs": NEEDS,
             "cards": [[number, name] for number, name in CARDS.items()],
             "kinds": {k: {"label": v[0], "group": v[1]} for k, v in KINDS.items()},
@@ -369,7 +370,7 @@ def _changes(body: dict[str, Any]) -> dict[str, Any]:
 
 
 def _answers(body: dict[str, Any]) -> dict[str, Any]:
-    """Check the age, the severity and the answers to the app's questions."""
+    """Check the age, the severity or type, and the answers to the app's questions."""
     changes: dict[str, Any] = {}
     if "age" in body:
         age = age_from_typing(str(body["age"]).strip())
@@ -382,6 +383,10 @@ def _answers(body: dict[str, Any]) -> dict[str, Any]:
         if body["severity"] not in ("", *SEVERITIES):
             raise SourceError("Choose a severity.")
         changes["severity"] = body["severity"]
+    if "alarm_type" in body:
+        if body["alarm_type"] not in ("", *ALARM_TYPES):
+            raise SourceError("Choose a type.")
+        changes["alarm_type"] = body["alarm_type"]
     for name in ("address_right", "reviewed"):
         if body.get(name) is True:
             changes[name] = True

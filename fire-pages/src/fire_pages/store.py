@@ -40,6 +40,8 @@ class Call:
     age: str = ""
     # A medical call's level, Omega to Echo; "" when it wasn't said.
     severity: str = ""
+    # Any other call's type: Still, Supervisory or First Alarm; "" when neither.
+    alarm_type: str = ""
     # The business, facility or building named in the page.
     business: str = ""
     address: str = ""

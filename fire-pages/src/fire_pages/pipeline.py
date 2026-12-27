@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections import Counter
 from collections.abc import Coroutine, Mapping
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 import json
 import logging
@@ -15,10 +15,12 @@ from urllib.parse import urlencode
 
 from .book import Book, Place, same_town
 from .calls import (
+    ALARM_TYPES,
     CARDS,
     KINDS,
     SEVERITIES,
     age_from_words,
+    alarm_type_from_words,
     home_risk,
     is_medical,
     kind_from_words,
@@ -57,6 +59,7 @@ EDITABLE = ("paged_at", "kind", "age", "transcript", *TEXT_FIELDS)
 CORRECTABLE = (
     *EDITABLE,
     "severity",
+    "alarm_type",
     "page_number",
     "repeat_of",
     "mutual_aid",
@@ -200,12 +203,13 @@ class Pipeline:
         Calls saved by an older version also get what it didn't look for.
         """
         for call in self.store.all():
-            before = (call.severity, call.address, call.age, call.mutual_aid)
-            if call.status == "done":
+            before = asdict(call)
+            # An edited transcript is the user's, and so are the fields beside it.
+            if call.status == "done" and "transcript" not in call.corrected:
                 self._fill_from_words(call)
-            if before != (call.severity, call.address, call.age, call.mutual_aid):
+            if before != asdict(call):
                 self._match_road(call)
-                if call.address != before[1]:
+                if call.address != before["address"]:
                     call.maps_url = maps_url(call.address, self.settings.area)
                 self.store.save(call)
             if call.status == "working":
@@ -402,12 +406,21 @@ class Pipeline:
             and level.lower() in call.transcript.lower()
         ):
             call.severity = level
+        kind = found.get("alarm_type")
+        if (
+            "alarm_type" not in call.corrected
+            and kind in ALARM_TYPES
+            and kind.lower() in call.transcript.lower()
+        ):
+            call.alarm_type = kind
         self._fill_from_words(call)
 
     def _fill_from_words(self, call: Call) -> None:
         """Fill gaps from the transcript's own words."""
         if "severity" not in call.corrected and is_medical(call.kind):
             call.severity = severity_from_words(call.transcript) or call.severity
+        if "alarm_type" not in call.corrected and not is_medical(call.kind):
+            call.alarm_type = alarm_type_from_words(call.transcript) or call.alarm_type
         if "mutual_aid" not in call.corrected:
             call.mutual_aid = says_mutual_aid(call.transcript)
         if "age" not in call.corrected and is_medical(call.kind):
@@ -438,6 +451,13 @@ class Pipeline:
             "response'. 'not said' when none was. Never judge it yourself.",
             "required": True,
             "selector": {"select": {"options": [*SEVERITIES, "not said"]}},
+        }
+        structure["alarm_type"] = {
+            "description": "Calls that aren't medical only: what the page calls it, "
+            "a still, a supervisory or a first alarm. 'not said' when it names none "
+            "of them. Never judge it yourself.",
+            "required": True,
+            "selector": {"select": {"options": [*ALARM_TYPES, "not said"]}},
         }
         structure["address_sure"] = {
             "description": "True only if the address is complete and clearly heard, "
@@ -584,6 +604,7 @@ class Pipeline:
                 call.latitude, call.longitude = changes["point"]
         if changes.keys() - {
             "severity",
+            "alarm_type",
             "age",
             "mutual_aid",
             "aid_to",
@@ -663,13 +684,15 @@ def _alert_text(call: Call, gaps: dict[str, Any] | None) -> tuple[str, str]:
     if call.risk == "high":
         nature = f"NEAR HOME: {nature}"
     heard = f'(heard as "{call.address_heard}")' if call.address_heard else ""
-    level = f"Severity: {call.severity}" if is_medical(call.kind) else ""
+    level = f"Severity: {call.severity}" if call.severity else ""
+    if not is_medical(call.kind):
+        level = f"Type: {call.alarm_type}" if call.alarm_type else ""
     aid = f"Mutual aid to {call.aid_to}" if call.aid_to else "Mutual aid"
     lines = [
         call.business,
         call.address,
         heard,
-        level if call.severity else "",
+        level,
         aid if call.mutual_aid else "",
         call.details or call.transcript,
     ]

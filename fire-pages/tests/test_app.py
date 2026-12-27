@@ -489,3 +489,42 @@ async def test_a_correction_teaches_the_road(rig: Rig) -> None:
     await rig.post("/api/submit", json={"text": f"PAGE AUDIO! {later}"})
     call = await rig.settle()
     assert (call["address"], call["address_heard"]) == ("9 Smyth Road", "9 Smith Road")
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize(
+    ("said", "level"),
+    [
+        ("First alarm, 123 Example Street", "critical"),
+        ("Still alarm, upgraded to a first alarm", "critical"),
+        ("First alarm, mutual aid is coming from Northville", "critical"),
+        ("Mutual aid to Northville for a first alarm", "active"),
+        ("Still alarm, 123 Example Street", "active"),
+        ("Supervisory alarm, 123 Example Street", "active"),
+    ],
+)
+async def test_first_alarm_is_critical(rig: Rig, said: str, level: str) -> None:
+    rig.fake.transcript = said
+    await run_call(rig)
+    [(_, push)] = rig.fake.pushes
+    assert push["data"]["push"]["interruption-level"] == level
+    # Correcting a saved call never alerts.
+    await rig.post(f"/api/calls/{STAMP}/correct", json={"alarm_type": "First Alarm"})
+    assert len(rig.fake.pushes) == 1
+
+
+@needs_ffmpeg
+async def test_first_alarm_taken_for_medical_is_critical(rig: Rig) -> None:
+    rig.fake.transcript = "First alarm, 123 Example Street, burned patient"
+    call = await run_call(rig, kind="medical")
+    assert (call["alarm_type"], call["rule"]) == ("", "First Alarm, not mutual aid")
+
+
+def test_first_alarm_rule_joins_saved_rules_once(tmp_path: Path) -> None:
+    path = tmp_path / "rules.json"
+    path.write_text('[{"name": "Mine", "level": "none"}]')
+    book = RuleBook(path)
+    assert [rule.name for rule in book.rules] == ["First Alarm, not mutual aid", "Mine"]
+    # Once removed by hand, it stays away.
+    book.save(book.rules[1:])
+    assert [rule.name for rule in RuleBook(path).rules] == ["Mine"]

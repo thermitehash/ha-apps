@@ -54,9 +54,17 @@ def kind_from_words(transcript: str) -> str:
     return "unknown"
 
 
+_MUTUAL_AID = re.compile(
+    r"\bmutual[\s-]+aid\b"
+    r"(?!(?:\s+(?:is|was|requested|coming|responding|en|route|companies|units))*"
+    r"\s+from\b)",
+    re.I,
+)
+
+
 def says_mutual_aid(transcript: str) -> bool:
-    """Whether the page itself speaks of mutual aid."""
-    return re.search(r"\bmutual[\s-]+aid\b", transcript, re.I) is not None
+    """Whether the page itself speaks of giving mutual aid, not of getting it."""
+    return _MUTUAL_AID.search(transcript) is not None
 
 
 def is_medical(kind: str) -> bool:
@@ -118,6 +126,32 @@ def severity_from_words(transcript: str) -> str:
     said = {(m[1] or m[2]).capitalize() for m in _SEVERITY.finditer(transcript)}
     levels = {"Alpha" if level == "Alfa" else level for level in said}
     return levels.pop() if len(levels) == 1 else ""
+
+
+# What a call that isn't medical is paged as; "" when it is none of these.
+FIRST_ALARM = "First Alarm"
+ALARM_TYPES = ("Still", "Supervisory", FIRST_ALARM)
+# "Still" is also an everyday word, so it counts only where it names the call.
+_ALARM_TYPES = {
+    "Still": re.compile(
+        r"\bstill[\s-]+(?:alarm|response|assignment)\b"
+        r"|\ba[\s-]+still(?=\s+(?:at|for|to|on)\b|\s*[.,;]|\s*$)",
+        re.I,
+    ),
+    "Supervisory": re.compile(r"\bsupervisory\b", re.I),
+    FIRST_ALARM: re.compile(r"\b(?:first|1st)[\s-]+alarm\b", re.I),
+}
+
+
+def alarm_type_from_words(transcript: str) -> str:
+    """Return the type the dispatcher said, or "" when that isn't clear.
+
+    A first alarm wins over the others, so an upgraded call still alerts.
+    """
+    said = [name for name, words in _ALARM_TYPES.items() if words.search(transcript)]
+    if FIRST_ALARM in said:
+        return FIRST_ALARM
+    return said[0] if len(said) == 1 else ""
 
 
 _SMALL = [

@@ -109,7 +109,7 @@ function doubts(call) {
     && el("p", { className: "warn", textContent: `Check: ${call.unsure}` });
 }
 
-/** The business and address, opening the map. Plain, so severity is a card's only strong color. */
+/** The business and address, opening the map. Plain, so the level is a card's only strong color. */
 function mapRow(call) {
   const place = call.address || "Place set by hand";
   const pin = draw("svg", { viewBox: "0 0 24 24", width: 22, height: 22, "aria-hidden": "true" });
@@ -137,14 +137,14 @@ function card(call) {
     list.append(el("dt", { textContent: name }), el("dd", { textContent: value }));
   }
   const done = call.status === "done";
-  const severity = boot.kinds[call.kind].group === "Medical" && call.severity;
+  const level = boot.kinds[call.kind].group === "Medical" ? call.severity : call.alarm_type;
   const corrected = Object.keys(call.corrected).length > 0;
   return el("article", { id: `call-${call.key}`,
-    className: severity ? `card severe ${severity.toLowerCase()}` : "card" },
+    className: level ? `card severe ${levelClass(level)}` : "card" },
     el("div", { className: "band" },
       el("div", { className: "muted" },
         el("span", { textContent: when(call.paged_at) + pageNumber(call) }),
-        severity && el("strong", { className: "badge", textContent: severity })),
+        level && el("strong", { className: "badge", textContent: level })),
       el("h2", { textContent: working ? "Working on it…" : call.title || "Fire page" })),
     call.maps_url && mapRow(call),
     call.address_heard && el("p", { className: "warn",
@@ -220,11 +220,13 @@ function aidChoice(call, changed) {
     el("label", { className: "check" }, box, "Mutual aid"), which, other) };
 }
 
-/** Omega to Echo in one row. Tapping the chosen level again clears it. */
-function severityBar(call) {
-  let chosen = call.severity;
-  const bar = el("div", { className: "levels" }, ...boot.severities.map((value) => {
-    const input = el("input", { type: "radio", name: "severity", value, checked: value === chosen });
+const levelClass = (level) => level.toLowerCase().replace(" ", "-");
+
+/** All levels in one row. Tapping the chosen one again clears it. */
+function levelBar(call, name, legend, values) {
+  let chosen = call[name];
+  const bar = el("div", { className: "levels" }, ...values.map((value) => {
+    const input = el("input", { type: "radio", name, value, checked: value === chosen });
     input.onclick = () => {
       // The form's own state may have changed since, from a kept draft.
       chosen = input.dataset.was === "1" ? "" : value;
@@ -232,7 +234,7 @@ function severityBar(call) {
       remember();
       input.dispatchEvent(new Event("input", { bubbles: true }));
     };
-    return el("label", { className: `level ${value.toLowerCase()}` }, input,
+    return el("label", { className: `level ${levelClass(value)}` }, input,
       el("span", { textContent: value }));
   }));
   const remember = () => {
@@ -240,7 +242,7 @@ function severityBar(call) {
   };
   remember();
   bar.addEventListener("restored", remember);
-  return el("fieldset", { className: "severity" }, el("legend", { textContent: "Severity" }), bar);
+  return el("fieldset", {}, el("legend", { textContent: legend }), bar);
 }
 
 function correctPage(call) {
@@ -255,14 +257,19 @@ function correctPage(call) {
   const kind = el("select", { name: "kind" }, ...Object.entries(boot.kinds)
     .map(([value, { label: textContent }]) => el("option", { value, textContent })));
   kind.value = call.kind;
-  const severity = severityBar(call);
+  const bars = {
+    severity: levelBar(call, "severity", "Severity", boot.severities),
+    alarm_type: levelBar(call, "alarm_type", "Type", boot.alarm_types),
+  };
   // A medical call's nature is an MPDS card. The list writes into the text field.
   const nature = field("Nature", "nature");
   const cards = el("select");
   const age = field("Age", "age", { placeholder: "83, or 6 months" });
   const natureCard = label("Nature (MPDS card)", "nature", cards);
   const showKind = () => {
-    severity.hidden = age.hidden = boot.kinds[kind.value].group !== "Medical";
+    const medical = boot.kinds[kind.value].group === "Medical";
+    bars.severity.hidden = age.hidden = !medical;
+    bars.alarm_type.hidden = medical;
     nature.hidden = kind.value === "medical";
     natureCard.hidden = !nature.hidden;
     const now = nature.querySelector("input").value;
@@ -304,7 +311,7 @@ function correctPage(call) {
     suggest(field("Address", "address",
       { need: asks.has("address") ? "address" : "address_sure" }), (place) => choose(place)),
     was("address"), right, label("Kind", "kind", kind), nature, natureCard, was("nature"),
-    age, was("age"), severity, aid.node,
+    age, was("age"), ...Object.values(bars), aid.node,
     field("Details", "details", { tag: "textarea", rows: 3 }), was("details"),
     field("Cross streets", "cross_streets"), was("cross_streets"),
     field("Still unsure about", "unsure", { tag: "textarea", rows: 2 }), was("unsure"),
@@ -332,7 +339,7 @@ function correctPage(call) {
   const typed = () => {
     const body = Object.fromEntries(new FormData(form));
     body.address_right = "address_right" in body;
-    body.severity ??= "";
+    for (const name of Object.keys(bars)) body[name] ??= "";
     body.mutual_aid = "mutual_aid" in body;
     if (point) body.point = point;
     return body;
@@ -358,9 +365,9 @@ function correctPage(call) {
   if (draft) {
     for (const [name, value] of Object.entries(draft)) {
       const input = form.elements[name];
-      if (name === "severity") {
+      if (name in bars) {
         for (const level of input) level.checked = level.value === value;
-        severity.querySelector(".levels").dispatchEvent(new Event("restored"));
+        bars[name].querySelector(".levels").dispatchEvent(new Event("restored"));
       } else if (input?.type === "checkbox") input.checked = value;
       else if (input) input.value = value;
     }
@@ -697,6 +704,8 @@ function drawRules() {
       .map(([value, textContent]) => el("option", { value, textContent })));
     level.value = rule.level;
     level.onchange = () => { rule.level = level.value; };
+    const own = el("input", { type: "checkbox", checked: rule.not_mutual_aid });
+    own.onchange = () => { rule.not_mutual_aid = own.checked; };
     const move = (label, to) => {
       const button = el("button", { type: "button", textContent: label,
         disabled: to < 0 || to >= rules.length });
@@ -711,6 +720,8 @@ function drawRules() {
       el("details", {},
         el("summary", { textContent: "When (nothing chosen means any)" }),
         checks("Kind of call", kinds, rule.kinds),
+        checks("Type", Object.fromEntries(boot.alarm_types.map((t) => [t, t])), rule.alarm_types),
+        el("label", { className: "check" }, own, "Not when it's mutual aid"),
         checks("Risk to home", risks, rule.risks),
         bind("Within this many miles of home", rule, "within_miles",
           { type: "number", min: 0.1, max: 500, step: "any", inputMode: "decimal" }),
@@ -724,7 +735,7 @@ const said = (text, className = "") => Object.assign($("rules-said"),
 
 $("add-rule").onclick = () => {
   rules.unshift({ name: "New rule", level: "active", kinds: [], risks: [],
-    within_miles: null, words: "" });
+    within_miles: null, words: "", alarm_types: [], not_mutual_aid: false });
   drawRules();
 };
 $("save-rules").onclick = async () => {

@@ -5,7 +5,15 @@
 **Calls colored by severity, and quicker corrections.**
 
 - A call is colored by its severity, in the colors of the bar under
-  **Correct**. Calls without a severity stay plain.
+  **Correct**. Calls without one stay plain.
+- Calls that aren't medical have a type instead: **Still**, **Supervisory** or
+  **First Alarm**. It is filled in when the page says it, colors the call the
+  same way, and is in the alert's text. Leave it unset for anything else.
+- A **First Alarm** sends a critical alert, unless it is mutual aid. This is a
+  new rule on top of **Alerts**, also when you have saved your own rules, and
+  any rule can now check the type and leave out mutual aid.
+- "Mutual aid from" another department no longer ticks the **Mutual aid** box,
+  which is for calls where you help them.
 - The address is a plain row with a pin instead of a blue bar, so the severity
   is the only strong color on a call. Tapping it still opens Google Maps.
   A known business is named above the address.
