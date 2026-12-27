@@ -96,6 +96,8 @@ class Store:
     def __init__(self, root: Path) -> None:
         """Use (and create) ``root``, readable only by the app."""
         self.root = root
+        # Called after a call is saved or deleted.
+        self.on_change: Callable[[], None] = lambda: None
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
 
     def _path(self, key: str, suffix: str) -> Path:
@@ -109,6 +111,7 @@ class Store:
         temp = path.with_suffix(".tmp")
         temp.write_text(json.dumps(asdict(call)), encoding="utf-8")
         temp.replace(path)
+        self.on_change()
 
     def get(self, key: str) -> Call | None:
         """Return one call."""
@@ -143,6 +146,7 @@ class Store:
         """Remove a call and its recording."""
         for suffix in (".json", ".mp3"):
             self._path(key, suffix).unlink(missing_ok=True)
+        self.on_change()
 
     def prune_audio(
         self, days: int, now: datetime, wanted: Callable[[Call], bool]

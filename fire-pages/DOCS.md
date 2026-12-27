@@ -83,6 +83,31 @@ week and month. **Period** and **Calls** apply to the map and every graph;
 **Calls** picks medical calls, a type or a kind. Tap a bar for its numbers.
 Times are your department's local time.
 
+## Dashboard card
+
+Edit a dashboard, choose **Add card** and pick **Fire Pages**. The app makes the
+card available by itself; after installing, reload the browser or the Home
+Assistant app once. Nothing is put on a dashboard for you.
+
+The card shows the latest call. While the call is recent it has the color of its
+severity or type and a timer. After that it is plain and says how long ago the
+call was. A repeat page adds a line and never restarts the timer. Tap the
+address or the map for Google Maps. The card's editor has three switches:
+
+- **Show the map**
+- **Show a timer counting up**
+- **Hide patient details**, for a screen others can see. It hides the age,
+  complaint and details; the address stays.
+
+Only Home Assistant administrators see calls on the card, as with the app itself.
+
+To show the card only after a call, open its **Visibility** tab and add the
+condition **Entity state**: `binary_sensor.fire_pages_recent_call` is **On**. It
+turns off a set time after the first page, 2 hours unless you change it in the
+app's **Settings**. `sensor.fire_pages_last_call` has the time of the last call,
+for automations. A repeat page or an old page added later doesn't move either.
+Both need an MQTT broker, such as the Mosquitto app; the card works without.
+
 ## Recordings
 
 **Settings** in the app shows how many recordings are kept and the space they

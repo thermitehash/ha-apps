@@ -77,6 +77,7 @@ class FakeHA:
     pushes: list[tuple[str, Any]] = field(default_factory=list)
     fired: list[tuple[str, Any]] = field(default_factory=list)
     sockets: dict[str, web.WebSocketResponse] = field(default_factory=dict)
+    resources: list[dict[str, Any]] | None = field(default_factory=list)
 
     def app(self) -> web.Application:
         app = web.Application()
@@ -102,9 +103,30 @@ class FakeHA:
             if msg.type != WSMsgType.TEXT:
                 break
             body = msg.json()
+            if body["type"].startswith("lovelace/"):
+                await ws.send_json(self.lovelace(body))
+                continue
             self.sockets[body["event_type"]] = ws
             await ws.send_json({"id": body["id"], "type": "result", "success": True})
         return ws
+
+    def lovelace(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Dashboard resources; None means they are kept in YAML."""
+        answer = {"id": body["id"], "type": "result", "success": True, "result": None}
+        found = self.resources
+        if found is None:
+            return answer | {"success": False, "error": {"message": "YAML"}}
+        match body["type"].rpartition("/")[2]:
+            case "resources":
+                answer["result"] = found
+            case "create":
+                found.append({"id": "new", "url": body["url"], "type": "module"})
+            case "update":
+                [one] = [r for r in found if r["id"] == body["resource_id"]]
+                one["url"] = body["url"]
+            case "delete":
+                self.resources = [r for r in found if r["id"] != body["resource_id"]]
+        return answer
 
     async def stt(self, request: web.Request) -> web.Response:
         assert "sample_rate=16000" in request.headers["X-Speech-Content"]

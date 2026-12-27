@@ -144,3 +144,19 @@
 2. **Hours and days are the department's own time**, as the page gave them, not
    the time zone of the phone or browser.
 3. **Under 20 calls, History says a pattern may be chance.**
+
+## 0.10.0
+
+1. **The card reads the call from the app**, with the login of whoever is
+   looking. An entity would put addresses and patient details in Home
+   Assistant's recorded history.
+2. **A call's time is its first page's.** Repeats fill in what the first page
+   left blank; corrections always win. Two calls at one address stay two calls
+   unless the app matched the second page as a repeat.
+3. **A page still being read isn't shown as a new call**, since it may turn out
+   to be a repeat. The card says that a page is being read.
+4. **A Recent call sensor beside the time**, because a visibility rule can check
+   a state but can't work out how old a time is.
+5. **The app adds the card's code to the dashboard resources, never the card to
+   a dashboard.** The code is stored inline, so the app needs no access to Home
+   Assistant's config folder.

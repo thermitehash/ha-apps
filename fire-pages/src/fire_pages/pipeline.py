@@ -30,10 +30,10 @@ from .calls import (
 )
 from .ha import Connection, HomeAssistant, HomeAssistantError
 from .help import NO_SPEECH, needs
-from .keep import Keep
 from .overture import Addresses
 from .pages import find_repeat, missing_pages
 from .places import PlaceError, Places
+from .prefs import PrefsFile
 from .roads import Roads, address_from_words, match_address
 from .rules import RuleBook
 from .sources import AudioSource, SourceError
@@ -143,7 +143,7 @@ class Pipeline:
         places: Places | None = None,
         roads: Roads | None = None,
         addresses: Addresses | None = None,
-        keep: Keep | None = None,
+        prefs: PrefsFile | None = None,
     ) -> None:
         """Remember the collaborators."""
         self.ha = ha
@@ -153,7 +153,7 @@ class Pipeline:
         self.places = places or Places()
         self.roads = roads or Roads(store.root.parent / "roads.json")
         self.addresses = addresses or Addresses(store.root.parent / "addresses.db")
-        self.keep = keep or Keep(store.root.parent / "settings.json")
+        self.prefs = prefs or PrefsFile(store.root.parent / "settings.json")
         self.home: tuple[float, float] | None = None
         self._tasks: dict[str, asyncio.Task[None]] = {}
         # Old pages take turns; a new page never waits for them.
@@ -222,7 +222,7 @@ class Pipeline:
     def prune(self) -> None:
         """Delete recordings past their time, unless their call isn't settled."""
         removed = self.store.prune_audio(
-            self.keep.days,
+            self.prefs.now.audio_days,
             datetime.now(),
             lambda call: call.status != "done" or bool(self.needs(call)),
         )

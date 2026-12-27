@@ -18,7 +18,7 @@ const risks = {
   unknown: "Risk to home unknown",
 };
 let data = { calls: [], departments: [], gaps: {}, rules: [], home: null, missing: [],
-  recordings: { days: "", count: 0, bytes: 0, waiting: 0 } };
+  recordings: { count: 0, bytes: 0, waiting: 0 }, settings: {} };
 let shown = "";
 let editing = null;
 
@@ -797,23 +797,33 @@ for (const [level, label] of [["critical", "Send critical test"], ["active", "Se
 
 /* Settings */
 
-function drawSpace() {
-  const { days, count, bytes, waiting } = data.recordings;
+const inputs = { audio_days: $("days"), recent_minutes: $("minutes") };
+
+function drawSettings() {
+  const { count, bytes, waiting } = data.recordings;
   const size = bytes < 1e6 ? `${Math.ceil(bytes / 1000)} KB` : `${(bytes / 1e6).toFixed(1)} MB`;
   $("space").textContent = !count ? "No recordings are kept right now."
     : `${count} recording${count === 1 ? " uses" : "s use"} ${size}.`
       + (waiting ? ` ${waiting} of them belong${waiting === 1 ? "s" : ""} to calls that need`
         + " your help." : "");
-  if (document.activeElement !== $("days")) $("days").value = days;
+  // What is being typed stays until it's saved.
+  if (!$("settings").dataset.typed) {
+    for (const [name, input] of Object.entries(inputs)) input.value = data.settings[name] ?? "";
+  }
 }
 
-$("days").oninput = () => { $("keep-said").textContent = ""; };
-$("keep").onsubmit = async (event) => {
+$("settings").oninput = () => {
+  $("settings").dataset.typed = "1";
+  $("settings-said").textContent = "";
+};
+$("settings").onsubmit = async (event) => {
   event.preventDefault();
-  const note = (textContent, className = "") => Object.assign($("keep-said"), { textContent, className });
+  const note = (textContent, className = "") => Object.assign($("settings-said"), { textContent, className });
   try {
-    data.recordings = await api("/api/keep", { days: Number($("days").value) });
-    drawSpace();
+    data.settings = await api("/api/settings", Object.fromEntries(
+      Object.entries(inputs).map(([name, input]) => [name, Number(input.value)])));
+    delete $("settings").dataset.typed;
+    drawSettings();
     note("Saved.");
   } catch (err) { note(err.message, "error"); }
 };
@@ -840,7 +850,7 @@ function showPage() {
   $("calls").replaceChildren(...(data.calls.length ? callList()
     : [el("p", { className: "muted", textContent: "No calls yet." })]));
   drawHistory();
-  drawSpace();
+  drawSettings();
 }
 
 async function refresh(force = false, redraw = true) {
