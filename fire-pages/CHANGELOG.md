@@ -10,6 +10,8 @@
 - The call and its alert show the mutual aid. The box is ticked by itself when
   the page says "mutual aid".
 - The list comes from a new option, **Departments you give mutual aid to**.
+- A medical call the app can't match to an MPDS card is titled "Medical call"
+  with the age, and asks you what happened.
 
 ## 0.6.0
 

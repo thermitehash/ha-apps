@@ -277,11 +277,7 @@ class Pipeline:
                 continue
             if not (call.nature or call.details or call.units):
                 self._track(call.key, self._fill(call))
-            elif (
-                call.kind == "medical"
-                and call.nature not in CARDS.values()
-                and "nature" not in call.corrected
-            ):
+            elif call.lacks_card:
                 self._track(call.key, self._choose_card(call))
 
     async def _choose_card(self, call: Call) -> None:

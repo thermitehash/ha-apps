@@ -28,7 +28,7 @@ def needs(call: Call, *, mapped: bool) -> list[str]:
         "address": not call.address and not by_hand,
         "address_sure": bool(call.address) and not call.address_sure and not by_hand,
         "place": mapped and bool(call.address) and call.address_sure and not placed,
-        "nature": not call.nature,
+        "nature": not call.nature or call.lacks_card,
         "kind": call.kind not in KINDS or call.kind == "unknown",
     }
     return [name for name in NEEDS if asked[name] and name not in call.checked]

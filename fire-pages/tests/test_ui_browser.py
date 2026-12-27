@@ -215,7 +215,7 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         store.save_audio("help0", b"x")
         known = Call("known", "2025-06-01T10:00:00", "test", status="done")
         known.business, known.address = "Example Care Home", "14 Example Road"
-        known.nature, known.kind, known.address_sure = "Fall", "medical", True
+        known.nature, known.kind, known.address_sure = "Falls", "medical", True
         known.latitude, known.longitude = 40.0, -89.0
         store.save(known)
         await page.reload()
@@ -224,7 +224,8 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         listed = page.locator("#call-help1")
         assert await listed.locator(".badge").all_inner_texts() == ["Charlie"]
         assert await listed.get_by_text("Echo").count() == 0
-        await page.get_by_role("heading", name="83 yo, Fall").wait_for()
+        wordy = page.locator("#call-help0")
+        await wordy.get_by_role("heading", name="83 yo, Medical call").wait_for()
         assert await page.evaluate(overflow) <= 0
         await shoot(page, "help-list")
         await page.get_by_role("button", name="Start").click()
