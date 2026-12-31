@@ -12,6 +12,7 @@ NEEDS = {
     "place": "Where is it? The address wasn't found on the map.",
     "nature": "What happened?",
     "kind": "What kind of call is it?",
+    "severity": "Which level was said? Or tick No EMD.",
 }
 
 
@@ -30,5 +31,6 @@ def needs(call: Call, *, mapped: bool) -> list[str]:
         "place": mapped and bool(call.address) and call.address_sure and not placed,
         "nature": not call.nature or call.lacks_card,
         "kind": call.kind not in KINDS or call.kind == "unknown",
+        "severity": call.kind == "medical" and not call.severity,
     }
     return [name for name in NEEDS if asked[name] and name not in call.checked]

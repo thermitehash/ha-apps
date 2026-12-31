@@ -31,7 +31,7 @@ import urllib.request
 
 import aiohttp
 
-from .calls import ROOM, miles
+from .calls import miles, without_room
 from .pages import place_key
 from .roads import AGENT, RADIUS_METERS, sound, town_name
 
@@ -396,7 +396,7 @@ async def _run(url: str, kind: str, box: Box) -> tuple[int | None, bytes]:
 
 def _parts(address: str, area: str) -> tuple[str, str, str, str, str]:
     """Return number, name, side, type and town; without a town it's home's."""
-    street, _, town = ROOM.sub("", address).partition(",")
+    street, _, town = without_room(address).partition(",")
     town = town.strip(" ,").partition(",")[0] or area.partition(",")[0]
     return *place_key(street), town_name(town)
 

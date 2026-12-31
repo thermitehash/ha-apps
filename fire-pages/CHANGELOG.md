@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.18.0
+
+- **Crossings go on the map.** "Route 9 E Oak St" is read as the place where those
+  roads meet. The link opens that spot.
+- A medical call without a level asks for it: tap the level, or **No EMD**. Until
+  then its recording is kept.
+- A unit said right after the street, such as "12 Oak Ave, Unit 30", is the room.
+  Units anywhere else are still engines.
+- An age that runs into the word before it ("AN89 year old") is read.
+
 ## 0.17.0
 
 - Once the app knows the business at an address, every call there shows its name,

@@ -5,6 +5,8 @@ from __future__ import annotations
 from math import asin, cos, radians, sin, sqrt
 import re
 
+from .roads import ROAD_TYPES
+
 GROUPS = ("Medical", "Fire", "Alarm", "Crash or rescue", "Hazard", "Other")
 # kind -> (label, group)
 KINDS: dict[str, tuple[str, str]] = {
@@ -199,7 +201,10 @@ _COUNT = (
     rf"(\d{{1,3}}|(?:{_TENS_WORDS})[\s-]+(?:{'|'.join(_SMALL[1:10])})"
     rf"|{'|'.join(_NUMBERS)})"
 )
-_SAID_AGE = re.compile(rf"\b{_COUNT}[\s-]+(year|month|week|day)s?[\s-]+old\b", re.I)
+# "an 89" can come out as "AN89".
+_SAID_AGE = re.compile(
+    rf"(?:\b|(?<=\ban)){_COUNT}[\s-]+(year|month|week|day)s?[\s-]+old\b", re.I
+)
 _TYPED_AGE = re.compile(
     r"(\d{1,3})[\s-]*(yo|year|month|week|day)?s?(?:[\s-]+old)?", re.I
 )
@@ -239,10 +244,16 @@ def age_label(age: str) -> str:
     return f"{count}-{unit.rstrip('s')}-old" if unit else f"{count} yo" if count else ""
 
 
-# A room in a care home, or an apartment. "Unit" is left out: it names engines.
+# A room in a care home, or an apartment. "Unit" also names engines, so it counts
+# only right after a street.
 _ROOM_WORD = r"(room|apartment|apt\.?|suite|lot)"
 ROOM = re.compile(
     rf"\b{_ROOM_WORD}\s*(?:number\s+|no\.?\s*|#\s*)?(\d{{1,5}}-?[a-z]?\b|{_COUNT[1:-1]})",
+    re.I,
+)
+_UNIT = re.compile(
+    rf"(?P<street>\b(?:{ROAD_TYPES})\b[.,]*)\s+unit\s*(?:number\s+|#\s*)?"
+    r"(?P<unit>\d{1,4}-?[a-z]?)\b(?!\s+(?:years?|months?|respon\w*|is|en)\b)",
     re.I,
 )
 _ROOM_NAMES = {"room": "", "suite": "Suite ", "lot": "Lot "}
@@ -260,7 +271,12 @@ def rooms_from_words(text: str) -> set[str]:
     return {
         _ROOM_NAMES.get(kind.lower(), "Apt ") + _number(number)
         for kind, number in ROOM.findall(text)
-    }
+    } | {f"Unit {_number(found['unit'])}" for found in _UNIT.finditer(text)}
+
+
+def without_room(address: str) -> str:
+    """'12 Oak St, Room 3' and '12 Oak St Unit 3' -> '12 Oak St'."""
+    return _UNIT.sub(r"\g<street>", ROOM.sub("", address)).strip(" ,")
 
 
 def tidy_room(text: str) -> str:

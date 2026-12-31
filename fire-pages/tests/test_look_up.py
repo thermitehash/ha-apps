@@ -38,6 +38,7 @@ def saved(rig: Rig, **values: Any) -> Call:
         "status": "done",
         "kind": "medical",
         "nature": "Falls",
+        "severity": "Alpha",
         "address": "380 South Test Road",
         "address_sure": True,
     }

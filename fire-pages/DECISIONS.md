@@ -256,3 +256,12 @@
    with no such overlap are two, and then none is filled in, unless one was typed.
 3. **Two businesses on the map at one address stop it altogether**, even when a
    name was typed on one call: the next page can be for the other.
+
+## 0.18.0
+
+1. **A crossing keeps the words that were said**, but its link opens the spot. The
+   lookup finds crossings past the town line, and the name alone may not.
+2. **The app asks for a missing level rather than guessing** what "still to respond"
+   was, because a level is never made up. "I can't tell" ends the question.
+   Lift assists aren't asked about.
+3. **"Unit" is a room only right after a street**, and not when it is responding.

@@ -155,7 +155,8 @@ Both need an MQTT broker, such as the Mosquitto app; the card works without.
 ## Rooms and repeat patients
 
 The app reads a room or apartment number from the page and shows it with the
-address. When two different numbers are heard it leaves the room blank.
+address. When two different numbers are heard it leaves the room blank. "Unit 30"
+counts only right after the street; anywhere else it is an engine or ambulance.
 
 A medical call is marked **Possible repeat patient** when an earlier medical call
 in the 12 months before was to the same address and room. An age more than about
@@ -230,6 +231,10 @@ Address lists go by post office. When a road runs on from your town into the
 next one's, a house past the line is found too, as long as no town was said and
 the road has listed houses in your town within a mile of it.
 
+A place where two roads meet, such as "Route 9 E Oak St", is looked up with
+the Census Bureau's service. If it could be two places, it stays off the map
+until you answer.
+
 On **Correct**, a changed address is looked up right away. Below it you see how
 far it is from home, or the closest matches: the same number on a road of that
 name or sound, then houses within 100 numbers. A match with the same number
@@ -246,8 +251,8 @@ learns anything about a call.
 ## Helping with a page
 
 When the app isn't sure about something, the call says what it needs: the
-address, its place on the map, what happened or the kind of call. **Help with
-this** opens the call with its recording on top. When several pages need help,
+address, its place on the map, what happened, the kind of call or a medical
+call's level. **Help with this** opens the call with its recording on top. When several pages need help,
 **Start** at the top of **Calls** goes through them one by one, with a bar on
 top that fills in a segment for each call you finish.
 
@@ -303,7 +308,7 @@ own; MPDS doesn't define any.
 
 Tick **Uncoded / No EMD** below the levels when the call was dispatched without
 one. The app ticks it only when the page says so, such as "no EMD" or "uncoded".
-A level that just wasn't heard stays unset. When a later page of the same call
+A level that just wasn't heard stays unset, and the app asks for it. When a later page of the same call
 has a level, that one shows.
 
 Other calls have a type instead: Still, Supervisory or First Alarm. It works the

@@ -40,10 +40,16 @@ _TYPES = {
     "way": "way",
 }
 SIDES = {"north", "south", "east", "west", "n", "s", "e", "w"}
+ROAD_TYPES = "|".join(_TYPES)
 _HOUSE_NUMBER = re.compile(r"^\s*(\d+)\s+")
 _ADDRESS = re.compile(
     r"\b\d{1,5}\s+(?:(?:[NSEW]|North|South|East|West)\b\.?\s+)?(?:[A-Z][\w']*\s+){1,3}"
-    rf"(?i:{'|'.join(_TYPES)})\b"
+    rf"(?i:{ROAD_TYPES})\b"
+)
+_ROUTE = r"(?:(?:IL|U\.?S\.?|State|Illinois)\s+)?(?:Route|Rte?\.?|Highway|Hwy\.?)\s+\d+"
+_ROAD = rf"(?:[A-Z\d][\w'.]*\s+){{1,4}}(?i:{ROAD_TYPES})\b\.?"
+_CROSSING = re.compile(
+    rf"({_ROUTE}|{_ROAD})\s*(?:(?:and|&|at|in|/)\s*)?({_ROUTE}|{_ROAD})", re.I
 )
 
 
@@ -55,6 +61,16 @@ def address_from_words(transcript: str) -> str:
 def addresses_in(transcript: str) -> list[str]:
     """Return everything in a transcript that looks like a street address."""
     return _ADDRESS.findall(transcript)
+
+
+def crossing(address: str) -> tuple[str, str] | None:
+    """'Route 9 E Oak St' -> ('Route 9', 'E Oak St'), where two roads meet.
+
+    The word between them is often lost on the radio.
+    """
+    street = address.partition(",")[0].strip()
+    found = None if _HOUSE_NUMBER.match(street) else _CROSSING.fullmatch(street)
+    return (found[1], found[2]) if found else None
 
 
 def town_name(text: str) -> str:

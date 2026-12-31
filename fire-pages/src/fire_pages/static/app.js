@@ -265,7 +265,7 @@ function aidChoice(call, changed) {
 const levelClass = (level) => level.toLowerCase().replace(" ", "-");
 
 /** All levels in one row, and `none` as a box below. Tapping the chosen one again clears it. */
-function levelBar(call, name, legend, values, none) {
+function levelBar(call, name, legend, values, none, ask) {
   let chosen = call[name];
   const choice = (type, value) => {
     const input = el("input", { type, name, value, checked: value === chosen });
@@ -289,7 +289,8 @@ function levelBar(call, name, legend, values, none) {
   };
   remember();
   bar.addEventListener("restored", remember);
-  return el("fieldset", {}, el("legend", { textContent: legend }), bar,
+  return el("fieldset", { className: ask ? "asked" : "" },
+    el("legend", { textContent: legend }), ask && el("span", { className: "ask", textContent: ask }), bar,
     none && el("label", { className: "check" }, inputs.at(-1), none.label));
 }
 
@@ -307,7 +308,8 @@ function correctPage(call) {
   kind.value = call.kind;
   const bars = {
     severity: levelBar(call, "severity", "Severity", boot.severities,
-      { value: boot.no_emd, label: "Uncoded / No EMD" }),
+      { value: boot.no_emd, label: "Uncoded / No EMD" },
+      asks.has("severity") && boot.needs.severity),
     alarm_type: levelBar(call, "alarm_type", "Type", boot.alarm_types),
   };
   // A medical call's nature is an MPDS card. The list writes into the text field.
