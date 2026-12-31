@@ -58,6 +58,10 @@ def test_address_from_words(said: str, address: str) -> None:
     ("fields", "asked"),
     [
         ({}, []),
+        ({"severity": ""}, ["severity"]),
+        ({"severity": "No EMD"}, []),
+        ({"severity": "", "checked": ["severity"]}, []),
+        ({"severity": "", "kind": "lift_assist"}, []),
         ({"address": ""}, ["address"]),
         ({"address_sure": False}, ["address_sure"]),
         ({"latitude": None}, ["place"]),
@@ -81,6 +85,7 @@ def test_needs(fields: dict[str, Any], asked: list[str]) -> None:
         "address_sure": True,
         "nature": "Falls",
         "kind": "medical",
+        "severity": "Alpha",
         "latitude": 40.0,
     }
     call = Call("a", "2026-01-02T15:00:00", "test", **(whole | fields))
@@ -114,10 +119,13 @@ async def test_severity_is_never_made_up(rig: Rig) -> None:
 @needs_ffmpeg
 async def test_help_with_a_doubtful_address(rig: Rig) -> None:
     call = await run_call(rig, **MEDICAL, address_sure=False)
-    assert (call["needs"], call["risk"]) == (["address_sure"], "unknown")
+    assert (call["needs"], call["risk"]) == (
+        ["address_sure", "severity"],
+        "unknown",
+    )
     assert "Open Fire Pages to help" in rig.fake.pushes[0][1]["message"]
     # "I can't tell" stops the question but leaves the doubt.
-    _, call = await rig.post(PATH, json={"checked": ["address_sure"]})
+    _, call = await rig.post(PATH, json={"checked": ["address_sure", "severity"]})
     assert (call["needs"], call["address_sure"], call["risk"]) == ([], False, "unknown")
     _, call = await rig.post(PATH, json={"address_right": True})
     assert (call["address_sure"], call["risk"]) == (True, "none")
@@ -135,7 +143,7 @@ async def test_a_page_filled_in_by_ear(rig: Rig) -> None:
     _, call = await rig.post(
         PATH, json={"address": "5 Test Road", "nature": "Fall", "kind": "medical"}
     )
-    assert (call["status"], call["error"], call["needs"]) == ("done", "", [])
+    assert (call["status"], call["error"], call["needs"]) == ("done", "", ["severity"])
 
 
 @needs_ffmpeg

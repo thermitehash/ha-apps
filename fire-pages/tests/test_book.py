@@ -201,9 +201,9 @@ async def test_places_from_the_map(rig: Rig) -> None:
 @pytest.mark.parametrize(
     ("kind", "card", "nature", "asked"),
     [
-        ("medical", "Falls", "Falls", []),
-        ("medical", "unclear", "", ["nature"]),
-        ("medical", "Broken Toe", "", ["nature"]),
+        ("medical", "Falls", "Falls", ["severity"]),
+        ("medical", "unclear", "", ["nature", "severity"]),
+        ("medical", "Broken Toe", "", ["nature", "severity"]),
         ("lift_assist", "Falls", "Help getting up", []),
     ],
 )

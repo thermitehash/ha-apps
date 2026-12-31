@@ -296,6 +296,7 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         known = Call("known", "2025-06-01T10:00:00", "test", status="done")
         known.business, known.address = "Example Care Home", "14 Example Road"
         known.nature, known.kind, known.address_sure = "Falls", "medical", True
+        known.checked = ["severity"]
         known.latitude, known.longitude = 40.0, -89.0
         known.maps_url = "https://www.google.com/maps/search/?api=1&query=40.0%2C-89.0"
         store.save(known)
@@ -455,6 +456,7 @@ async def test_repeat_patient(rig: Rig, scheme: str) -> None:
                 status="done",
                 kind="medical",
                 nature=nature,
+                severity="Alpha",
                 age="83",
                 business="Example Care Home",
                 address="12 Example Street",
@@ -849,7 +851,6 @@ async def test_no_emd(rig: Rig, scheme: str) -> None:
             status="done",
             kind="medical",
             nature="Falls",
-            severity="Alpha",
             address="",
             corrected={"point": [None, None]},
             latitude=40.0,
@@ -877,6 +878,8 @@ async def test_no_emd(rig: Rig, scheme: str) -> None:
         alpha = page.get_by_label("Alpha", exact=True)
         await alpha.wait_for()
         assert not await box.is_checked()
+        # Neither was heard, so the app asks.
+        await page.locator(".asked .ask", has_text="Which level").wait_for()
         await box.click()
         assert (await box.is_checked(), await alpha.is_checked()) == (True, False)
         await alpha.click()

@@ -18,7 +18,6 @@ from .calls import (
     ALARM_TYPES,
     CARDS,
     KINDS,
-    ROOM,
     SEVERITIES,
     age_from_words,
     alarm_type_from_words,
@@ -30,6 +29,7 @@ from .calls import (
     says_mutual_aid,
     severity_from_words,
     tidy_room,
+    without_room,
 )
 from .ha import Connection, HomeAssistant, HomeAssistantError
 from .help import NO_SPEECH, needs
@@ -43,6 +43,7 @@ from .roads import (
     Roads,
     address_from_words,
     addresses_in,
+    crossing,
     match_address,
     short_type,
     sound,
@@ -364,6 +365,10 @@ class Pipeline:
         """Look an address up everywhere: past calls, the saved lists, the Census."""
         point = self._listed_point(self.book(call), address)
         if point is None and address and self.settings.look_up_addresses:
+            if roads := crossing(address):
+                # Without a word between them, no crossing is found.
+                town = "".join(address.partition(",")[1:])
+                address = " and ".join(roads) + town
             point = await self.places.find(full_address(address, self.settings.area))
         home = await self.read_home()
         if point and home and miles(home, point) > FARTHEST_MILES:
@@ -582,7 +587,7 @@ class Pipeline:
             found = rooms_from_words(call.address)
             if len(found) == 1 and not said and not call.room:
                 call.room = found.pop()
-            call.address = ROOM.sub("", call.address).strip(" ,")
+            call.address = without_room(call.address)
         return bool(call.room)
 
     async def _ask_ai(self, transcript: str) -> dict[str, Any]:
@@ -919,7 +924,9 @@ class Pipeline:
         if not by_hand and (over := self.addresses.over_the_line(address, area)):
             address = f"{address.partition(',')[0]}, {over[1].title()},"
             address += area.partition(",")[2]
-        call.maps_url = maps_url(address, area, point if by_hand else None)
+        # Without its town, a crossing by name could open the wrong one.
+        exact = by_hand or crossing(address) is not None
+        call.maps_url = maps_url(address, area, point if exact else None)
 
     async def read_home(self) -> tuple[float, float] | None:
         """Home Assistant's own location, kept once read."""

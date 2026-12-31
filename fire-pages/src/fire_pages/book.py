@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 import re
 
-from .calls import ROOM
+from .calls import without_room
 from .pages import place_key
 from .roads import town_name
 from .store import Call
@@ -37,7 +37,7 @@ def address_key(address: str, area: str) -> Key | None:
     A side, type or town that differs, or that only one of them has, makes it
     another address: a wrong match would put a call in the wrong place.
     """
-    street, _, town = ROOM.sub("", address).partition(",")
+    street, _, town = without_room(address).partition(",")
     number, name, side, kind = place_key(street)
     if not number or not name:
         return None
