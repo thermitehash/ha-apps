@@ -4,15 +4,20 @@ from __future__ import annotations
 
 import asyncio
 from collections import Counter
-from collections.abc import Coroutine, Iterable, Mapping
+from collections.abc import AsyncIterator, Coroutine, Iterable, Mapping
+from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 import json
 import logging
+from pathlib import Path
 import re
+import secrets
+import shutil
 from typing import Any
 from urllib.parse import urlencode
 
+from . import sorting
 from .book import Book, Place, address_key, same_town
 from .calls import (
     ALARM_TYPES,
@@ -32,7 +37,7 @@ from .calls import (
     without_room,
 )
 from .ha import Connection, HomeAssistant, HomeAssistantError
-from .help import NO_SPEECH, needs
+from .help import NEEDS, NO_SPEECH, needs
 from .history import History
 from .misheard import Misheard, compared
 from .overture import Addresses
@@ -76,6 +81,8 @@ READY_EVENT = "fire_pages_page_ready"
 FARTHEST_MILES = 75
 # As many closest matches as fit a phone without scrolling.
 CLOSEST = 4
+# As many real addresses as help the AI without drowning the page.
+STREETS = 60
 TEXT_FIELDS = {
     "nature": "Nature of the call in a few words, e.g. 'Lift assist'.",
     "business": "Name of the business, care home, school or other building, if "
@@ -120,6 +127,8 @@ class Settings:
     area: str = ""
     speech_entity: str = ""
     ai_entity: str = ""
+    # An AI task that can hear, for sorting out a garbled page.
+    listen_entity: str = ""
     look_up_addresses: bool = True
     notify: tuple[str, ...] = field(default_factory=tuple)
     language: str = "en-US"
@@ -192,6 +201,7 @@ class Pipeline:
         roads: Roads | None = None,
         addresses: Addresses | None = None,
         prefs: PrefsFile | None = None,
+        media: Path = Path("/media"),
     ) -> None:
         """Remember the collaborators."""
         self.ha = ha
@@ -203,6 +213,9 @@ class Pipeline:
         self.addresses = addresses or Addresses(store.root.parent / "addresses.db")
         self.prefs = prefs or PrefsFile(store.root.parent / "settings.json")
         self.misheard = Misheard(store.root.parent / "misheard.json")
+        # Home Assistant hands an AI task files from its media folder only. It
+        # doesn't list a folder whose name starts with a dot.
+        self.outbox = media / ".fire_pages"
         self.home: tuple[float, float] | None = None
         self._tasks: dict[str, asyncio.Task[None]] = {}
         # The recording that is open on the page, so each fix needn't read it again.
@@ -255,6 +268,7 @@ class Pipeline:
 
         Calls saved by an older version also get what it didn't look for.
         """
+        shutil.rmtree(self.outbox, ignore_errors=True)
         if self.misheard.new:
             for call in self.store.all():
                 self._learn(call)
@@ -590,7 +604,8 @@ class Pipeline:
             call.address = without_room(call.address)
         return bool(call.room)
 
-    async def _ask_ai(self, transcript: str) -> dict[str, Any]:
+    def _structure(self) -> dict[str, Any]:
+        """Return the fields every AI answer has."""
         structure: dict[str, Any] = {
             name: {"description": text, "selector": {"text": {}}}
             for name, text in TEXT_FIELDS.items()
@@ -620,6 +635,10 @@ class Pipeline:
             "required": True,
             "selector": {"select": {"options": [*ALARM_TYPES, "not said"]}},
         }
+        return structure
+
+    async def _ask_ai(self, transcript: str) -> dict[str, Any]:
+        structure = self._structure()
         structure["misheard"] = {
             "description": "Words or short phrases that look misheard, copied "
             "exactly from the transcript and separated by |. Only the wrong words, "
@@ -632,18 +651,139 @@ class Pipeline:
             "required": True,
             "selector": {"boolean": {}},
         }
+        return await self._generate(
+            self.settings.ai_entity,
+            "Fire page details",
+            f"{INSTRUCTIONS}{self._hints()}\n\nTranscript:\n{json.dumps(transcript)}",
+            structure,
+        )
+
+    async def _generate(
+        self,
+        entity: str,
+        name: str,
+        instructions: str,
+        structure: dict[str, Any],
+        **extra: Any,
+    ) -> dict[str, Any]:
         body = {
-            "entity_id": self.settings.ai_entity,
-            "task_name": "Fire page details",
-            "instructions": f"{INSTRUCTIONS}{self._hints()}\n\n"
-            f"Transcript:\n{json.dumps(transcript)}",
+            "entity_id": entity,
+            "task_name": name,
+            "instructions": instructions,
             "structure": structure,
+            **extra,
         }
         async with self.ha.connect(timeout=90) as conn:
             answer = await conn.rest(
                 "POST", "/services/ai_task/generate_data?return_response", body
             )
         return _response_data(answer)
+
+    @property
+    def sorts(self) -> str:
+        """How the AI can sort a page out: by listening, by reading or not at all."""
+        if self.settings.listen_entity:
+            return "listen"
+        return "read" if self.settings.ai_entity else ""
+
+    async def sort_out(self, call: Call, typed: Mapping[str, str]) -> dict[str, Any]:
+        """Ask the AI what was most likely said. Nothing is saved.
+
+        ``typed`` holds what the user changed on the page so far.
+        """
+        entity = self.settings.listen_entity or self.settings.ai_entity
+        if not entity:
+            raise SourceError("Choose an AI task in the app's Configuration tab.")
+        path = self.store.audio(call.key) if self.settings.listen_entity else None
+        wav = await to_wav(await asyncio.to_thread(path.read_bytes)) if path else None
+        try:
+            async with self._attached(wav) as extra:
+                answer = await self._generate(
+                    entity,
+                    "Sort out a fire page",
+                    sorting.instructions(
+                        self._first_pass(call, typed), listen=bool(extra)
+                    )
+                    + self._hints(),
+                    sorting.structure(self._structure()),
+                    **extra,
+                )
+        except (HomeAssistantError, OSError) as err:
+            _LOGGER.warning("Sorting out a page failed: %s", err)
+            raise SourceError("The AI didn't answer. Try again in a moment.") from err
+        found = sorting.checked(answer, typed.get("kind") or call.kind)
+        if "transcript" not in found:
+            raise SourceError("The AI couldn't make anything of it.")
+        if "address" in found and self.settings.look_up_addresses:
+            matched = match_address(found["address"], self.roads.names())
+            found["address"] = matched or found["address"]
+        guesses = answer.get("guesses")
+        return {
+            "found": found,
+            "guesses": guesses.strip() if isinstance(guesses, str) else "",
+            "heard": bool(extra),
+        }
+
+    @asynccontextmanager
+    async def _attached(self, wav: bytes | None) -> AsyncIterator[dict[str, Any]]:
+        """Lend Home Assistant a recording for as long as the AI needs it."""
+        if wav is None:
+            yield {}
+            return
+        name = f"{secrets.token_urlsafe(16)}.wav"
+        path = self.outbox / name
+        try:
+            await asyncio.to_thread(self.outbox.mkdir, exist_ok=True)
+            await asyncio.to_thread(path.write_bytes, wav)
+            yield {
+                "attachments": [
+                    {
+                        "media_content_id": "media-source://media_source/local/"
+                        f"{self.outbox.name}/{name}",
+                        "media_content_type": "audio/wav",
+                    }
+                ]
+            }
+        finally:
+            path.unlink(missing_ok=True)
+
+    def _first_pass(self, call: Call, typed: Mapping[str, str]) -> dict[str, Any]:
+        """Return what the app found, what it doubts and what the user settled."""
+        by_hand = {
+            name: getattr(call, name)
+            for name in sorting.SORTED
+            if name in call.corrected and getattr(call, name)
+        } | {name: value for name, value in typed.items() if value}
+        heard = call.corrected.get("transcript", call.transcript)
+        address = by_hand.get("address") or call.address
+        numbers = sorting.numbers_in(address, heard)
+        streets = []
+        if numbers and self.settings.look_up_addresses:
+            streets = self.addresses.numbered(numbers, self.settings.area)
+        return {
+            "department's town": self.settings.area,
+            "neighboring departments": list(self.settings.departments),
+            "paged at": call.paged_at[11:16],
+            "first pass": {
+                "transcript": heard,
+                "marked as unclear": [
+                    piece.text for piece in self.pieces(call) if piece.state == "help"
+                ],
+                **{
+                    name: getattr(call, name)
+                    for name in sorting.SORTED
+                    if name not in by_hand and getattr(call, name)
+                },
+                "couldn't tell": [NEEDS[name] for name in self.needs(call)],
+            },
+            "a person's transcript": (
+                call.transcript if "transcript" in call.corrected else ""
+            ),
+            "confirmed by a person": by_hand,
+            "streets nearby": sorting.nearest_first(streets, f"{address} {heard}")[
+                :STREETS
+            ],
+        }
 
     def _match_road(self, call: Call) -> None:
         """Replace a misheard road name with the real one it sounds like."""

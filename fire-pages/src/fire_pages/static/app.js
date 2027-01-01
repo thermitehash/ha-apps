@@ -369,13 +369,36 @@ function correctPage(call) {
       { textContent: `Before: ${before}` }), back);
   };
   const draft = JSON.parse(drafts.getItem(call.key) || "null");
+  const words = transcriptBox(call, () => keep(), draft?.transcript, (address, before) => {
+    const input = form.elements.address;
+    if (input.value.trim() !== before) return; // Typed here since, and that wins.
+    input.value = address;
+    where.look();
+  });
+  const put = (name, value) => {
+    const input = form.elements[name];
+    if (name in bars) {
+      for (const level of input) level.checked = level.value === value;
+      bars[name].querySelector(".levels").dispatchEvent(new Event("restored"));
+    } else if (input?.type === "checkbox") input.checked = value;
+    else if (input) input.value = value;
+  };
   const form = el("form", { className: "card" },
-    transcriptBox(call, () => keep(), draft?.transcript, (address, before) => {
-      const input = form.elements.address;
-      if (input.value.trim() !== before) return; // Typed here since, and that wins.
-      input.value = address;
-      where.look();
+    boot.sorts && call.transcript && sortOut(call, {
+      value: (name) => {
+        if (name === "transcript") return words.now();
+        if (name in bars) return [...form.elements[name]].find((level) => level.checked)?.value ?? "";
+        return form.elements[name].value.trim();
+      },
+      put: (name, value) => {
+        if (name === "transcript") words.write(value);
+        else put(name, value);
+        showKind();
+        keep();
+        if (name === "address") where.look();
+      },
     }),
+    words.node,
     suggest(field("Business or building", "business"), (place) => choose(place)), was("business"),
     suggest(field("Address", "address",
       { need: asks.has("address") ? "address" : "address_sure" }), (place) => choose(place)),
@@ -445,14 +468,7 @@ function correctPage(call) {
   form.addEventListener("input", keep);
   let restored = "";
   if (draft) {
-    for (const [name, value] of Object.entries(draft)) {
-      const input = form.elements[name];
-      if (name in bars) {
-        for (const level of input) level.checked = level.value === value;
-        bars[name].querySelector(".levels").dispatchEvent(new Event("restored"));
-      } else if (input?.type === "checkbox") input.checked = value;
-      else if (input) input.value = value;
-    }
+    for (const [name, value] of Object.entries(draft)) put(name, value);
     point = draft.point;
     showKind();
     aid.show();
@@ -479,6 +495,80 @@ function correctPage(call) {
     call.address_heard && el("p", { className: "warn",
       textContent: `Heard "${call.address_heard}". Matched by sound to a road nearby.` }),
     restored, form].filter(Boolean);
+}
+
+const sortedFields = {
+  transcript: "Transcript", business: "Business or building", address: "Address", room: "Room",
+  kind: "Kind", nature: "Nature", age: "Age", severity: "Severity", alarm_type: "Type",
+  details: "Details", cross_streets: "Cross streets", unsure: "Still unsure about",
+};
+
+/** Has the AI fill the form in as a draft. What was set by hand is only offered a change. */
+function sortOut(call, { value, put }) {
+  const button = el("button", { type: "button", textContent: "Ask AI to sort it out" });
+  const hears = boot.sorts === "listen" && call.audio;
+  const note = el("p", { className: "muted", textContent: hears
+    ? "It listens to the recording, knowing what the app found first."
+    : "It reads the transcript. It can't hear the recording." });
+  const status = el("p", { className: "muted" });
+  status.setAttribute("role", "status");
+  const problem = el("p", { className: "error", role: "alert" });
+  const list = el("div", { className: "sorted" });
+  const show = (name, text) => (name === "kind" ? boot.kinds[text]?.label : text) || "Blank";
+  const suggestion = (name, before, after, mine) => {
+    let use = !mine;
+    const swap = el("button", { type: "button" });
+    const now = el("span");
+    const other = el("span", { className: "muted" });
+    const draw = () => {
+      swap.textContent = use ? "Put back" : "Use";
+      swap.setAttribute("aria-label", `${swap.textContent}: ${sortedFields[name]}`);
+      now.textContent = use && name === "transcript" ? "Rewritten below" : show(name, after);
+      other.textContent = use ? (before ? `Before: ${show(name, before)}` : "It was blank.")
+        : mine ? "Not used, because you set this one." : "Not used.";
+    };
+    swap.onclick = () => {
+      use = !use;
+      put(name, use ? after : before);
+      draw();
+    };
+    draw();
+    return el("div", { className: "sort" }, el("div", {},
+      el("span", { className: "muted", textContent: sortedFields[name] }),
+      now, other), swap);
+  };
+  button.onclick = async () => {
+    const start = Object.fromEntries(Object.keys(sortedFields).map((name) => [name, value(name)]));
+    const typed = Object.fromEntries(Object.entries(start)
+      .filter(([name, now]) => name !== "transcript" && now !== (call[name] || "").trim()));
+    button.disabled = true;
+    problem.textContent = "";
+    list.replaceChildren();
+    status.textContent = hears ? "Listening. This can take half a minute…" : "Reading. This can take half a minute…";
+    try {
+      const { found, guesses, heard } = await api(`/api/calls/${call.key}/sort_out`, { typed });
+      if (!button.isConnected) return;
+      const rows = Object.keys(sortedFields).filter((name) => name in found
+        && found[name] !== value(name)).map((name) => {
+        const before = value(name);
+        // Also what was typed while it was working.
+        const mine = before !== start[name] || name in typed || name in call.corrected;
+        if (!mine) put(name, found[name]);
+        return suggestion(name, before, found[name], mine);
+      });
+      status.textContent = rows.length
+        ? "Filled in below as a draft. Check it, then press Save."
+        : "It found nothing to change.";
+      note.textContent = heard ? "It listened to the recording."
+        : "It only read the transcript, so check by listening.";
+      list.replaceChildren(...(guesses ? [el("p", { className: "warn", textContent: guesses })] : []), ...rows);
+    } catch (err) {
+      status.textContent = "";
+      problem.textContent = err.message;
+    }
+    button.disabled = false;
+  };
+  return el("div", { className: "sorter" }, button, note, status, problem, list);
 }
 
 /** The map under the address: looks an address up as soon as it's typed. */
@@ -728,9 +818,18 @@ function transcriptBox(call, changed, open, moved) {
     typing(true);
     problem.textContent = err.message;
   });
-  return el("div", { className: "transcript" },
+  const node = el("div", { className: "transcript" },
     el("div", { className: "row title" }, el("strong", { textContent: "Transcript" }), status),
     key, text, box, problem, hint, el("div", { className: "row" }, swapView, reset));
+  return {
+    node,
+    now: () => (box.name ? box.value : call.transcript),
+    write: (value) => {
+      typing(value !== call.transcript);
+      box.value = value;
+      changed();
+    },
+  };
 }
 
 const LEAD_IN = 1.5; // seconds

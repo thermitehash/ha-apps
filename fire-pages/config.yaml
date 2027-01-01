@@ -1,6 +1,6 @@
 # https://developers.home-assistant.io/docs/apps/configuration
 name: Fire Pages
-version: "0.18.0"
+version: "0.19.0"
 slug: fire_pages
 description: >-
   Turns fire department page recordings into call details with a map link,
@@ -16,6 +16,11 @@ homeassistant_api: true
 # The last call sensors. The app works without a broker too.
 services:
   - mqtt:want
+# An AI task takes files from here only. A recording is there just while the AI
+# listens, in a folder that Home Assistant doesn't list.
+map:
+  - type: media
+    read_only: false
 # Recordings are short-lived on purpose, so they stay out of backups.
 backup_exclude:
   - "calls/*.mp3"
@@ -30,6 +35,7 @@ options:
   area: ""
   speech_entity: ""
   ai_entity: ""
+  listen_entity: ""
   notify: []
   departments: []
   look_up_addresses: true
@@ -39,6 +45,7 @@ schema:
   area: str
   speech_entity: "match(^(stt\\.[a-z0-9_]+)?$)"
   ai_entity: "match(^(ai_task\\.[a-z0-9_]+)?$)"
+  listen_entity: "match(^(ai_task\\.[a-z0-9_]+)?$)"
   notify:
     - "match(^notify\\.[a-z0-9_]+$)"
   departments:

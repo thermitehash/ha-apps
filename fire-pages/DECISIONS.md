@@ -265,3 +265,19 @@
    was, because a level is never made up. "I can't tell" ends the question.
    Lift assists aren't asked about.
 3. **"Unit" is a room only right after a street**, and not when it is responding.
+
+## 0.19.0
+
+1. **The AI that hears is its own option**, so new pages keep going to the AI task
+   already chosen, and a recording goes to another company only when that is set up
+   and the button is pressed.
+2. **Suggestions fill the form but are never saved by themselves.** Anything set by
+   hand is left alone and only offered a change.
+3. **A number or a level must be in the AI's own transcript**, or it is dropped
+   without a word. "Still to respond" can become Delta only when the AI writes that
+   it was said, and the user still checks it.
+4. **The recording is lent through Home Assistant's media folder**, the only place an
+   AI task takes files from. It has a random name in a folder Home Assistant doesn't
+   list, and is deleted as soon as the AI answers, or at the next start after a crash.
+5. **Words learned from a suggestion count only once it is saved**, like any other
+   correction.

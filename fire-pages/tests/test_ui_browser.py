@@ -903,3 +903,97 @@ async def test_no_emd(rig: Rig, scheme: str) -> None:
         assert saved is not None
         assert saved.severity == "No EMD"
         await browser.close()
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+async def test_sort_out(rig: Rig, scheme: str) -> None:
+    """The AI fills the form in as a draft, and Save keeps it."""
+    rig.pipeline.settings = dataclasses.replace(
+        rig.pipeline.settings, listen_entity="ai_task.ears"
+    )
+    store = rig.pipeline.store
+    heard = "EMS call. 12 Smite Road for an AN 80 year old mail still to respond."
+    said = "EMS call. 12 Smith Road for an 80 year old male, Delta response."
+    store.save(
+        Call(
+            STAMP,
+            "2026-01-02T15:30:45",
+            "test",
+            status="done",
+            kind="medical",
+            address="12 Smite Road",
+            transcript=heard,
+            business="Oak Lodge",
+            corrected={"business": ""},
+        )
+    )
+    store.save_audio(STAMP, tone())
+    rig.fake.details = {
+        "transcript": said,
+        "kind": "medical",
+        "card": "Falls",
+        "severity": "Delta",
+        "age": "80",
+        "address": "12 Smith Road",
+        "business": "Oak Lot",
+        "room": "4",
+        "unsure": "",
+        "guesses": "Delta was heard as 'still to'.",
+    }
+    async with playwright.async_playwright() as p:
+        browser = await p.chromium.launch(
+            executable_path=os.environ.get("FIRE_PAGES_CHROMIUM")
+        )
+        page = await browser.new_page(
+            viewport={"width": 390, "height": 844},
+            color_scheme=scheme,
+            device_scale_factor=2,
+        )
+        page.set_default_timeout(4000)
+        await page.route(
+            "https://tile.openstreetmap.org/**", lambda route: route.abort()
+        )
+        await page.goto(f"{rig.client.make_url('/')}#correct-{STAMP}")
+        await page.get_by_label("Room").fill("9")
+        await page.get_by_role("button", name="Ask AI to sort it out").click()
+        await page.get_by_text("Filled in below as a draft").wait_for()
+        await page.get_by_text("It listened to the recording.").wait_for()
+        assert rig.fake.lent
+        address = page.locator("[name=address]")
+        room = page.locator("[name=room]")
+        business = page.locator("[name=business]")
+        delta = page.get_by_label("Delta", exact=True)
+        assert await address.input_value() == "12 Smith Road"
+        assert await delta.is_checked()
+        assert await page.get_by_label("Transcript", exact=True).input_value() == said
+        # What was typed or saved by hand stays, and is only offered.
+        assert await room.input_value() == "9"
+        assert await business.input_value() == "Oak Lodge"
+        await page.get_by_role("button", name="Use: Room").click()
+        assert await room.input_value() == "4"
+        await page.get_by_role("button", name="Put back: Severity").click()
+        assert not await delta.is_checked()
+        await page.get_by_role("button", name="Use: Severity").click()
+        assert await delta.is_checked()
+        assert await page.evaluate("document.body.scrollWidth <= innerWidth")
+        if SHOTS:
+            await page.evaluate("scrollTo(0, 0)")
+            await page.screenshot(path=f"{SHOTS}/sort-{scheme}.png", full_page=True)
+        before = store.get(STAMP)
+        assert before is not None
+        assert before.transcript == heard
+        await page.get_by_role("button", name="Save", exact=True).click()
+        await page.locator("#home").wait_for()
+        call = store.get(STAMP)
+        assert call is not None
+        assert (call.transcript, call.severity, call.age, call.nature, call.room) == (
+            said,
+            "Delta",
+            "80",
+            "Falls",
+            "4",
+        )
+        assert call.corrected["transcript"] == heard
+        assert call.business == "Oak Lodge"
+        assert not rig.fake.pushes
+        await browser.close()

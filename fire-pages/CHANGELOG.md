@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.19.0
+
+**Ask AI to sort it out**, a button on **Correct**, for a page that came out garbled.
+
+- The AI gets the recording, along with what the app found first: the transcript,
+  the fields, the words marked as unclear and what you already set by hand.
+- It fills the form in as a draft. Each change shows what was there before, with
+  **Put back** beside it. Nothing is saved until you press **Save**, and it never
+  replaces something you set; it only offers to.
+- It says which changes are guesses. A house number, age or level that isn't in
+  its own transcript is dropped.
+- Real addresses nearby with the same house number help it find the street.
+- New option **AI task that can hear**, for the service that gets the recording.
+  Google Gemini's AI task can hear. Without one, the AI task you have reads the
+  text only, and the page says so.
+
 ## 0.18.0
 
 - **Crossings go on the map.** "Route 9 E Oak St" is read as the place where those
