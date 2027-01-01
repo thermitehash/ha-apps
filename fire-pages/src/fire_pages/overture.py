@@ -268,6 +268,16 @@ class Addresses:
             found.setdefault(point, (text, point, same))
         return list(found.values())
 
+    def numbered(self, numbers: list[str], area: str) -> list[str]:
+        """Return every address nearby with one of these house numbers."""
+        home, _, state = area.partition(",")
+        rows = self._ask(
+            "SELECT DISTINCT number, name, side, kind, town FROM address"
+            f" WHERE number IN ({','.join('?' * len(numbers))})",
+            tuple(numbers),
+        )
+        return sorted({_written(tuple(row), home, state) for row in rows})
+
     def businesses(self) -> list[dict[str, Any]]:
         """Named places near home: name, address, town, lat and lon if known."""
         return [

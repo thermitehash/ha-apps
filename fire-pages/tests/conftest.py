@@ -74,6 +74,9 @@ class FakeHA:
     audio_type: str = "audio/mpeg"
     wav: bytes = b""
     ai_body: dict[str, Any] = field(default_factory=dict)
+    # Home Assistant's media folder, and what the AI was lent from it.
+    media: Path = Path("/nowhere")
+    lent: bytes = b""
     downloads: list[str] = field(default_factory=list)
     pushes: list[tuple[str, Any]] = field(default_factory=list)
     fired: list[tuple[str, Any]] = field(default_factory=list)
@@ -137,6 +140,12 @@ class FakeHA:
     async def ai(self, request: web.Request) -> web.Response:
         assert "return_response" in request.query
         self.ai_body = await request.json()
+        self.lent = b""
+        for item in self.ai_body.get("attachments", ()):
+            name = item["media_content_id"].removeprefix(
+                "media-source://media_source/local/"
+            )
+            self.lent = (self.media / name).read_bytes()
         return web.json_response(
             {"service_response": {"data": self.details}}, status=self.ai_status
         )
@@ -229,7 +238,8 @@ def settings() -> Settings:
 
 @pytest.fixture
 async def rig(tmp_path: Path, settings: Settings) -> AsyncIterator[Rig]:
-    fake = FakeHA()
+    fake = FakeHA(media=tmp_path / "media")
+    fake.media.mkdir()
     server = TestServer(fake.app())
     await server.start_server()
     ha = HomeAssistant(
@@ -250,6 +260,7 @@ async def rig(tmp_path: Path, settings: Settings) -> AsyncIterator[Rig]:
         addresses=Addresses(
             tmp_path / "addresses.db", str(server.make_url("/overture"))
         ),
+        media=fake.media,
     )
     page = PagesWeb(pipeline, "9.9.9", allow=frozenset({"*"}), source=source)
     client = TestClient(TestServer(page.app))

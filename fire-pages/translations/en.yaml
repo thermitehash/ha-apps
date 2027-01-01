@@ -17,6 +17,12 @@ configuration:
     description: >-
       Picks out the address, nature and units. It receives the text, never the
       audio. Leave empty to show only the transcript.
+  listen_entity:
+    name: AI task that can hear
+    description: >-
+      Gets the recording when you tap "Ask AI to sort it out", along with what
+      the app found first. Google Gemini's AI task can hear; Claude's and
+      OpenAI's can't. Leave empty to have the AI task above read the text only.
   notify:
     name: Phones to notify
     description: Notify actions, for example notify.mobile_app_my_phone.

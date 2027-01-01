@@ -46,6 +46,7 @@ def settings_from(options: dict[str, Any]) -> Settings:
         area=str(options.get("area") or "").strip(),
         speech_entity=str(options.get("speech_entity") or ""),
         ai_entity=str(options.get("ai_entity") or ""),
+        listen_entity=str(options.get("listen_entity") or ""),
         notify=tuple(options.get("notify") or ()),
         departments=tuple(
             name.strip() for name in options.get("departments") or () if name.strip()

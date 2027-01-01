@@ -166,6 +166,11 @@ what they need, and only when you set them up or leave the lookup on:
   it to that company; a local one keeps it at home.
 - **The AI task entity you choose**: the transcript, which can include an
   address and medical information.
+- **The AI task that can hear, if you choose one**: a call's recording, its
+  details and real addresses nearby with the same house number, only when you
+  tap **Ask AI to sort it out**. Without one, the AI task above gets the text.
+  The recording passes through Home Assistant's media folder and is deleted
+  from there as soon as the AI answers.
 - **US Census Bureau geocoder**: the address of a call. Off with **Look up
   addresses**.
 - **OpenStreetMap map tiles**: the browser loads the squares of map around the

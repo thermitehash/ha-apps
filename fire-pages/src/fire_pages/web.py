@@ -39,6 +39,7 @@ from .history import History
 from .pages import missing_pages
 from .pipeline import EDITABLE, Pipeline
 from .rules import LEVELS, parse_rules
+from .sorting import typed_fields
 from .sources import (
     FtrLinkSource,
     FtrPage,
@@ -104,6 +105,7 @@ class PagesWeb:
         self.token = secrets.token_urlsafe(24)
         self._source = source
         self._correcting = asyncio.Lock()
+        self._sorting: set[str] = set()
         self.app = web.Application(
             middlewares=[self._guard], client_max_size=MAX_UPLOAD
         )
@@ -123,6 +125,7 @@ class PagesWeb:
         r.add_post("/api/calls/{key}/retry", self.api_retry)
         r.add_post("/api/calls/{key}/correct", self.api_correct)
         r.add_post("/api/calls/{key}/look_up", self.api_look_up)
+        r.add_post("/api/calls/{key}/sort_out", self.api_sort_out)
         r.add_get("/api/calls/{key}/words", self.api_words)
         r.add_post("/api/calls/{key}/words", self.api_fix_word)
         r.add_get("/api/calls/{key}/times", self.api_times)
@@ -211,6 +214,7 @@ class PagesWeb:
             "no_emd": NO_EMD,
             "alarm_types": ALARM_TYPES,
             "needs": NEEDS,
+            "sorts": self.pipeline.sorts,
             "cards": [[number, name] for number, name in CARDS.items()],
             "kinds": {k: {"label": v[0], "group": v[1]} for k, v in KINDS.items()},
         }
@@ -348,6 +352,25 @@ class PagesWeb:
             await self.pipeline.look_up(call, address.strip()),
             headers={"Cache-Control": "no-store"},
         )
+
+    async def api_sort_out(self, request: web.Request) -> web.Response:
+        """Ask the AI what was said. The page shows it; nothing is saved."""
+        key = request.match_info["key"]
+        if self.pipeline.running(key) or key in self._sorting:
+            raise SourceError("Still working on that one. Try again in a moment.")
+        call = self.pipeline.store.get(key)
+        if call is None:
+            raise web.HTTPNotFound
+        try:
+            typed = typed_fields((await _body(request)).get("typed"))
+        except ValueError as err:
+            raise SourceError(str(err)) from None
+        self._sorting.add(key)
+        try:
+            found = await self.pipeline.sort_out(call, typed)
+        finally:
+            self._sorting.discard(key)
+        return web.json_response(found, headers={"Cache-Control": "no-store"})
 
     def _words(self, call: Call) -> web.Response:
         return web.json_response(

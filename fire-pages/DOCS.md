@@ -14,6 +14,7 @@ In the **Configuration** tab:
 | Town and state | Such as `Springfield, IL`. Added to addresses. |
 | Speech-to-text entity | Such as `stt.home_assistant_cloud`, or a local Whisper entity to keep the audio at home. |
 | AI task entity | Picks out address, nature and details from the text. Without one you get the transcript and a kind of call worked out from its words. |
+| AI task that can hear | Optional. Gets the recording when you tap **Ask AI to sort it out**. See [Asking AI](#asking-ai-to-sort-a-page-out). |
 | Phones to notify | Such as `notify.mobile_app_my_phone`. |
 | Departments you give mutual aid to | The list to choose from when a call is mutual aid. |
 | Look up addresses | Places calls on the map. Needed for the heat map, risk to home and road-name matching. |
@@ -259,6 +260,26 @@ top that fills in a segment for each call you finish.
 An address the app doubts stays doubtful until you tick **Yes, this address is
 right** or change it. **I can't tell** stops the question and saves anything
 else you typed.
+
+## Asking AI to sort a page out
+
+**Ask AI to sort it out** on **Correct** is for a page that came out garbled. The
+AI gets what the app found first: the transcript, the fields, what it marked as
+unclear, what you set by hand, the words that are often misheard, and real
+addresses nearby with the same house number.
+
+With an **AI task that can hear**, it also gets the recording. Home Assistant's
+Google Gemini integration can take one; its Claude and OpenAI integrations can't.
+To use Gemini, add the integration with a key from Google AI Studio and enter its AI
+task entity here. Turn on billing for that key: on Google's free tier, what you send
+may be used to improve its products. Without such an entity, or once the
+recording is deleted, the AI reads the text only, and the page says so.
+
+The answer fills in the form as a draft, with what was there before and
+**Put back** next to each change. It can be wrong, so listen and check before you
+press **Save**. Something you set by hand isn't replaced; **Use** takes the
+suggestion. Nothing is saved, learned or alerted until you save, and **Reset** still
+brings back the original transcript.
 
 ## Businesses and known places
 
