@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from fire_pages import sorting
+from fire_pages.ha import HomeAssistantError
 from fire_pages.pipeline import Pipeline
 from fire_pages.store import Call
 
@@ -150,6 +151,42 @@ async def test_real_road(rig: Rig) -> None:
     await rig.pipeline.refresh_roads()
     _, body = await ask(rig)
     assert body["found"]["address"] == "12 Example Street"
+
+
+async def test_lost_address(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An answer that lost its address is asked for once more, and only once."""
+    saved(rig)
+    lost = {k: v for k, v in ANSWER.items() if k != "address"}
+    answers: list[dict[str, Any] | None] = [lost, ANSWER, lost, {}, lost, None]
+
+    async def answer(*_: Any, **__: Any) -> dict[str, Any]:
+        if (reply := answers.pop(0)) is None:
+            raise HomeAssistantError("busy")
+        return reply
+
+    monkeypatch.setattr(rig.pipeline, "_generate", answer)
+    _, body = await ask(rig)
+    assert body["found"]["address"] == "12 Smith Road"
+    for _ in range(2):
+        _, body = await ask(rig)
+        assert "address" not in body["found"]
+        assert body["found"]["transcript"] == SAID
+    assert not answers
+
+
+@pytest.mark.parametrize(
+    ("note", "tidy"),
+    [
+        ("It was read as the town.;','details':", "It was read as the town."),
+        ("Left as it was.\0 ,", "Left as it was."),
+        ("Smith Rd. or Smite Rd., one of them", "Smith Rd. or Smite Rd., one of them"),
+        ("Could be 'Oak St.'", "Could be 'Oak St.'"),
+        (None, ""),
+    ],
+)
+def test_tidy_note(note: Any, tidy: str) -> None:
+    """Bits of the answer's format at the end are left out."""
+    assert sorting.tidy_note(note) == tidy
 
 
 async def test_no_ai(rig: Rig) -> None:

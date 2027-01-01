@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.1
+
+- **Ask AI to sort it out** asks once more when the AI's answer comes back without
+  an address, which happens now and then.
+- Its note about guesses no longer ends in stray punctuation.
+
 ## 0.19.0
 
 **Ask AI to sort it out**, a button on **Correct**, for a page that came out garbled.

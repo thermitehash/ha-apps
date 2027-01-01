@@ -5,9 +5,10 @@ from __future__ import annotations
 import asyncio
 from collections import Counter
 from collections.abc import AsyncIterator, Coroutine, Iterable, Mapping
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
+from functools import partial
 import json
 import logging
 from pathlib import Path
@@ -698,7 +699,8 @@ class Pipeline:
         wav = await to_wav(await asyncio.to_thread(path.read_bytes)) if path else None
         try:
             async with self._attached(wav) as extra:
-                answer = await self._generate(
+                ask = partial(
+                    self._generate,
                     entity,
                     "Sort out a fire page",
                     sorting.instructions(
@@ -708,6 +710,12 @@ class Pipeline:
                     sorting.structure(self._structure()),
                     **extra,
                 )
+                answer = await ask()
+                # Now and then fields are lost from an answer; one more try is cheap.
+                if not answer.get("address"):
+                    with suppress(HomeAssistantError):
+                        again = await ask()
+                        answer = again if again.get("address") else answer or again
         except (HomeAssistantError, OSError) as err:
             _LOGGER.warning("Sorting out a page failed: %s", err)
             raise SourceError("The AI didn't answer. Try again in a moment.") from err
@@ -717,10 +725,9 @@ class Pipeline:
         if "address" in found and self.settings.look_up_addresses:
             matched = match_address(found["address"], self.roads.names())
             found["address"] = matched or found["address"]
-        guesses = answer.get("guesses")
         return {
             "found": found,
-            "guesses": guesses.strip() if isinstance(guesses, str) else "",
+            "guesses": sorting.tidy_note(answer.get("guesses")),
             "heard": bool(extra),
         }
 
