@@ -143,14 +143,14 @@ async def test_a_page_gets_its_room(rig: Rig) -> None:
     details = DETAILS | {
         "kind": "medical",
         "card": "Falls",
-        "address": "123 Example Street, Room 29",
+        "address": "123 Example St, Room 29",
         "address_sure": True,
     }
     call = await run_call(rig, **details)
-    assert (call["address"], call["room"]) == ("123 Example Street", "29")
+    assert (call["address"], call["room"]) == ("123 Example St", "29")
     assert (call["room_label"], call["same_patient"]) == ("Room 29", ["old"])
     message = rig.fake.pushes[0][1]["message"]
-    assert "123 Example Street, Room 29" in message
+    assert "123 Example St, Room 29" in message
     assert "Possible repeat patient: same room on Dec 3, 83 yo, Falls" in message
     # A corrected room counts from then on, and the old one can be put back.
     _, call = await rig.post(PATH, json={"room": "room 27"})

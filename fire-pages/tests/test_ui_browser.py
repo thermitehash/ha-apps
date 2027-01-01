@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 from datetime import datetime, timedelta
 import os
+import re
 from typing import Any
 
 import pytest
@@ -388,7 +390,7 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         assert (first.address_sure, first.severity) == (True, "Delta")
         assert (first.business, first.address) == (
             "Example Care Home",
-            "14 Example Road",
+            "14 Example Rd",
         )
         assert (first.cross_streets, first.nature) == ("Oak and Elm", "Falls")
         assert first.corrected["nature"] == "Fall"
@@ -402,10 +404,8 @@ async def test_page(  # noqa: PLR0915 - one walk through the whole page
         await view.get_by_label("Address").first.fill("15 Example Road")
         await view.get_by_role("button", name="Save", exact=True).click()
         await page.locator("#call-help1").get_by_role("button", name="Correct").click()
-        await view.get_by_role("button", name="Put back 12 Exmple Road").click()
-        assert (
-            await view.get_by_label("Address").first.input_value() == "12 Exmple Road"
-        )
+        await view.get_by_role("button", name="Put back 12 Exmple Rd").click()
+        assert await view.get_by_label("Address").first.input_value() == "12 Exmple Rd"
         await shoot(page, "put-back")
         await view.get_by_role("button", name="Save", exact=True).click()
         await main_page()
@@ -494,7 +494,7 @@ async def test_repeat_patient(rig: Rig, scheme: str) -> None:
         assert await room.input_value() == "29"
         await room.fill("room 27")
         await page.get_by_role("button", name="Save", exact=True).click()
-        await new.get_by_text("12 Example Street, Room 27").wait_for()
+        await new.get_by_text("12 Example St, Room 27").wait_for()
         assert await flags.count() == 0
         await browser.close()
 
@@ -995,5 +995,120 @@ async def test_sort_out(rig: Rig, scheme: str) -> None:
         )
         assert call.corrected["transcript"] == heard
         assert call.business == "Oak Lodge"
+        assert not rig.fake.pushes
+        await browser.close()
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+async def test_ask_about_all(rig: Rig, scheme: str) -> None:  # noqa: PLR0915
+    """One tap fills in every waiting page as a draft; each is saved by hand."""
+    store = rig.pipeline.store
+    for i in range(3):
+        store.save(
+            Call(
+                f"ask{i}",
+                f"2026-01-0{4 - i}T10:00:00",
+                "test",
+                status="done",
+                kind="medical",
+                nature="Falls",
+                transcript="EMS call. Smite Road for an 80 year old, Delta response.",
+                severity="Delta",
+            )
+        )
+    good = {
+        "transcript": "EMS call. 12 Smith Road for an 80 year old, Delta response.",
+        "kind": "medical",
+        "card": "Falls",
+        "severity": "Delta",
+        "age": "80",
+        "address": "12 Smith Road",
+        "guesses": "The road could also be Smythe Road.",
+    }
+    rig.fake.details = good
+    async with playwright.async_playwright() as p:
+        browser = await p.chromium.launch(
+            executable_path=os.environ.get("FIRE_PAGES_CHROMIUM")
+        )
+        page = await browser.new_page(
+            viewport={"width": 390, "height": 844},
+            color_scheme=scheme,
+            device_scale_factor=2,
+        )
+        page.set_default_timeout(4000)
+        await page.route(
+            "https://tile.openstreetmap.org/**", lambda route: route.abort()
+        )
+        asked: list[str] = []
+        hold, broken = asyncio.Event(), {"ask2"}
+
+        async def sort_out(route: Any) -> None:
+            key = route.request.url.split("/")[-2]
+            asked.append(key)
+            if key == "ask1":
+                await hold.wait()
+            if key in broken:
+                await route.fulfill(status=400, json={"error": "The AI is busy."})
+            else:
+                await route.continue_()
+
+        await page.route("**/sort_out", sort_out)
+        await page.goto(str(rig.client.make_url("/")))
+        banner = page.locator("#help")
+        button = banner.get_by_role("button", name="Ask AI")
+        start = banner.get_by_role("button", name="Start")
+        beside = await button.bounding_box(), await start.bounding_box()
+        assert beside[0] and beside[1] and beside[0]["y"] == beside[1]["y"]
+        if SHOTS:
+            await page.screenshot(path=f"{SHOTS}/ask-{scheme}.png")
+        await button.click()
+        await banner.get_by_text("looked at 2 of 3").wait_for()
+        assert await button.is_disabled()
+
+        # The first page is filled in, and nothing is saved.
+        await start.click()
+        address = page.locator("[name=address]")
+        filled = page.get_by_text("Filled in below as a draft")
+        await filled.wait_for()
+        assert await address.input_value() == "12 Smith Road"
+        await page.get_by_text("Smythe Road").wait_for()
+        assert all(not call.address and not call.corrected for call in store.all())
+        # It is still there after a reload, and what was typed since wins.
+        await page.locator("[name=room]").fill("9")
+        await address.fill("14 Smith Road")
+        hold.set()
+        await page.wait_for_function("!asking")
+        await page.reload()
+        await page.get_by_text("Smythe Road").wait_for()
+        assert await address.input_value() == "14 Smith Road"
+        await page.get_by_role("button", name="Use: Address").click()
+        assert await address.input_value() == "12 Smith Road"
+        await page.get_by_role("button", name=re.compile("^Save")).click()
+
+        # The next one has its answer too, without asking again.
+        await page.get_by_text("Call 2 of 3").wait_for()
+        await filled.wait_for()
+        assert sorted(asked) == ["ask0", "ask1", "ask2"]
+        await page.reload()
+        await page.get_by_role("button", name="Discard it").click()
+        await filled.wait_for(state="hidden")
+        assert await address.input_value() == ""
+        await page.get_by_role("button", name="Calls").click()
+
+        # What failed or was discarded can be asked about again.
+        await button.click()
+        await banner.get_by_text("1 of 2 didn't work. The AI is busy.").wait_for()
+        if SHOTS:
+            await page.screenshot(path=f"{SHOTS}/asked-{scheme}.png")
+        broken.clear()
+        await button.click()
+        await banner.get_by_text("The AI looked at all of them").wait_for()
+        assert await button.count() == 0
+        assert await page.evaluate("document.body.scrollWidth <= innerWidth")
+        if SHOTS:
+            await page.screenshot(path=f"{SHOTS}/done-{scheme}.png")
+        first = store.get("ask0")
+        assert first is not None
+        assert (first.address, first.room) == ("12 Smith Rd", "9")
         assert not rig.fake.pushes
         await browser.close()

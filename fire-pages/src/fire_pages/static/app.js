@@ -123,10 +123,20 @@ function link(textContent, onclick, className = "") {
 function helpBanner() {
   const waiting = data.calls.filter((call) => call.needs.length);
   if (waiting.length < 2) return "";
+  const sorted = waiting.filter(answerFor).length;
+  const left = waiting.filter((call) => call.transcript && !answerFor(call));
+  const ask = boot.sorts && (asking || left.length > 0) && link("Ask AI", () => askAll(left));
+  if (ask) ask.disabled = Boolean(asking);
+  const text = asking ? `The AI has looked at ${asking.done} of ${asking.total}. You can start already.`
+    : sorted ? `The AI looked at ${sorted === waiting.length ? "all" : sorted} of them. `
+      + "Nothing is saved until you check a page and press Save."
+      : "The app wasn't sure about some details. Listen and fill them in.";
   return el("div", { className: "card" },
     el("h2", { textContent: `${waiting.length} pages need your help` }),
-    el("p", { textContent: "The app wasn't sure about some details. Listen and fill them in." }),
-    link("Start", () => open(waiting[0].key, true), "primary"));
+    el("p", { textContent: text, role: "status" }),
+    !asking && askFailed && el("p", { className: "error", textContent: askFailed }),
+    el("div", { className: "row" },
+      link("Start", () => open(waiting[0].key, true), "primary"), ask));
 }
 
 /** What the app wasn't sure of, until someone has corrected the call. */
@@ -420,7 +430,7 @@ function correctPage(call) {
     try {
       const checked = where.unknown() ? [...new Set([...call.needs, "place"])] : call.needs;
       const saved = await api(`/api/calls/${call.key}/correct`, { ...body, checked });
-      drafts.removeItem(call.key);
+      forget(call.key);
       if (saved.needs.includes("place")) {
         // An address fixed in the text box is only looked up now.
         await refresh(true, false);
@@ -473,9 +483,9 @@ function correctPage(call) {
     showKind();
     aid.show();
     const discard = el("button", { type: "button", textContent: "Discard it" });
-    discard.onclick = () => { drafts.removeItem(call.key); showPage(); };
+    discard.onclick = () => { forget(call.key); showPage(); };
     restored = el("div", { className: "warn" },
-      el("p", { textContent: "This is what you typed before. It isn't saved yet." }), discard);
+      el("p", { textContent: "This is your draft from before. It isn't saved yet." }), discard);
   }
   form.elements.address.addEventListener("change", () => where.look());
   requestAnimationFrame(() => where.draw());
@@ -502,6 +512,68 @@ const sortedFields = {
   kind: "Kind", nature: "Nature", age: "Age", severity: "Severity", alarm_type: "Type",
   details: "Details", cross_streets: "Cross streets", unsure: "Still unsure about",
 };
+
+/** What was typed on the page and isn't saved, for the AI to go by. */
+const typedIn = (call, values) => Object.fromEntries(Object.keys(sortedFields)
+  .filter((name) => name !== "transcript" && typeof values[name] === "string"
+    && values[name].trim() !== (call[name] || "").trim())
+  .map((name) => [name, values[name].trim()]));
+
+// What the AI said about a page is kept, like a draft, until the page is saved.
+const answerKey = (key) => `answer-${key}`;
+const asked = new Map(); // answers on their way, by call
+let asking = null; // { done, total } while it goes through every waiting page
+let askFailed = "";
+
+function answerFor(call) {
+  const kept = JSON.parse(drafts.getItem(answerKey(call.key)) || "null");
+  return kept?.of === call.transcript ? kept.answer : null;
+}
+
+function askAI(call, typed) {
+  const answer = api(`/api/calls/${call.key}/sort_out`, { typed }).then((found) => {
+    drafts.setItem(answerKey(call.key), JSON.stringify({ of: call.transcript, answer: found }));
+    return found;
+  }).finally(() => asked.delete(call.key));
+  asked.set(call.key, answer);
+  return answer;
+}
+
+function forget(key) {
+  drafts.removeItem(key);
+  drafts.removeItem(answerKey(key));
+}
+
+/** Has the AI look at every waiting page. Each answer fills in its page when that is opened. */
+async function askAll(calls) {
+  const queue = [...calls];
+  const draw = () => { if (!editing) $("help").replaceChildren(helpBanner()); };
+  let failed = 0;
+  let why = "";
+  asking = { done: 0, total: calls.length };
+  draw();
+  const next = async () => {
+    for (let call = queue.shift(); call; call = queue.shift()) {
+      const draft = JSON.parse(drafts.getItem(call.key) || "{}");
+      // Saved or asked about on its own page in the meantime.
+      const now = data.calls.find((other) => other.key === call.key);
+      try {
+        if (now?.needs.length && !answerFor(now)) {
+          await (asked.get(call.key) || askAI(now, typedIn(now, draft)));
+        }
+      } catch (err) {
+        failed += 1;
+        why = err.message;
+      }
+      asking.done += 1;
+      draw();
+    }
+  };
+  await Promise.all([next(), next(), next()]);
+  asking = null;
+  askFailed = failed ? `${failed} of ${calls.length} didn't work. ${why}` : "";
+  draw();
+}
 
 /** Has the AI fill the form in as a draft. What was set by hand is only offered a change. */
 function sortOut(call, { value, put }) {
@@ -537,16 +609,15 @@ function sortOut(call, { value, put }) {
       el("span", { className: "muted", textContent: sortedFields[name] }),
       now, other), swap);
   };
-  button.onclick = async () => {
+  const fillIn = async (ask) => {
     const start = Object.fromEntries(Object.keys(sortedFields).map((name) => [name, value(name)]));
-    const typed = Object.fromEntries(Object.entries(start)
-      .filter(([name, now]) => name !== "transcript" && now !== (call[name] || "").trim()));
+    const typed = typedIn(call, start);
     button.disabled = true;
     problem.textContent = "";
     list.replaceChildren();
     status.textContent = hears ? "Listening. This can take half a minute…" : "Reading. This can take half a minute…";
     try {
-      const { found, guesses, heard } = await api(`/api/calls/${call.key}/sort_out`, { typed });
+      const { found, guesses, heard } = await ask(typed);
       if (!button.isConnected) return;
       const rows = Object.keys(sortedFields).filter((name) => name in found
         && found[name] !== value(name)).map((name) => {
@@ -556,7 +627,8 @@ function sortOut(call, { value, put }) {
         if (!mine) put(name, found[name]);
         return suggestion(name, before, found[name], mine);
       });
-      status.textContent = rows.length
+      const changes = Object.keys(found).some((name) => found[name] !== (call[name] || ""));
+      status.textContent = rows.length || changes
         ? "Filled in below as a draft. Check it, then press Save."
         : "It found nothing to change.";
       note.textContent = heard ? "It listened to the recording."
@@ -568,6 +640,10 @@ function sortOut(call, { value, put }) {
     }
     button.disabled = false;
   };
+  button.onclick = () => fillIn((typed) => askAI(call, typed));
+  const ready = asked.get(call.key) || answerFor(call);
+  // Once the form is on the page, with any draft in it.
+  if (ready) requestAnimationFrame(() => button.isConnected && fillIn(() => ready));
   return el("div", { className: "sorter" }, button, note, status, problem, list);
 }
 

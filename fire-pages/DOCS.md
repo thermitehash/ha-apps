@@ -281,6 +281,10 @@ press **Save**. Something you set by hand isn't replaced; **Use** takes the
 suggestion. Nothing is saved, learned or alerted until you save, and **Reset** still
 brings back the original transcript.
 
+When several pages need your help, **Ask AI** next to **Start** asks about all of
+them at once. Each then opens with its suggestions already filled in. You can start
+while it is still working.
+
 ## Businesses and known places
 
 **Business or building** and **Address** suggest places as you type: first
@@ -296,6 +300,9 @@ The name also goes on every other call at that address, past or new, whatever th
 room. A name you typed wins over one heard on a page, and that over the map's.
 When different businesses share the address, the app leaves the name out. A name
 you clear on a call stays cleared.
+
+An address that is found is written the way the address list has it, such as
+**12 N Example St**. One that isn't found stays as it was heard or typed.
 
 If the lookup can't find an address, tap the spot once under **Correct**. Every
 call at that address, past or new, then uses it.

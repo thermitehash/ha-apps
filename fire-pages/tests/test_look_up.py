@@ -113,7 +113,7 @@ async def test_correcting_maps_at_once(rig: Rig) -> None:
     call = await correct(rig, address="380 Test Road")
     assert (call["latitude"], call["longitude"]) == (40.017, -89.0)
     assert call["miles"] is not None
-    assert call["address"] == "380 Test Road"
+    assert call["address"] == "380 Test Rd"
     assert "Shelbyville" in call["maps_url"]
     assert call["needs"] == []
     assert not rig.fake.pushes
@@ -139,7 +139,7 @@ async def test_corrected_before(rig: Rig) -> None:
     await rig.pipeline.refresh_roads()
     call = rig.pipeline.store.get(STAMP)
     assert call is not None
-    assert (call.latitude, call.address) == (40.017, "380 Test Road")
+    assert (call.latitude, call.address) == (40.017, "380 Test Rd")
     assert not rig.fake.pushes
 
 

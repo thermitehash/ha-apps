@@ -31,11 +31,11 @@ async def test_link_to_details(rig: Rig) -> None:
     assert (status, call["status"]) == (200, "working")
     call = await rig.settle()
     assert call["status"] == "done"
-    assert {k: call[k] for k in DETAILS} == DETAILS
+    assert {k: call[k] for k in DETAILS} == DETAILS | {"address": "123 Example St"}
     assert call["paged_at"] == "2026-01-02T15:30:45"
     assert call["maps_url"] == (
         "https://www.google.com/maps/search/"
-        "?api=1&query=123+Example+Street%2C+Springfield%2C+IL"
+        "?api=1&query=123+Example+St%2C+Springfield%2C+IL"
     )
     assert rig.fake.downloads == [STAMP]
     assert rig.fake.wav[:4] == b"RIFF"
@@ -115,7 +115,7 @@ async def test_odd_ai_answers(rig: Rig, details: Any) -> None:
     call = await rig.settle()
     assert (call["status"], call["nature"]) == ("done", "")
     # The address comes from the transcript's own words, and is asked about.
-    assert (call["address"], call["address_sure"]) == ("123 Example Street", False)
+    assert (call["address"], call["address_sure"]) == ("123 Example St", False)
     assert call["needs"] == ["address_sure", "nature", "kind"]
 
 
@@ -361,8 +361,8 @@ async def test_corrections(rig: Rig) -> None:
     assert rig.fake.lookups[-1] == "7 Test Road, Springfield, IL"
     assert (call["risk"], call["address_sure"]) == ("high", True)
     assert call["paged_at"] == "2026-01-02T15:31:00"
-    assert call["corrected"]["address"] == "9 Test Road"
-    assert "7+Test+Road" in call["maps_url"]
+    assert call["corrected"]["address"] == "9 Test Rd"
+    assert "7+Test+Rd" in call["maps_url"]
     # A place set by hand wins, opens in Google Maps, and can be undone.
     _, call = await rig.post(path, json={"point": [40.1, -89.0]})
     assert (call["risk"], call["latitude"]) == ("none", 40.1)
@@ -382,7 +382,7 @@ async def test_corrections_survive_a_retry(rig: Rig) -> None:
     await rig.post(f"/api/calls/{STAMP}/correct", json={"address": "7 Test Road"})
     await rig.post(f"/api/calls/{STAMP}/retry")
     call = await rig.settle()
-    assert (call["status"], call["address"]) == ("done", "7 Test Road")
+    assert (call["status"], call["address"]) == ("done", "7 Test Rd")
     assert (call["nature"], call["address_sure"]) == ("Field fire", True)
 
 
@@ -473,7 +473,7 @@ async def test_road_matched_near_home(rig: Rig) -> None:
     rig.fake.roads = ROADS
     await rig.pipeline.refresh_roads()
     call = await run_call(rig, **GRASS | {"address": "9 Smith Road"}, address_sure=True)
-    assert (call["address"], call["address_heard"]) == ("9 Smyth Road", "9 Smith Road")
+    assert (call["address"], call["address_heard"]) == ("9 Smyth Rd", "9 Smith Road")
     assert rig.fake.lookups == ["9 Smyth Road, Springfield, IL"]
     assert call["risk"] == "unknown"
     assert 'heard as "9 Smith Road"' in rig.fake.pushes[0][1]["message"]
@@ -493,7 +493,7 @@ async def test_a_correction_teaches_the_road(rig: Rig) -> None:
     later = STAMP.replace("153045", "163045")
     await rig.post("/api/submit", json={"text": f"PAGE AUDIO! {later}"})
     call = await rig.settle()
-    assert (call["address"], call["address_heard"]) == ("9 Smyth Road", "9 Smith Road")
+    assert (call["address"], call["address_heard"]) == ("9 Smyth Rd", "9 Smith Road")
 
 
 @needs_ffmpeg
