@@ -58,6 +58,7 @@ from .roads import (
 from .rules import RuleBook
 from .sources import AudioSource, SourceError
 from .store import Call, Store
+from .tidy import spellings, tidied
 from .timing import Span, speech, starts
 from .tools import to_wav
 from .words import (
@@ -309,9 +310,11 @@ class Pipeline:
             await self.roads.refresh(home)
             self._name_known()
             await self._place_known()
+            await self._tidy_known()
             if await self.addresses.refresh(home):
                 self._name_known()
                 await self._place_known()
+                await self._tidy_known()
 
     def book(self, call: Call | None = None) -> Book:
         """Every place the app knows, from calls other than ``call`` and the map."""
@@ -1048,7 +1051,34 @@ class Pipeline:
                 point = None
             if point is not None:
                 call.latitude, call.longitude = point
+        self._tidy(call, spellings(self.roads.names()))
         await self._assess(call)
+
+    def _tidy(self, call: Call, known: dict[str, str]) -> bool:
+        """Write an address that was found in its proper form. True if it changed."""
+        if not call.address or call.latitude is None or call.longitude is None:
+            return False
+        listed = None
+        if self.settings.look_up_addresses:
+            point = call.latitude, call.longitude
+            listed = self.addresses.listed(call.address, self.settings.area, point)
+        before, call.address = call.address, tidied(call.address, listed, known)
+        return call.address != before
+
+    async def _tidy_known(self) -> None:
+        """Do the same for calls that are saved already."""
+        if await self.read_home() is None:
+            return
+        # Nothing below waits, so no correction can come in between.
+        known = spellings(self.roads.names())
+        for call in self.store.all():
+            if (
+                call.status == "done"
+                and not self.running(call.key)
+                and self._tidy(call, known)
+            ):
+                await self._assess(call)
+                self.store.save(call)
 
     async def _assess(self, call: Call) -> None:
         by_hand = "point" in call.corrected

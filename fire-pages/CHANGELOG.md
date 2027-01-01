@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.20.0
+
+- **Ask AI** next to **Start**, when several pages need your help. One tap has the AI
+  look at all of them. Each page then opens with its suggestions filled in as a draft,
+  and nothing is saved until you press **Save** on that page.
+- You can start right away: a page that the AI is still busy with fills in when its
+  answer comes. If some fail, the button asks about those again.
+- What the AI said about a page stays there when you leave it and come back.
+
+**Addresses that are found are written properly**: "12 example street" becomes
+"12 Example St", with the spelling, side and capitals of the real address.
+
+- It applies to new calls, corrected calls and the ones you already have.
+- An address that isn't found stays as it is, and so does the transcript.
+
 ## 0.19.1
 
 - **Ask AI to sort it out** asks once more when the AI's answer comes back without

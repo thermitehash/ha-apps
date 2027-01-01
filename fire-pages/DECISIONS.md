@@ -288,3 +288,22 @@
    real page Claude lost the address in one answer and gave it in the next. A page
    that truly has none costs a second question and a longer wait, and the rest of
    the first answer is kept.
+
+## 0.20.0
+
+1. **Ask AI next to Start only prepares drafts.** Every page is still opened, checked
+   and saved by a person, one by one.
+2. **It doesn't open the first page by itself when it is done.** That takes a minute
+   or so, and a page that changes while someone is reading is worse than a tap on Start.
+3. **Three pages at a time**, so six take about as long as two without flooding the AI
+   service. A page that already has an answer isn't asked about again from there.
+4. **Answers stay in the browser tab**, like drafts, and go away when the page is saved,
+   the draft is discarded or the tab is closed.
+5. **A found address is saved in its proper form**, not only shown that way, so the
+   list, the card, alerts and the map link all agree. Road types and sides are short,
+   as the post office writes them.
+6. **The spelling changes only to a listed address at the very spot that was found**,
+   with the same number and a name that sounds the same. Otherwise only capitals and
+   the type change. Capitals inside a name, as in McExample, come from OpenStreetMap.
+7. **Saved calls are rewritten too, corrected ones included.** What was there before a
+   correction is kept for **Put back**, and no alert is sent.

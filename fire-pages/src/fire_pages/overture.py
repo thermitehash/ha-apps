@@ -229,6 +229,34 @@ class Addresses:
             return None
         return point, min(row[5] for row in there)
 
+    def listed(
+        self, address: str, area: str, point: Point
+    ) -> tuple[str, str, str] | None:
+        """Return the name, side and type of the road that is listed for an address.
+
+        ``point`` is where the address was found. Only a listed address right
+        there counts, so a name that is spelled another way is the same road.
+        """
+        number, name, side, kind, _ = _parts(address, area)
+        if not number or not name:
+            return None
+        rows = [
+            tuple(road)
+            for *road, lat, lon in self._ask(
+                "SELECT side, kind, name, lat, lon FROM address WHERE number = ?",
+                (number,),
+            )
+            if miles(point, (lat, lon)) <= ONE_PLACE_MILES
+        ]
+        alike = [row for row in rows if row[2] == name] or [
+            row for row in rows if sound(name) and sound(row[2]) == sound(name)
+        ]
+        found = set(_fitting(alike, side, kind))
+        if len(found) != 1:
+            return None
+        [(side, kind, name)] = found
+        return name, side, kind
+
     def near(self, address: str, area: str) -> list[tuple[str, Point, bool]]:
         """Return the closest matches, the best first: address, place, same number.
 

@@ -255,7 +255,7 @@ async def test_new_page_then_the_next(rig: Rig, ha: FakeHA) -> None:
     await fix(rig, "CMS", "EMS")
     saved = rig.pipeline.store.get(STAMP)
     assert saved
-    assert saved.address == "12 Example Road"
+    assert saved.address == "12 Example Rd"
     assert saved.corrected["transcript"] == HEARD.replace("Exmple", "Example")
 
     # The next page is corrected by itself, and the AI hears about both.

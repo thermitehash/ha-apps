@@ -129,7 +129,7 @@ async def test_one_name_for_every_call_there(rig: Rig) -> None:
 @pytest.mark.parametrize(
     ("heard", "address", "sure"),
     [
-        ("", "12 Example Avenue", False),
+        ("", "12 Example Ave", False),
         ("12 Example Ave", "12 Example Ave", True),
         ("13 Example Ave", "13 Example Ave", False),
     ],
@@ -159,7 +159,7 @@ async def test_a_place_set_once_is_kept(rig: Rig) -> None:
     call = await rig.settle()
     assert (call["key"], call["latitude"]) == (later, 40.1)
     places = await (await rig.client.get("/api/places")).json()
-    assert places == [{"name": CARE, "address": "12 Example Avenue", "calls": 3}]
+    assert places == [{"name": CARE, "address": "12 Example Ave", "calls": 3}]
 
 
 async def test_two_corrections_at_once_both_stay(rig: Rig) -> None:
@@ -172,7 +172,7 @@ async def test_two_corrections_at_once_both_stay(rig: Rig) -> None:
     call = rig.pipeline.store.get(STAMP)
     assert call is not None
     assert (call.address, call.severity, call.units) == (
-        "7 Test Road",
+        "7 Test Rd",
         "Delta",
         "Medic 1",
     )
@@ -189,7 +189,7 @@ async def test_places_from_the_map(rig: Rig) -> None:
     await rig.pipeline.refresh_roads()
     found = [(p.name, p.address) for p in rig.pipeline.book().places]
     assert found == [
-        (CARE, "12 Example Avenue"),
+        (CARE, "12 Example Ave"),
         ("Far Inn", "12 Example Avenue, Shelbyville, IL"),
     ]
     call = rig.pipeline.store.get("old")
@@ -223,5 +223,5 @@ async def test_a_blank_call_is_filled_in(rig: Rig) -> None:
     call = await rig.settle()
     assert (call["nature"], call["units"]) == ("Smoke alarm", "Engine 1, Tanker 2")
     # Nothing set by hand changes, and an old call never alerts.
-    assert call["address"] == "12 Example Avenue"
+    assert call["address"] == "12 Example Ave"
     assert rig.fake.pushes == []
