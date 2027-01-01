@@ -154,6 +154,12 @@ def checked(answer: Mapping[str, Any], kind: str) -> dict[str, str]:
     return suggestions | ({"transcript": transcript} if transcript else {})
 
 
+def tidy_note(note: Any) -> str:
+    """Return the AI's note without stray bits of its answer's format at the end."""
+    text = " ".join(note.replace("\0", " ").split()) if isinstance(note, str) else ""
+    return re.sub(r"(?<=[.!?])(?:[;,]['\"].*|[\s,;:{}\[\]]+)$", "", text)
+
+
 def _has(phrase: str, transcript: str) -> bool:
     return re.search(rf"\b{re.escape(phrase)}\b", transcript, re.I) is not None
 

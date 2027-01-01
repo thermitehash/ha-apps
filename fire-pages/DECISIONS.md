@@ -281,3 +281,10 @@
    list, and is deleted as soon as the AI answers, or at the next start after a crash.
 5. **Words learned from a suggestion count only once it is saved**, like any other
    correction.
+
+## 0.19.1
+
+1. **One more try when an answer has no address**, as new pages already get. On a
+   real page Claude lost the address in one answer and gave it in the next. A page
+   that truly has none costs a second question and a longer wait, and the rest of
+   the first answer is kept.
