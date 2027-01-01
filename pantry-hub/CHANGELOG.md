@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.9
+
+**Stock updates no longer wait up to an hour for Grocy.**
+
+- **Missed stock updates fixed.** If an item arrived or left at the exact
+  moment Pantry Hub was checking its list of Grocy updates and finding it
+  empty, the new update was saved but not sent until the next update or up
+  to an hour later. It's now sent right away. No update was ever lost, only
+  late.
+- No settings, page, reader or firmware changes.
+
 ## 0.4.8
 
 **Unload the whole order without duplicates, name new barcodes on the spot,

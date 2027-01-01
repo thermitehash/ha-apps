@@ -3,6 +3,20 @@
 Decisions taken while building a release, one line of reason each, so they
 can be reviewed and reverted. Newest release first.
 
+## 0.4.9: Grocy updates sent right away
+
+1. **The wake signal is cleared before the queue is read, not after.** An
+   update journaled during the read sets it again, so the worker looks once
+   more instead of sleeping for up to an hour.
+2. **An update that arrives while a Grocy request is failing now triggers one
+   immediate retry** instead of waiting out the backoff. An update arriving
+   during the backoff wait already did that; the two cases now match.
+3. **The hour-long idle wait stays.** With the signal fixed, a shorter wait
+   would only hide a future bug of the same kind.
+4. **The reading loop has a similar clear-then-wait and was left alone:**
+   nothing can run between its planning step and the clear, so it can't miss
+   a wake.
+
 ## 0.4.8: Unload without duplicates, New barcode prompt, fridge and freezer
 
 1. **Root cause of the duplicates**: an Unload scan always added 1 to its own

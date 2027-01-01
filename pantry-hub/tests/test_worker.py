@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import asyncio
 import random
 
-from pantry_hub.store import Link, Store, add_key, consume_key
+import pytest
+
+from pantry_hub.store import Link, Op, Store, add_key, consume_key
 from pantry_hub.worker import Backoff, GrocyWorker, op_note
 
 from .memory_backend import MemoryBackend
@@ -383,3 +386,35 @@ async def test_verify_removes_late_duplicates(store: Store) -> None:
     assert w.duplicates_removed == 1
     assert (await store.counts())["verifying"] == 0
     assert await w.process_one() == 3600.0
+
+
+async def test_wake_while_checking_an_empty_queue_is_not_lost(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An op journaled just after the queue read empty is sent at once."""
+    backend = MemoryBackend()
+    backend.add_product(1, "Beans")
+    await link(store, "AAAA")
+    w = worker_for(store, backend)
+    next_pending = store.next_pending
+    raced = False
+
+    async def next_pending_then_arrival() -> Op | None:
+        nonlocal raced
+        op = await next_pending()
+        if op is None and not raced:
+            raced = True
+            await store.apply_arrival("AAAA", T0, 1)
+            w.wake()
+        return op
+
+    monkeypatch.setattr(store, "next_pending", next_pending_then_arrival)
+    w.start()
+    try:
+        async with asyncio.timeout(5):
+            while not backend.stock:
+                await asyncio.sleep(0.01)
+    finally:
+        await w.stop()
+    assert raced
+    assert [entry[0:2] for entry in backend.log] == [("add", 1)]
