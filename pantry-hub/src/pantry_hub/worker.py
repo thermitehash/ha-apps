@@ -144,6 +144,9 @@ class GrocyWorker:
 
     async def _run(self) -> None:
         while not self._stopping.is_set():
+            # Clear before looking at the queue: an op journaled while we look
+            # sets the event again, so the wait below returns at once.
+            self._wake.clear()
             try:
                 delay = await self.process_one()
             except Exception:
@@ -153,7 +156,6 @@ class GrocyWorker:
                 break
             if delay is None:
                 continue  # progressed; take the next op at once
-            self._wake.clear()
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._wake.wait(), delay)
 
