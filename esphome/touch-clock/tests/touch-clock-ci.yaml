@@ -1,0 +1,11 @@
+# CI: the touch clock package from this checkout (not from GitHub main).
+substitutions:
+  name: touch-clock-ci
+  friendly_name: Touch Clock CI
+
+api:
+  encryption:
+    key: !secret touch_clock_api_key
+
+packages:
+  touch_clock: !include ../touch-clock.yaml

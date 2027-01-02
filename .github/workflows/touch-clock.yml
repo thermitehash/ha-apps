@@ -1,0 +1,41 @@
+name: Touch clock
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "esphome/touch-clock/**"
+      - ".github/workflows/touch-clock.yml"
+  pull_request:
+    paths:
+      - "esphome/touch-clock/**"
+      - ".github/workflows/touch-clock.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  atoms3:
+    name: ESPHome touch clock (AtomS3 Lite compile)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: esphome/touch-clock/tests
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: pip install esphome==2026.12.2
+      - name: Clock logic
+        run: python test_tick.py
+      - name: Secrets for the check
+        run: |
+          sed "s|PASTE-YOUR-GENERATED-KEY-HERE|$(openssl rand -base64 32)|" \
+            ../secrets.yaml.example > secrets.yaml
+      - name: Validate config
+        run: esphome config touch-clock-ci.yaml > /dev/null
+      - name: Compile firmware
+        run: esphome compile touch-clock-ci.yaml
