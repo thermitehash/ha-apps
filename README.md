@@ -21,6 +21,7 @@ Home Assistant apps by thermitehash.
 | [BLE room presence](esphome/ble-presence/) | M5Stack ATOM Lite / AtomS3 Lite Bluetooth proxies for Bermuda, plus an iPhone identity-key capture helper. |
 | [Mini Scales](esphome/mini-scales/) | M5Stack Mini Scales (U177) weight sensor package for an ATOM's Grove port. |
 | [Noise meter](esphome/noise-meter/) | M5Stack ATOM Echo "too loud" light: green / yellow / red LED from the built-in microphone, levels in Home Assistant. |
+| [Touch clock](esphome/touch-clock/) | The time as raised braille on three servo-turned wheels, readable by fingertip in the dark, with printed numerals for daytime. AtomS3 Lite, 3D-printed case, no soldering. |
 
 ## Dashboards
 
