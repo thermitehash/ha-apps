@@ -6,12 +6,12 @@ POS={'1':(-1,1),'2':(-1,-1),'4':(1,1),'5':(1,-1)}
 NAMES={'hours':[str(h) for h in range(1,13)],'tens':list('012345')+['-'],'ones':list('0123456789')+['-']}
 TITLE={'hours':'Hours wheel','tens':'Tens of minutes wheel','ones':'Minutes wheel'}
 def wheel(k):
-    f=NAMES[k]; cells=[8,17] if k=='hours' else [10,10]; nx=26 if k=='hours' else 20
+    f=NAMES[k]; cells=[8,17] if k=='hours' else [10,10]; nx=25.8 if k=='hours' else 20
     s=f'''
 partdown 3
 part "{TITLE[k]}" {{
   material "PLA"
-  color "#f1e9da"
+  color "#ffffff"
   made by print(walls: 3, infill: 15, layer: 0.12 mm, supports: true, multicolor: true, piece: "{k}")
   or made by print(process: "SLS"), material "PA12"
 
@@ -59,20 +59,20 @@ part "{TITLE[k]}" {{
                 for q in DOT[int(d)]:
                     x,y=POS[q]; pts.append(f'[{cx} mm {"+" if x>0 else "-"} gap / 2, {"" if y>0 else "-"}gap / 2]')
             s+=f'  sketch dots_plan_{i} on flat_{i} {{ dots = repeat(circle(d: dot_d), at: [{", ".join(pts)}]) }}\n  dots_{i} = extrude(dots_plan_{i}, dot_h, draft: 15 deg)\n  round_{i} = fillet(edges(dots_{i}.end), 0.6 mm)\n'
-            s+=f'  sketch ink_plan_{i} on flat_{i} {{ ink = text("{t}", height: 6.2 mm, font: bold, at: [{nx} mm, -3.1 mm], align: center) }}\n  ink_{i} = cut(ink_plan_{i}, depth: 0.6 mm)\n'
+            s+=f'  sketch ink_plan_{i} on flat_{i} {{ ink = text("{t}", height: 7.5 mm, font: bold, at: [{nx} mm, -3.75 mm], align: center) }}\n  ink_{i} = cut(ink_plan_{i}, depth: 0.6 mm)\n'
     s+='  frame axle = place(origin: [0, 0, 0], z: [1, 0, 0], x: [0, 1, 0])\n  frame print_bed = place(origin: [0, 0, 0], z: [-1, 0, 0], x: [0, 1, 0])\n}\n'
     w(k+'.part',s)
     s=f'''
 partdown 3
 part "{TITLE[k]} numerals" {{
   material "PLA"
-  color "#1f4e79"
+  color "#111111"
   made by print(walls: 2, infill: 100, layer: 0.12 mm, supports: true, multicolor: true, piece: "{k}")
 '''
     for i,t in enumerate(f):
         if t=='-': continue
         a=math.radians(-15*i); c,sn=math.cos(a),math.sin(a)
-        s+=f'  // "{t}", flush with its flat so a finger feels only the dots.\n  frame flat_{i} = place(origin: [0, {34*c:.5f} mm, {34*sn:.5f} mm], z: [0, {c:.7f}, {sn:.7f}], x: [1, 0, 0])\n  sketch ink_plan_{i} on flat_{i} {{ ink = text("{t}", height: 6.2 mm, font: bold, at: [{nx} mm, -3.1 mm], align: center) }}\n  ink_{i} = extrude(ink_plan_{i}, 0.6 mm, down: true)\n'
+        s+=f'  // "{t}", flush with its flat so a finger feels only the dots.\n  frame flat_{i} = place(origin: [0, {34*c:.5f} mm, {34*sn:.5f} mm], z: [0, {c:.7f}, {sn:.7f}], x: [1, 0, 0])\n  sketch ink_plan_{i} on flat_{i} {{ ink = text("{t}", height: 7.5 mm, font: bold, at: [{nx} mm, -3.75 mm], align: center) }}\n  ink_{i} = extrude(ink_plan_{i}, 0.6 mm, down: true)\n'
     s+='  frame axle = place(origin: [0, 0, 0], z: [1, 0, 0], x: [0, 1, 0])\n}\n'
     w(k+'_numerals.part',s)
 for k in NAMES: wheel(k)

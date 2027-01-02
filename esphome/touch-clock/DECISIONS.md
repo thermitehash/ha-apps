@@ -21,3 +21,8 @@
 - 2027-01-02: The clock's C++ stays inside the package YAML. ESPHome looks for
   include files beside the device's own config, not in a remote package. The
   test pulls the lambdas out of the YAML.
+- 2027-01-02: Made for a beginner braille reader. Wheel numerals went from 6.2
+  to 7.5 mm, black on white. That is about the limit: each flat is 9 mm tall,
+  so bigger numerals need bigger wheels and a bigger case.
+- 2027-01-02: A practice card carries the same dots as the clock, so the digits
+  can be learned, and the dot size judged, before building anything.

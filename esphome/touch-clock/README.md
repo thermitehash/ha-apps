@@ -21,12 +21,28 @@ PM. One-digit hours use the right-hand cell.
 
 Braille digits only use the top four dots, so there are ten shapes to learn:
 
-| 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 0 |
-|---|---|---|---|---|---|---|---|---|---|
-| ⠁ | ⠃ | ⠉ | ⠙ | ⠑ | ⠋ | ⠛ | ⠓ | ⠊ | ⠚ |
+![Large chart of the digits 1 to 0 with their braille dots](images/digits.png)
 
-10:08 reads ⠁⠚, bar, ⠚, ⠓. There is no number sign, because everything on the
+The same in words:
+
+- **1**: top left
+- **2**: both on the left
+- **3**: both on top
+- **4**: all but bottom left
+- **5**: top left, bottom right
+- **6**: all but bottom right
+- **7**: all four
+- **8**: all but top right
+- **9**: bottom left, top right
+- **0**: all but top left
+
+So 10:08 feels like 1, 0, bar, 0, 8. There is no number sign, because everything on the
 clock is a number.
+
+**Practice card.** Print [practice-card.stl](case/practice-card.stl) first. It has
+the same dots as the clock under raised numerals 21 mm tall, and its cut corner
+goes at the top right. Use white filament and change to black at 2.4 mm.
+Print it flat with 0.12 mm layers and no supports.
 
 The dots are larger than paper braille (3.5 mm apart instead of 2.34 mm, 1.2 mm
 high instead of 0.48 mm, [BANA sizes](https://www.brailleauthority.org/node/63))
@@ -60,8 +76,8 @@ Open these in Bambu Studio. PLA, about 290 g before supports.
 
 | File | What | Settings |
 |---|---|---|
-| [plate-1-wheels.3mf](case/plate-1-wheels.3mf) | Three wheels | 0.12 mm layers, supports on, two colours: give the numerals a dark filament |
-| [plate-2-case.3mf](case/plate-2-case.3mf) | Shell and base | No supports |
+| [plate-1-wheels.3mf](case/plate-1-wheels.3mf) | Three wheels | 0.12 mm layers, supports on, two colours: white wheels, black numerals |
+| [plate-2-case.3mf](case/plate-2-case.3mf) | Shell and base | No supports. A dark colour makes the white windows stand out |
 | [plate-3-servo-posts.3mf](case/plate-3-servo-posts.3mf) | Three servo posts | No supports |
 
 Print one wheel first. Check that the dots feel clear and smooth, and that a
